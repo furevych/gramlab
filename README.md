@@ -1,4 +1,23 @@
-# gramlab — a compact LM you can train, talk to, retrain and extend
+# gramlab — a compact language system you can run, inspect and tune on a CPU
+
+An independent research project by Taras Furevych. The system is a **board of components**, each with a contract,
+a failure value and a benchmark (see `COMPONENTS.md`, numbers and negative results in `RESULTS.md`):
+
+```
+text → front_end (tags, lemmas) → linker (who did what to whom, status) → entities (who is who, gender, full names)
+     → context (what it is about) → skeleton (the records that carry the text) → direction (reversals, negation conflicts)
+     → writer (optional prose, every sentence checked against the records)
+question → understand (18 types, exact solvers) → retrieve (BM25 over Wikipedia, exact title / biography / shape check,
+     optional MiniLM rerank) → evidence records → direction verdict → answer
+```
+
+Models are small (perceptron tagger, hashed logistic linker, logistic scorers; ~75 MB), knowledge lives in indexes
+(full English Wikipedia leads, PubMed / arXiv / WikiBio shards), everything runs on a laptop CPU. Run it locally with
+the section "Run the system on your own computer" below; the Kaggle notebooks (`kaggle_*.ipynb`) are the experiments.
+
+---
+
+## The original training loop (runs 0–8)
 
 One small codebase, one loop:
 
