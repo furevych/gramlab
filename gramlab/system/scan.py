@@ -48,7 +48,8 @@ def score_one(chat, item, synth=True):
     t0 = time.time()
     a = chat.ask(q, mode="passage", writer=False, evidence=True)
     t_pass = time.time() - t0
-    title_ok = int(bool(item.get("title")) and item["title"] in str(a.title).lower()) if item.get("title") else None
+    from ..retrieval import clean_title
+    title_ok = int(clean_title(str(a.title)).lower() == item["title"]) if item.get("title") else None
     in_index = (chat._title.get(item["title"]) is not None) if item.get("title") else None
     row = {"q": q, "title": a.title, "article": title_ok, "in_index": in_index, "why": a.why, "seconds": round(t_pass, 2),
            "stage": ("data" if in_index is False else ("rules" if title_ok == 0 else "ok")) if title_ok is not None else "ok"}

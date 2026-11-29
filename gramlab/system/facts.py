@@ -132,11 +132,18 @@ def subject_of(sentence: str, default: str) -> str:
 
 
 def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
+    from .questions import HEAD, PROFESSION_SET, NOT_A_PERSON_NOUNS
     facts = []
-    for sent in sentences(text):
+    for si, sent in enumerate(sentences(text)):
         subj = subject_of(sent, subject) if subject else subject_of(sent, "")
         if not subj:
             continue
+        if si == 0:
+            m = HEAD.search(sent[:300])
+            if m:
+                head = m.group(2).lower()
+                if head not in NOT_A_PERSON_NOUNS and (head in PROFESSION_SET or head.rstrip("s") in PROFESSION_SET or (len(head) >= 6 and head.endswith(("ist", "ian")))):
+                    facts.append(Fact(subj, "is_a", canon(m.group(1) + m.group(2)), (m.group(1) + m.group(2)).strip(), "asserted", 1.0, source, sent))
         neg_sent = bool(NEG.search(sent))
         for rel, rx in P.items():
             for m in rx.finditer(sent):

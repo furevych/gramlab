@@ -207,6 +207,10 @@ class Chat:
             if hit:
                 missing = "" if self._title.get(u.subject.lower().strip()) is not None else f"no article titled '{u.subject}' in this index; "
                 return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
+            if u.type == "aspect" and self._title.get(u.subject.lower().strip()) is not None:
+                # the article exists but its indexed text says nothing about the aspect: say so, don't drift to a namesake
+                hit = self.by_title(u.subject)
+                return u, hit, f"article '{hit['title']}' is indexed but its text does not state {attr} (lead-only index)"
         if u.type == "distance":
             qq = f"{u.subject} {u.patient} distance km miles"
             cands = self.retrieve(qq, max(self.candidates, 12)) + self.retrieve(f"{u.subject} {u.patient} border", 6)
