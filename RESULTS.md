@@ -1284,3 +1284,46 @@ because the index itself is missing many of the articles (see the finding above)
 the dense encoder adds recall on top of BM25 (r@5 +80%), and the rerank gets the scan's benefit at BM25 cost. w=0.8 goes
 into the local app's hybrid. The index will be rebuilt on the corrected passage store (run 27 v3; v2 failed to open the
 2022 snapshot — script datasets are no longer loadable; v3 streams its parquet files).
+
+## Run 27 — full-Wikipedia passage store, gap-filled from the 2022 snapshot (Kaggle gramlab-fullwiki V3, CPU, 75 min)
+
+The 20231101 Hugging Face dump is missing thousands of major articles (finding above). V3 streams it as before, then
+streams the 41 parquet shards of `legacy-datasets/wikipedia` 20220301.en (listed with `huggingface_hub.list_repo_files`,
+no dataset script) and keeps every title not seen yet.
+
+- 2023 dump: 4,955,232 articles (56 min); fill from 2022: **+376,103 articles** → **5,331,335 articles, 278.3M words**
+- presence check: Association football, Eiffel Tower, Gravity, Isaac Newton, Marie Curie, New York City, Paris,
+  Penicillin, Roman Empire, Water — **all present; still missing: []**
+- BM25: 5,331,335 passages × 2,317,667 terms, 150,976,415 postings, 355 s
+- the notebook's own three test queries took ≈40 s each — the cold first read of the memory-mapped matrix on Kaggle's
+  disk; the laptop answers in 0.1–0.5 s once warm
+
+Caveat kept in mind: the filled articles are the 2022 text, so for ~7% of articles the lead is 18 months older than the
+rest.
+
+## Chat routing, 2026-11-29 afternoon (local, on the laptop against the old 4.96M index)
+
+Questions pasted from the laptop showed four distinct failures; three were routing, one is the index.
+
+- **attribute questions** — "population of new york" went to "York, New York" via plain retrieval. Now `population /
+  capital / area / height … of X`, `X's population`, `how many people live in X` are a *quantity* question with an
+  attribute; the answer is looked up inside the article titled X (or the longest title-prefix of X that is an article,
+  "new york city" → "New York (state)" while the city article was missing), and the sentence that states the number
+  is returned, not the lead. `how far from X to Y` / `distance between X and Y` is a new *distance* type (both places
+  + a length unit; titles naming both places first). `us / uk / nyc / dc` expand to the full names.
+- **one-word names** — "who is Kennedy" reached Kennedy Roberts because a one-word name only admitted titles of ≤2
+  words (coverage ≥ 0.5); "John F. Kennedy" is 3 words. Floor is now 1/3 for one-word names; pool 3,000 with 500
+  BM25 favourites. Kennedy → John F. Kennedy (1,136 mentions vs 469).
+- **what counts as a biography** — the by-name route accepted anything `looks_biographical` (score ≥ 1); it now
+  requires a person head noun or a bracketed birth date (score 2), judged on the article's lead passage, and the
+  head-noun regex was tightened: the head must end in a letter ("German-born" no longer yields head "German-"), the
+  lazy phrase stops at film/documentary/list words ("a 2008 documentary film following American heiress…" is a film),
+  "-ist/-ess" needs a real word (not "list"), office articles ("The president of Mexico … is the head of state") and
+  dated list entries ("1 December – Prince Bernhard…") score 0, companies "a producer and distributor" score 0.
+  WordNet person nouns ("einstein") no longer count as common words, so "tell me about einstein" → Albert Einstein.
+- **the index** — Paris, London, Tokyo, Germany, Berlin, Mexico, United States, New York City, Moon, Sun, Churchill,
+  Christmas have no article in the 2023-dump index; the answer line now says "no article titled 'X' in this index"
+  instead of dressing up a namesake. Run 27 fixes the store; the laptop is refreshed once the dense index is rebuilt.
+
+`/api/debug` (POST question) returns the parse, the by-name pool with bio scores and lead sentences — what made the
+afternoon's diagnosis possible on the laptop without a shell.

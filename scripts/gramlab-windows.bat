@@ -20,6 +20,8 @@ REM ---------- 0. tidy up earlier setup files ----------
 if exist "%USERPROFILE%\Desktop\gramlab-setup.log" del /q "%USERPROFILE%\Desktop\gramlab-setup.log"
 if exist "%USERPROFILE%\Desktop\gramlab-setup.bat" del /q "%USERPROFILE%\Desktop\gramlab-setup.bat"
 if exist "%USERPROFILE%\Desktop\gramlab-setup.cmd" del /q "%USERPROFILE%\Desktop\gramlab-setup.cmd"
+if exist "%USERPROFILE%\Desktop\gramlab-debug.bat" del /q "%USERPROFILE%\Desktop\gramlab-debug.bat"
+if exist "%USERPROFILE%\gramlab-data\debug.py" del /q "%USERPROFILE%\gramlab-data\debug.py"
 if exist "%USERPROFILE%\Documents\{usernametarasfur,key}.txt" del /q "%USERPROFILE%\Documents\{usernametarasfur,key}.txt"
 if exist "%USERPROFILE%\gramlab-data\_core" rmdir /s /q "%USERPROFILE%\gramlab-data\_core"
 if exist "%USERPROFILE%\gramlab-data\_wiki" rmdir /s /q "%USERPROFILE%\gramlab-data\_wiki"
