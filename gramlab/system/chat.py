@@ -266,7 +266,18 @@ class Chat:
         if self.opts.get("mode") == "synthesize" and self.index is not None and self.system is not None:
             from .synth import Synthesizer
             syn = Synthesizer(self.index, self.system, k_articles=int(self.opts.get("articles", 16)), per_article_words=max(self.opts["max_words"], 120))
-            res = syn.synthesize(q, components=self.opts["components"])
+            # resolve a bare name to the article it means ("einstein" -> Albert Einstein) with the passage route first
+            subject = None
+            try:
+                u0, p0, _ = self.route(q)
+                if p0 is not None and u0.subject:
+                    from ..retrieval import clean_title
+                    t = clean_title(str(p0.get("title", "")))
+                    if all(w in t.lower() for w in u0.subject.lower().split() if len(w) > 2):
+                        subject = t
+            except Exception:
+                pass
+            res = syn.synthesize(q, components=self.opts["components"], subject=subject)
             self.last_trace = getattr(self.system, "last_trace", [])
             n_ag, n_si = len(res["agreed"]), len(res["single"])
             ev = [(s.subject, s.action, s.obj, "negated" if s.status == "negated" else "asserted") for s in (res["agreed"] + res["single"])[:6]]

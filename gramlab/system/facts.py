@@ -146,13 +146,20 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
                     r, pol = "treats", "negated"
                 elif rel in ("treats", "causes") and re.search(r"\b(?:not|does not|doesn't|cannot)\b", sent[max(0, m.start() - 25):m.start()], re.I):
                     pol = "negated"
+                if rel == "causes":
+                    mneg = re.match(r"\s*(?:little or no|little|no|few|minimal|relatively little|relatively modest)\s+(.*)$", obj_text, re.I)
+                    if mneg:
+                        obj_text, pol = mneg.group(1), "negated"
+                    if re.match(r"\s*(?:exhibits|has|shows)\b", obj_text, re.I):
+                        continue
+                obj_text = re.sub(r"\s+(?:among(?:st)? others?|and others|etc\.?)\s*$", "", obj_text)
                 items = split_list(obj_text) if rel in ("treats", "causes", "caution", "alias", "mechanism") else [obj_text]
                 if rel == "mechanism":
                     items = [i for i in items if re.match(r"\w+ing\b", i)] or items[:1]
                 cert = certainty(sent, m.start())
                 for it in items:
                     c = canon(it)
-                    if not c or len(c) < 3 or c in GENERIC or c.startswith(("in ", "to ", "for ", "with ")):
+                    if not c or len(c) < 3 or c in GENERIC or c.startswith(("in ", "to ", "for ", "with ")) or re.search(r"\b(?:is|are|was|were|has|have|not)\b", c):
                         continue
                     facts.append(Fact(subj, r, c, it.strip(), pol, cert, source, sent))
         for m in NUMBER.finditer(sent):

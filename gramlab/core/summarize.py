@@ -121,6 +121,9 @@ def plausible_action(s, vi):
     form = s.forms[vi]
     if form[:1].isupper() and vi > 0 and s.forms[vi - 1][:1].isupper():
         return False
+    # "the United States", "of United Kingdom": a capitalised token followed by a capitalised token mid-sentence is a name
+    if form[:1].isupper() and vi > 0 and vi + 1 < len(s.forms) and s.forms[vi + 1][:1].isupper() and s.forms[vi - 1] not in (".", "!", "?"):
+        return False
     if _WN_VERBS is None:
         try:
             from .wordnet import WordNet

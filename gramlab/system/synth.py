@@ -137,9 +137,9 @@ class Synthesizer:
         return recs, about
 
     # ------------------------------------------------------------------ synthesis
-    def synthesize(self, question, components=None):
+    def synthesize(self, question, components=None, subject=None):
         u = understand(question)
-        subject = (u.subject or "").strip()
+        subject = (subject or u.subject or "").strip()
         subject_c = canon(subject)
         pas = self.passages(question, subject or None)
         lead_title = str(pas[0]["title"]) if pas and subject and str(pas[0]["title"]).lower() == subject.lower() else None
