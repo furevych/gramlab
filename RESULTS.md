@@ -1209,3 +1209,15 @@ title test bio 0.78 / news 0.47 / voyage 0.72 / how-to 0.40 (was 0.74/0.54/0.74/
 the cast, in order. Shipped as models/about.pkl; the corpus notebook retrains it with biographies on its next run.
 Also at the source: records whose "action" is a capitalised token inside a name (Manchester United → unite) or not
 a WordNet verb (quite, twice) are no longer created.
+
+## Coreference: gender and full names (2026-11-29, local)
+
+Chapter 2's skeleton read "Walter → cultivate → mind" for *She had a cultivated mind* (Lady Russell): the pronoun
+fallback took the most recent acting name regardless of gender. Now: gender per entity from honorifics (Sir/Mr/Lady/
+Mrs/Miss…) in the mention or its neighbours, else a first name in first-name position; he/she pick the most recent
+compatible name; a ranker antecedent of the wrong gender is overruled. Also, a name mention now spans the whole flat
+PROPN run around the head ("Anne Elliot", not "Elliot"), so entities carry full names.
+Whole book, top entities: **Sir Walter Elliot, Kellynch Hall, Lady Russell, Elizabeth, Anne Elliot, John Shepherd,
+William Walter Elliot, Mrs Clay** (chapters 1–3 weigh the opening) — full names, no bare "Elliot"/"Hall".
+Title test after retraining about.pkl: bio 0.81 / news 0.50 / voyage 0.69 / how-to 0.44.
+Remaining noise is the linker's: "volume opened Sir Walter Elliot" (passive), "hour brought Sir Walter Elliot".

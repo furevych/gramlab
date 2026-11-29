@@ -133,6 +133,33 @@ def plausible_action(s, vi):
     return True
 
 
+MALE_T = {"mr", "sir", "lord", "captain", "admiral", "king", "prince", "duke", "earl", "baron", "father", "brother", "uncle", "son", "husband", "monsieur", "herr", "señor"}
+FEMALE_T = {"mrs", "miss", "ms", "lady", "madam", "madame", "queen", "princess", "duchess", "countess", "baroness", "mother", "sister", "aunt", "daughter", "wife", "dame", "mademoiselle", "frau", "señora"}
+MALE_N = set("""james john robert michael william david richard joseph thomas charles christopher daniel matthew anthony mark donald steven paul andrew joshua kenneth kevin brian george edward ronald timothy jason jeffrey ryan jacob gary nicholas eric jonathan stephen larry justin scott brandon benjamin samuel frank gregory raymond alexander patrick jack dennis jerry tyler aaron jose henry adam douglas nathan peter zachary kyle walter harold jeremy ethan carl keith roger gerald arthur terry sean christian lawrence austin joe noah jesse albert bryan billy bruce willie jordan dylan alan ralph gabriel roy juan wayne eugene logan randy louis russell vincent philip bobby johnny bradley frederick wentworth isaac hugh leonard clement giles nigel colin graham malcolm neil stuart ian alfred harry fred percy horace cecil herbert ernest reginald basil edmund oliver felix victor rupert simon martin francis leo hector julius marcus lucas owen rhys evan gareth maurice gilbert humphrey ambrose cyril wilfred""".split())
+FEMALE_N = set("""mary patricia jennifer linda elizabeth barbara susan jessica sarah karen nancy lisa betty margaret sandra ashley kimberly emily donna michelle dorothy carol amanda melissa deborah stephanie rebecca sharon laura cynthia kathleen amy shirley angela helen anna brenda pamela nicole emma samantha katherine christine debra rachel catherine carolyn janet ruth maria heather diane virginia julie joyce victoria olivia kelly christina lauren joan evelyn judith megan cheryl andrea hannah martha jacqueline frances gloria ann teresa kathryn sara janice jean alice madison doris abigail julia judy grace denise amber marilyn beverly danielle theresa sophia marie diana brittany natalie isabella charlotte rose alexis kayla anne jane fanny louisa henrietta harriet lydia kitty georgiana caroline eleanor marianne elinor penelope clara agnes edith florence lucy maud mabel ethel ada beatrice cecilia constance dorothea emmeline felicity gwendolen harriet imogen isabel josephine juliet lavinia leonora letitia lilian lillian matilda millicent muriel octavia ottilie phoebe priscilla rosalind rosamund sibyl sylvia tabitha ursula violet winifred""".split())
+
+
+def guess_gender(text, window=""):
+    """'m' / 'f' / None. Order of evidence: an honorific in the mention, an honorific in the surrounding words
+    ("Lady Russell", "Sir Walter"), then a first name — only in first-name position (first token of a multi-token
+    name, or a single token with no honorific around it), so the surname Russell is not read as the first name."""
+    def toks(t):
+        return [x.strip(".,;:'\"()").lower() for x in t.split()]
+    for t in toks(text) + toks(window):
+        if t in FEMALE_T:
+            return "f"
+        if t in MALE_T:
+            return "m"
+    tk = toks(text)
+    if tk:
+        first = tk[0]
+        if first in FEMALE_N:
+            return "f"
+        if first in MALE_N:
+            return "m"
+    return None
+
+
 def mention_text(s, m):
     return " ".join(s.forms[m.start:m.end])
 
@@ -271,7 +298,13 @@ class Summarizer:
                     pron_items.append((si, m.head, role, status))
                     continue
                 if is_name(s, m):
-                    txt = " ".join(s.forms[i] for i in range(m.start, m.end) if s.upos[i] == "PROPN") or mention_text(s, m)
+                    lo, hi = m.head, m.head + 1                 # the full flat name around the head: "Anne Elliot", not "Elliot"
+                    while lo - 1 >= 0 and s.upos[lo - 1] == "PROPN":
+                        lo -= 1
+                    while hi < len(s) and s.upos[hi] == "PROPN":
+                        hi += 1
+                    lo, hi = min(lo, m.start), max(hi, m.end)
+                    txt = " ".join(s.forms[i] for i in range(lo, hi) if s.upos[i] == "PROPN") or mention_text(s, m)
                     eid = reg.name_entity(txt, si)
                 else:
                     eid = reg.noun_entity(s.lemmas[m.head])
@@ -303,24 +336,50 @@ class Summarizer:
                         persons.add(ent_of[(si, i)])
             if persons:
                 actors = {e for e in actors if e in persons} or actors
+        # gender of each name entity, from honorifics and first names across all its mentions
+        gender = {}
+        for si, s in enumerate(sents):
+            for i in range(len(s)):
+                e = ent_of.get((si, i))
+                if e is None or reg.kind[e] != "name" or e in gender:
+                    continue
+                g = guess_gender(reg.label[e], " ".join(s.forms[max(0, i - 2):i + 2]))
+                if g:
+                    gender[e] = g
+        # most recent name / acting name before each token, kept per gender so "she" can skip Sir Walter
         last_name_before, last_actor_before = {}, {}
+        recent = {"m": None, "f": None, None: None}; recent_a = {"m": None, "f": None, None: None}
         cur = cur_a = None
         for si, s in enumerate(sents):
             for i in range(len(s)):
                 if (si, i) in ent_of and reg.kind[ent_of[(si, i)]] == "name":
-                    cur = ent_of[(si, i)]
+                    cur = ent_of[(si, i)]; recent[gender.get(cur)] = cur
                     if cur in actors:
-                        cur_a = cur
+                        cur_a = cur; recent_a[gender.get(cur)] = cur
                 last_name_before[(si, i)] = cur; last_actor_before[(si, i)] = cur_a
+                last_name_before[(si, i, "g")] = dict(recent); last_actor_before[(si, i, "g")] = dict(recent_a)
         PERSON_PRON = {"he", "she", "him", "her", "his", "hers", "himself", "herself"}
+        PRON_GENDER = {"he": "m", "him": "m", "his": "m", "himself": "m", "she": "f", "her": "f", "hers": "f", "herself": "f"}
+
+        def pick(d, g):
+            """Most recent entity compatible with pronoun gender g: same gender first, then unknown gender."""
+            same, unk = d.get(g), d.get(None)
+            return same if same is not None else unk
+
         for si, i, role, status in pron_items:
             eid = None
+            w = sents[si].forms[i].lower(); g = PRON_GENDER.get(w)
             a = ante.get((si, i))
             if a and a in ent_of:
                 eid = ent_of[a]
+                if g and gender.get(eid) not in (None, g):          # the ranker's pick has the wrong gender
+                    eid = None
             if eid is None:
-                w = sents[si].forms[i].lower()
-                eid = (last_actor_before.get((si, i)) or last_name_before.get((si, i))) if w in PERSON_PRON else last_name_before.get((si, i))
+                if w in PERSON_PRON:
+                    eid = pick(last_actor_before.get((si, i, "g"), {}), g) or pick(last_name_before.get((si, i, "g"), {}), g) \
+                        or last_actor_before.get((si, i)) or last_name_before.get((si, i))
+                else:
+                    eid = last_name_before.get((si, i))
             if eid is None:
                 continue
             ent_of[(si, i)] = eid
