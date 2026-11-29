@@ -116,8 +116,10 @@ def hf_generator(model_name="Qwen/Qwen2.5-1.5B-Instruct", max_new_tokens=180, de
 
     def generate(prompt):
         msgs = [{"role": "system", "content": "You are a careful, literal summariser."}, {"role": "user", "content": prompt}]
-        ids = tok.apply_chat_template(msgs, add_generation_prompt=True, return_tensors="pt").to(device)
+        text = tok.apply_chat_template(msgs, add_generation_prompt=True, tokenize=False)
+        enc = tok(text, return_tensors="pt").to(device)
+        ids = enc["input_ids"]
         with torch.no_grad():
-            out = model.generate(ids, max_new_tokens=max_new_tokens, do_sample=False, repetition_penalty=1.1)
+            out = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False, repetition_penalty=1.1)
         return tok.decode(out[0][ids.shape[1]:], skip_special_tokens=True)
     return generate
