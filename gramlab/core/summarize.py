@@ -306,11 +306,11 @@ class Summarizer:
         return Analysis(sents, reg, records, mentions)
 
     def analyse_text(self, text, doc="doc"):
-        from .pipeline import Pipeline
-        from .registry import GeneralIndex
-        pipe = Pipeline(linker=self.linker, general=GeneralIndex(), front_end=self.fe)
-        sents = pipe.read_text(text, doc)
-        return self.analyse(sents)
+        if not hasattr(self, "_pipe"):
+            from .pipeline import Pipeline
+            from .registry import GeneralIndex
+            self._pipe = Pipeline(linker=self.linker, general=GeneralIndex(), front_end=self.fe)
+        return self.analyse(self._pipe.read_text(text, doc))
 
     def summarize_text(self, text, n=8, method="graph"):
         an = self.analyse_text(text)

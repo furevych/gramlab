@@ -55,14 +55,14 @@ class FrontEnd(Component):
     benchmark_name, benchmark_value, benchmark_date = "UPOS accuracy, GUM test, live", 0.905, "2026-11-26"
 
     def __init__(self, path):
-        from ..core.tagger import LiveFrontEnd
-        self.fe = LiveFrontEnd.load(path)
-
-    def apply(self, doc):
         from ..core.pipeline import Pipeline
         from ..core.registry import GeneralIndex
-        pipe = Pipeline(linker=None, general=GeneralIndex(), front_end=self.fe)
-        return pipe.read_text(doc.text, doc.doc_id)
+        from ..core.tagger import LiveFrontEnd
+        self.fe = LiveFrontEnd.load(path)
+        self.pipe = Pipeline(linker=None, general=GeneralIndex(), front_end=self.fe)   # built once: WordNet load is ~3 s
+
+    def apply(self, doc):
+        return self.pipe.read_text(doc.text, doc.doc_id)
 
 
 class Linker(Component):
