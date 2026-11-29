@@ -158,6 +158,8 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
                     items = [i for i in items if re.match(r"\w+ing\b", i)] or items[:1]
                 cert = certainty(sent, m.start())
                 for it in items:
+                    if re.match(r"\s*(?:exhibits?|has|have|shows?|is|are|was|were|does|do|may|can)\b", it, re.I):
+                        continue
                     c = canon(it)
                     if not c or len(c) < 3 or c in GENERIC or c.startswith(("in ", "to ", "for ", "with ")) or re.search(r"\b(?:is|are|was|were|has|have|not)\b", c):
                         continue

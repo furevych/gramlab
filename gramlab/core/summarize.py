@@ -326,8 +326,8 @@ class Summarizer:
         # it/they → the most recent name of any kind
         actors = {ent_of[(si, e.actor.head)] for si, evs in enumerate(ev_by_sent) for e in evs
                   if e.actor and (si, e.actor.head) in ent_of and e.action not in SPEECH}
+        persons, nonpersons = set(), set()
         if self.typer is not None:                             # persons by the entity typer: he/she only resolve to these
-            persons = set()
             for si, s in enumerate(sents):
                 if any(u == "PROPN" for u in s.upos) and not any(s.ents):
                     try:
@@ -335,8 +335,12 @@ class Summarizer:
                     except Exception:
                         pass
                 for i in range(len(s)):
-                    if (si, i) in ent_of and reg.kind[ent_of[(si, i)]] == "name" and s.ents[i] == "person":
-                        persons.add(ent_of[(si, i)])
+                    if (si, i) in ent_of and reg.kind[ent_of[(si, i)]] == "name":
+                        if s.ents[i] == "person":
+                            persons.add(ent_of[(si, i)])
+                        elif s.ents[i] in ("place", "org", "organization", "location", "gpe"):
+                            nonpersons.add(ent_of[(si, i)])
+            nonpersons -= persons
             if persons:
                 actors = {e for e in actors if e in persons} or actors
         # gender of each name entity, from honorifics and first names across all its mentions
@@ -351,16 +355,20 @@ class Summarizer:
                     gender[e] = g
         reg.gender = gender
         # most recent name / acting name before each token, kept per gender so "she" can skip Sir Walter
-        last_name_before, last_actor_before = {}, {}
+        last_name_before, last_actor_before, last_person_before = {}, {}, {}
         recent = {"m": None, "f": None, None: None}; recent_a = {"m": None, "f": None, None: None}
-        cur = cur_a = None
+        recent_p = {"m": None, "f": None, None: None}
+        cur = cur_a = cur_p = None
         for si, s in enumerate(sents):
             for i in range(len(s)):
                 if (si, i) in ent_of and reg.kind[ent_of[(si, i)]] == "name":
                     cur = ent_of[(si, i)]; recent[gender.get(cur)] = cur
                     if cur in actors:
                         cur_a = cur; recent_a[gender.get(cur)] = cur
-                last_name_before[(si, i)] = cur; last_actor_before[(si, i)] = cur_a
+                    if cur in persons:
+                        cur_p = cur; recent_p[gender.get(cur)] = cur
+                last_name_before[(si, i)] = cur; last_actor_before[(si, i)] = cur_a; last_person_before[(si, i)] = cur_p
+                last_person_before[(si, i, "g")] = dict(recent_p)
                 last_name_before[(si, i, "g")] = dict(recent); last_actor_before[(si, i, "g")] = dict(recent_a)
         PERSON_PRON = {"he", "she", "him", "her", "his", "hers", "himself", "herself"}
         PRON_GENDER = {"he": "m", "him": "m", "his": "m", "himself": "m", "she": "f", "her": "f", "hers": "f", "herself": "f"}
@@ -378,10 +386,14 @@ class Summarizer:
                 eid = ent_of[a]
                 if g and gender.get(eid) not in (None, g):          # the ranker's pick has the wrong gender
                     eid = None
+                elif w in PERSON_PRON and eid in nonpersons:          # "the United States … he": not a person
+                    eid = None
             if eid is None:
                 if w in PERSON_PRON:
-                    eid = pick(last_actor_before.get((si, i, "g"), {}), g) or pick(last_name_before.get((si, i, "g"), {}), g) \
-                        or last_actor_before.get((si, i)) or last_name_before.get((si, i))
+                    cands = [pick(last_actor_before.get((si, i, "g"), {}), g), pick(last_person_before.get((si, i, "g"), {}), g),
+                             pick(last_name_before.get((si, i, "g"), {}), g), last_actor_before.get((si, i)), last_person_before.get((si, i)),
+                             last_name_before.get((si, i))]
+                    eid = next((c for c in cands if c is not None and c not in nonpersons), None) or next((c for c in cands if c is not None), None)
                 else:
                     eid = last_name_before.get((si, i))
             if eid is None:
