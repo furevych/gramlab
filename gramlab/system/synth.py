@@ -153,7 +153,7 @@ class Synthesizer:
         subject_c = canon(subject)
         pas = self.passages(question, subject or None)
         lead_title = str(pas[0]["title"]) if pas and subject and str(pas[0]["title"]).lower() == subject.lower() else None
-        distinct = list(dict.fromkeys(str(p.get("title", "")) for p in pas))
+        article_titles = list(dict.fromkeys(str(p.get("title", "")) for p in pas))
         clusters: dict[tuple, Statement] = {}
         numbers = defaultdict(list)                       # (subject, attribute-ish verb/object) -> [(number text, title)]
         from .facts import extract as extract_facts, merge as merge_facts
@@ -224,9 +224,11 @@ class Synthesizer:
             if len(distinct) >= 2 and key[0] == subject_c:
                 ranges.append((key, sorted(((n, sorted(t)) for n, t in distinct.items()), key=lambda x: -len(x[1]))[:4]))
         focus = (u.extra or {}).get("attribute", "") or ("mechanism" if u.type == "manner" else "")
-        return {"question": question, "type": u.type, "subject": subject, "focus": focus, "articles": distinct,
+        return {"question": question, "type": u.type, "subject": subject, "focus": focus, "articles": article_titles,
                 "agreed": agreed, "single": single, "disputed": [s for s in ranked if s.disputed], "ranges": ranges,
-                "facts": merge_facts([f for f in facts if f.subject.lower().strip(" ,") in (subject.lower(), subject_c) or _alias_of(canon(f.subject), subject_c)])}
+                "facts": merge_facts([f for f in facts if f.subject.lower().strip(" ,") in (subject.lower(), subject_c) or _alias_of(canon(f.subject), subject_c)]),
+                "about": merge_facts([f for f in facts if not (f.subject.lower().strip(" ,") in (subject.lower(), subject_c) or _alias_of(canon(f.subject), subject_c))
+                                      and (subject_c in canon(f.obj) or _alias_of(canon(f.obj), subject_c))])}
 
     # ------------------------------------------------------------------ rendering
     @staticmethod
@@ -245,6 +247,15 @@ class Synthesizer:
             txt = render_facts(result["facts"], result["subject"] or "It", focus=result.get("focus", ""))
             if txt:
                 lines.append(txt)
+        if result.get("about"):
+            from .facts import LABEL
+            parts = []
+            for g in result["about"][:6]:
+                who = g.facts[0].subject
+                verb = g.facts[0].value if g.relation == "founded" else LABEL.get(g.relation, g.relation)
+                parts.append(f"{who} {verb} {g.written}  [{'; '.join(g.sources[:2])}]")
+            if parts:
+                lines.append("Said of it by others: " + "; ".join(parts))
         if result["agreed"]:
             lines.append(f"Stated by more than one article:")
             for s in result["agreed"][:max_agreed]:

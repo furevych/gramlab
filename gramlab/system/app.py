@@ -123,6 +123,15 @@ class Handler(BaseHTTPRequestHandler):
                                     log_path=os.path.join(str(STATE.get("data_dir") or os.path.expanduser("~/gramlab-data")), "scan_log.jsonl"))
                 card["text"] = scan_fmt(card)
                 return self._send(200, card)
+            if self.path == "/api/inspect":
+                from .frames import inspect, FRAMES
+                chat, _ = ensure_loaded(None)
+                fr = body.get("frame", "asset")
+                if fr not in FRAMES:
+                    return self._send(400, {"error": f"unknown frame {fr}; one of {sorted(FRAMES)}"})
+                with STATE["ask_lock"]:
+                    d = inspect(chat, fr, body.get("subject", ""))
+                return self._send(200, {"text": d.render(), "slots": {k: [list(x) for x in v] for k, v in d.slots.items()}, "missing": d.missing, "read": d.read})
             if self.path == "/api/writer":
                 ensure_loaded(body.get("model"))
                 return self._send(200, {"writer": STATE["writer_name"]})

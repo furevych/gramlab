@@ -104,7 +104,7 @@ class Fact:
 # ------------------------------------------------------------------------------------------------ patterns
 _END = r"(?=[.;]|$|,\s*(?:which|that|and (?:is|was|may|can)|but)\b)"
 P = {
-    "is_a": re.compile(r"\b(?:is|was|are) (?:the )?(?:main |most |a |an |the )?((?:first-line |oral |prescription |antidiabetic |generic )*(?:medication|medicine|drug|agent|compound|treatment|therapy|condition|disease|hormone|enzyme|protein|biguanide|antibiotic|vaccine|procedure|syndrome|disorder|infection|substance|chemical element|element|chemical compound|chemical|inhibitor|analgesic|antidepressant|vitamin|mineral|metal|ion|molecule|receptor|channel|pump|neurotransmitter|organ|cell|tissue|gland|nerve|bone|muscle|system)s?)\b", re.I),
+    "is_a": re.compile(r"\b(?:is|was|are) (?:the )?(?:main |most |a |an |the )?((?:[A-Za-z][\w\-]* ){0,4}?(?:medication|medicine|drug|agent|compound|treatment|therapy|condition|disease|hormone|enzyme|protein|biguanide|antibiotic|vaccine|procedure|syndrome|disorder|infection|substance|chemical element|element|chemical compound|chemical|inhibitor|analgesic|antidepressant|vitamin|mineral|metal|ion|molecule|receptor|channel|pump|neurotransmitter|organ|cell|tissue|gland|nerve|bone|muscle|system|company|corporation|conglomerate|firm|bank|manufacturer|retailer|organization|organisation|institution|university|agency|party|city|town|village|country|state|province|region|river|mountain|lake|island|sea|ocean|language|species|animal|plant|tree|bird|fish|insect|planet|star|galaxy|comet|programming language|algorithm|software|protocol|framework|library|operating system|website|platform|service|product|device|vehicle|aircraft|ship|weapon|building|bridge|road|railway|airport|stadium|museum|festival|holiday|event|war|battle|treaty|law|concept|theory|method|technique|field|discipline|sport|game|art form|genre|currency|index|market|instrument|commodity|fund|tax|policy|doctrine|movement|religion|philosophy|period|era|dynasty|empire|kingdom|republic)s?)\b", re.I),
     "role": re.compile(r"\b(?:served as|serving as|became|was elected|was appointed|worked as|reigned as)\s+(?:the |a |an )?(?:\d+(?:st|nd|rd|th) )?([A-Za-z][\w\- ]{2,40}?)(?= of | from | in | until | between | for |[.;,]|$)", re.I),
     "class": re.compile(r"\b(?:in a class of (?:\w+ )?(?:drugs|medications|medicines) called|belongs? to (?:the |a )?(?:drug )?class(?: of)?|classified as (?:a |an )?|is (?:a |an )?member of the)\s+([A-Za-z][\w\- ]{2,40}?)" + _END, re.I),
     "treats": re.compile(r"\b(?:used (?:alone or with [^,.]+,? |together with [^,.]+? |with [^,.]+? |as (?:a |an )?(?:adjunct|treatment) [^,.]*?)?to (?:treat|control|manage|prevent|lower|reduce)|for the treatment of|indicated (?:for|as [^,.]*? to improve)|(?:medication|medicine|drug|treatment|therapy) (?:for|of)|(?:treats|controls|prevents))\s+([^.;]+?)" + _END, re.I),
@@ -113,10 +113,11 @@ P = {
     "caution": re.compile(r"\b(?:should not be (?:used|taken) (?:by|in|if)|not recommended (?:for|in|if)|contraindicated (?:in|for)|avoid(?:ed)? (?:in|if)|may not (?:suit|be suitable for)|tell your doctor if you have|not suitable for)\s+([^.;]+?)" + _END, re.I),
     "alias": re.compile(r"\b(?:sold under the brand names?|brand names?:?|also (?:known|called) as|also known as|marketed as)\s+([^.;,]+?)(?=,|\s+among others|[.;]|$)", re.I),
     "affects": re.compile(r"\b(is |are )?(regulates?|activates?|inhibits?|blocks?|binds?(?: to)?|stabilizes?|modulates?|antagonizes?|relaxes?|contracts?|stimulates?|suppresses?|promotes?|maintains?|supports?|lowers?|raises?|increases?|decreases?|reduces?|required for|needed for|necessary for|essential for|a cofactor (?:for|in|of)|involved in|participates? in|plays? an? (?:\w+ )?role in|contributes? to|acts? as an? (?:[\w-]+ ){0,3}?(?:antagonist|agonist|blocker|cofactor|inhibitor|activator) (?:of|at|for|on)|competes? with|crosses|enters|affects?|influences?|found in|located in|present in|occurs? in|expressed in|stored in|concentrated in|absorbed in|excreted by)\s+(?:the |a |an )?([^.;]+?)" + _END, re.I),
+    "founded": re.compile(r"\b(?:co-?founded|founded|established|created|launched|acquired|bought|owns?|owned|sold|spun off|merged with|invested in|leads?|led|heads?|headed|chairs?|runs?)\s+(?:the |a |an )?([A-Z][\w&.\- ]{1,40}?)(?= in \d| with | and | as |[.;,]|$)"),
     "not_treats": re.compile(r"\b(?:is not (?:used|indicated) (?:to treat|for)|does not (?:treat|cure)|not for)\s+([^.;]+?)" + _END, re.I),
 }
-NUMBER = re.compile(r"(\d[\d,.]*(?:\s*(?:to|–|-)\s*\d[\d,.]*)?)\s*(mg|g|mcg|µg|ml|hours?|hrs?|days?|weeks?|years?|%|percent|times (?:a|per) day|litres?|liters?|L\b|kg)", re.I)
-ATTR_WORDS = re.compile(r"\b(dose|doses|dosage|half-life|bioavailability|volume|incidence|patients|absorption|duration|age|weight|price|cost)\b", re.I)
+NUMBER = re.compile(r"((?:US\$|\$|€|£|¥)?\s?\d[\d,.]*(?:\s*(?:to|–|-)\s*\d[\d,.]*)?(?:\s*(?:billion|million|trillion|bn))?)\s*(mg|g|mcg|µg|ml|hours?|hrs?|days?|weeks?|years?|%|percent|times (?:a|per) day|litres?|liters?|L\b|kg|employees|people|units|shares)?", re.I)
+ATTR_WORDS = re.compile(r"\b(dose|doses|dosage|half-life|bioavailability|volume|incidence|patients|absorption|duration|age|weight|price|cost|revenue|revenues|sales|net income|profit|loss|debt|cash|market capitalization|market cap|valuation|market share|share|employees|dividend|earnings|eps|assets|liabilities|equity|interest rate|inflation|gdp|population|area|budget|funding|backlog|guidance|margin|growth)\b", re.I)
 SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
 
 
@@ -139,7 +140,7 @@ def sentences(text: str):
 
 def subject_of(sentence: str, default: str) -> str:
     """The grammatical subject when the sentence starts with a name/noun phrase before the first verb; else the default."""
-    m = re.match(r"^((?:[A-Z][\w\-']*|the|this|these)(?: [\w\-']+){0,3}?)(?:,[^,]*,)?\s+(?:is|was|are|were|has|have|may|can|does|do|works?|belongs?|helps?|controls?|treats?|causes?|comes?|should|will|contains?)\b", sentence)
+    m = re.match(r"^((?:[A-Z][\w\-']*|the|this|these)(?: [\w\-'&.]+){0,4}?)(?:\s*\([^)]*\))?(?:,[^,]*,)?\s+(?:is|was|are|were|has|have|had|may|can|does|do|did|works?|belongs?|helps?|controls?|treats?|causes?|comes?|should|will|contains?|co-?founded|founded|serves?|served|reported|competes?|depends?|owns?|acquired|announced|employs?|operates?|manufactures?|designs?|sells?|produces?)\b", sentence)
     if m and m.group(1).lower() not in ("it", "this", "these", "they", "the", "this medication", "this medicine", "the drug"):
         return m.group(1)
     return default
@@ -172,6 +173,10 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
                 if rel == "affects":
                     verb = re.sub(r"\s+", " ", (m.group(2) or "").lower()).strip()
                     obj_text = m.group(3)
+                elif rel == "founded":
+                    verb = m.group(0)[: m.start(1) - m.start()].strip().lower()
+                    verb = re.sub(r"\s+(?:the|a|an)$", "", verb)
+                    obj_text = m.group(1)
                 else:
                     obj_text = m.group(1)
                 pol = "asserted"
@@ -205,9 +210,15 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
                         continue
                     facts.append(Fact(subj, (state + "_" + r) if state and r in ("causes", "affects", "treats") else r, c, it.strip(), pol, cert, source, sent, value=item_verb))
         for m in NUMBER.finditer(sent):
+            val = m.group(1).strip()
+            if not val or not re.search(r"\d", val):
+                continue
+            if not m.group(2) and not re.match(r"(?:US\$|\$|€|£|¥)", val) and not re.search(r"(?:billion|million|trillion|bn)$", val, re.I):
+                continue
             attr = ATTR_WORDS.search(sent[max(0, m.start() - 80):m.start()]) or ATTR_WORDS.search(sent[m.end():m.end() + 40])
             if attr:
-                facts.append(Fact(subj, "number", canon(attr.group(1)), attr.group(1), "asserted", 1.0, source, sent, value=f"{m.group(1)} {m.group(2)}"))
+                year = re.search(r"\b(?:19|20)\d{2}\b", sent)
+                facts.append(Fact(subj, "number", canon(attr.group(1)), attr.group(1), "asserted", 1.0, source, sent, value=(f"{val} {m.group(2) or ''}".strip() + (f" ({year.group(0)})" if year else ""))))
     return facts
 
 
@@ -301,8 +312,8 @@ def merge(facts: list[Fact]) -> list[Merged]:
     return groups
 
 
-ORDER = ["is_a", "role", "class", "alias", "treats", "mechanism", "affects", "causes", "deficiency_causes", "excess_causes", "toxicity_causes", "overdose_causes", "supplementation_affects", "supplementation_treats", "caution", "number"]
-LABEL = {"is_a": "is", "role": "served as", "class": "class", "affects": "acts on", "deficiency_causes": "deficiency causes", "excess_causes": "excess causes", "toxicity_causes": "toxicity causes",
+ORDER = ["is_a", "role", "founded", "class", "alias", "treats", "mechanism", "affects", "causes", "deficiency_causes", "excess_causes", "toxicity_causes", "overdose_causes", "supplementation_affects", "supplementation_treats", "caution", "number"]
+LABEL = {"is_a": "is", "role": "served as", "founded": "founded/owns", "class": "class", "affects": "acts on", "deficiency_causes": "deficiency causes", "excess_causes": "excess causes", "toxicity_causes": "toxicity causes",
          "overdose_causes": "overdose causes", "supplementation_affects": "supplementation acts on", "supplementation_treats": "supplementation used for", "alias": "also sold as", "treats": "used for", "mechanism": "works by",
          "causes": "may cause", "caution": "caution", "number": "numbers"}
 
@@ -340,6 +351,8 @@ def render(groups: list[Merged], subject: str, min_support: int = 1, max_items: 
             shown = g.written if rel in ('is_a', 'role', 'class', 'alias') else g.obj
             if rel.endswith("affects"):
                 shown = f"{verb_class(g.facts[0].value)} {g.obj}"
+            elif rel == "founded":
+                shown = f"{g.facts[0].value} {g.written}"
             parts.append(f"{shown}{hedge} [{tag}]")
         lines.append(f"{subject} {LABEL[rel]}: " + "; ".join(parts))
     return "\n".join(lines)
