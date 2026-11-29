@@ -113,7 +113,7 @@ echo token ok >> "%LOG%"
 REM ---------- 6. Models (+ Wikipedia index if asked) ----------
 set WITHINDEX=%~2
 if /i "%~2"=="refresh" (
-  echo Refreshing the Wikipedia index and the dense index from Kaggle (several GB)...
+  echo Refreshing the Wikipedia index and the dense index from Kaggle - several GB...
   set WITHINDEX=refresh
 ) else if exist "%USERPROFILE%\gramlab-data\bm25\weights.npz" (
   echo Models and Wikipedia index already downloaded - skipping.
@@ -126,7 +126,7 @@ echo index choice: !WITHINDEX! >> "%LOG%"
 if /i "!WITHINDEX!"=="skip" (
   copy /y models\*.pkl "%USERPROFILE%\gramlab-data\models\" >nul
 ) else if /i "!WITHINDEX!"=="refresh" (
-  echo Installing sentence-transformers for the dense rerank (one-time, ~1 GB with torch)...
+  echo Installing sentence-transformers for the dense rerank - one-time, about 1 GB with torch...
   "!PY!" -m pip install --quiet sentence-transformers >> "%LOG%" 2>&1
   "!PY!" scripts\download_models.py --index --dense --refresh
 ) else if /i "!WITHINDEX!"=="y" (
