@@ -1,5 +1,7 @@
 @echo off
 if not "%~1"=="inner" (
+  REM close earlier gramlab windows (a stopped server leaves its window open), then open a fresh one
+  taskkill /f /fi "WINDOWTITLE eq gramlab setup*" >nul 2>&1
   start "gramlab setup" cmd /k ""%~f0" inner %~1"
   exit /b
 )
