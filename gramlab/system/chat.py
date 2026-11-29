@@ -79,11 +79,41 @@ class Chat:
     def retrieve(self, q, k):
         return self.index.retrieve(q, k=k, max_words=self.max_words) if self.index is not None else []
 
+    def by_name(self, name, limit=40):
+        """Articles whose title contains every word of `name` ("Churchill" -> Winston Churchill, Churchill (band),
+        Churchill Downs ...), shortest titles first; the identity route picks the biographical one among them."""
+        from ..retrieval import cut_words, analyze
+        bm = self.bm25
+        if not hasattr(bm, "title_coverage"):
+            return []
+        terms = analyze(name)
+        if not terms:
+            return []
+        cov = bm.title_coverage(terms)
+        ids = [i for i, c in sorted(cov.items(), key=lambda x: (-x[1], len(str(bm.titles[x[0]])), x[0])) if c >= 0.5][:limit]
+        out = []
+        for i in ids:
+            p = self.index.passage(i); p["text"] = cut_words(p["text"], self.max_words); p["score"] = 50.0; p["index"] = i
+            out.append(p)
+        return out
+
     def route(self, q):
         u = understand(q)
         o = self.opts
         self.max_words, self.candidates = o["max_words"], o["candidates"]
-        if o["title_first"] and u.type in ("definition", "identity") and u.subject:
+        if o["title_first"] and u.type == "identity" and u.subject:
+            # who is X: the exact article if its lead reads like a biography; else the biographical article among all
+            # titles containing X ("who is Churchill" -> Winston Churchill, not the band); else the exact article
+            from .questions import looks_biographical
+            hit = self.by_title(u.subject)
+            if hit and looks_biographical(hit["text"]):
+                return u, hit, "title"
+            for p in self.by_name(u.subject):
+                if looks_biographical(p["text"]):
+                    return u, p, "biography titled with the name"
+            if hit:
+                return u, hit, "title"
+        elif o["title_first"] and u.type == "definition" and u.subject:
             hit = self.by_title(u.subject)
             if hit:
                 return u, hit, "title"

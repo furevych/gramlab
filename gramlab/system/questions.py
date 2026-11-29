@@ -387,6 +387,13 @@ def _has(text_l, phrase):
     return all(any(_stem(t) == _stem(x) or (len(t) > 4 and x.startswith(t[:5])) for x in text_l) for t in toks)
 
 
+BIO = re.compile(r"\((?:born|c\.|\d{1,2} \w+ \d{3,4}|\d{3,4}\s*[–-]\s*\d{3,4}|\w+ \d{1,2}, \d{4})|\bborn\b|\b(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:politician|statesman|writer|author|poet|actor|actress|singer|musician|composer|painter|scientist|physicist|chemist|biologist|mathematician|engineer|inventor|philosopher|historian|economist|physician|surgeon|general|admiral|officer|soldier|king|queen|emperor|president|prime minister|minister|footballer|player|athlete|boxer|cyclist|driver|coach|manager|journalist|lawyer|judge|priest|bishop|pope|saint|monk|explorer|architect|designer|director|producer|comedian|model|businessman|businesswoman|entrepreneur|activist|revolutionary|leader|nobleman|noblewoman|aristocrat|duke|duchess|prince|princess|baron|count|countess|earl|knight|chief|chess player|rapper|guitarist|drummer|pianist|violinist|conductor|dancer|choreographer|photographer|sculptor|cartoonist|illustrator|novelist|playwright|screenwriter|essayist|critic|translator|linguist|scholar|professor|teacher|educator|nurse|psychologist|psychiatrist|sociologist|anthropologist|archaeologist|geologist|astronomer|botanist|zoologist|naturalist)\b", re.I)
+
+
+def looks_biographical(text):
+    return bool(BIO.search(text[:400]))
+
+
 def shape_ok(u, title, text):
     """Lexical form of SHAPES: does this passage have the shape an answer to `u` needs? Returns (ok, reason).
     Cheap enough to run on every candidate; the linker-based form lives in the pipeline."""
