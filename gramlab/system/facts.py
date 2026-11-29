@@ -1,0 +1,283 @@
+"""Facts: typed relations from encyclopaedic and medical prose, merged across sources.
+
+The verb records of the linker (actor → action → patient) carry narrative ("Curie discovered polonium"). Descriptive
+text is mostly copular and nominal — "X is a biguanide", "X is used to treat Y", "side effects include A, B and C",
+"X works by lowering Z", "X may rarely cause W" — and most of its content sits in lists after one verb. This module
+reads those shapes directly:
+
+    relation      pattern family                                   object(s)
+    is_a          X is a/an/the <class>                            class phrase
+    class         in a class of drugs called / belongs to / classified as
+    treats        used to treat / for the treatment of / indicated for / medication for / to treat
+    mechanism     works by <gerund phrase>, <gerund phrase>
+    causes        side effects include / may (rarely) cause / can cause / common side effects …
+    caution       should not / not recommended / tell your doctor if you have / contraindicated
+    alias         sold under the brand name / brand names:
+    number        <value> <unit> with the nearest attribute word
+
+Every fact carries: subject, relation, object (canonical and as written), polarity (asserted / negated), certainty
+(from hedges: rarely < may/can < plain < commonly/usually), the source title and the sentence. merge() groups facts
+by (relation, canonical object) with containment ("type 2 (noninsulin-dependent) diabetes" ⊂ "type 2 diabetes") and
+counts distinct sources: support. render() writes the merged picture as plain sentences with the support in brackets.
+
+No model, no vocabulary beyond a short spelling/synonym table; everything is traceable to a sentence.
+"""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+# ------------------------------------------------------------------------------------------------ normalisation
+SPELL = {"diarrhoea": "diarrhea", "anaemia": "anemia", "oedema": "edema", "haemorrhage": "hemorrhage", "tumour": "tumor",
+         "paediatric": "pediatric", "oesophagus": "esophagus", "stomach ache": "stomach pain", "wind": "flatulence",
+         "sickness": "nausea", "feeling sick": "nausea", "being sick": "vomiting", "type2": "type 2", "type ii": "type 2",
+         "type i ": "type 1 ", "non-insulin-dependent": "", "noninsulin-dependent": "", "mellitus": "", "sugar": "glucose"}
+_DET = re.compile(r"^(?:the|a|an|some|any|your|its|their|his|her|certain|other|more|most|many)\s+", re.I)
+_PAREN = re.compile(r"\s*\([^)]*\)")
+HEDGE = [("rare", 0.3), ("rarely", 0.3), ("in rare cases", 0.3), ("uncommonly", 0.4), ("may", 0.6), ("might", 0.6), ("can", 0.65), ("could", 0.6),
+         ("sometimes", 0.6), ("possibly", 0.5), ("commonly", 0.9), ("common", 0.9), ("usually", 0.9), ("often", 0.85), ("frequently", 0.85)]
+GENERIC = {"it", "them", "you", "people", "patients", "this", "that", "side effects", "effects", "symptoms", "condition", "conditions",
+           "problems", "others", "other medications", "other uses", "results", "better results", "side effect"}
+NEG = re.compile(r"\b(?:not|never|no|cannot|does not|doesn't|isn't|is not|are not|should not|shouldn't|without)\b", re.I)
+
+
+def canon(s: str) -> str:
+    s = _PAREN.sub("", str(s)).strip().strip(".;:, ").lower()
+    for k, v in SPELL.items():
+        s = s.replace(k, v)
+    s = _DET.sub("", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"^(?:symptoms of|the risk of|risk of|levels of|the treatment of|treatment of|people with|patients with|those with)\s+", "", s)
+    s = re.sub(r"\s+(?:particularly|especially|but|although|while|when|unless)\b.*$", "", s)
+    return s
+
+
+def split_list(s: str):
+    """'diarrhea, nausea, vomiting, wind (flatulence), indigestion, and headache' -> items. Keeps 'A and B' together
+    only when neither side alone is a noun phrase of its own list (we don't know, so we split on and/or too)."""
+    s = _PAREN.sub("", s)
+    s = re.sub(r"\b(?:including|such as|especially|particularly|for example|e\.g\.)\b", ",", s, flags=re.I)
+    s = re.sub(r"\b(?:people|patients|those|anyone|adults|children) (?:with|who have|who are)\s+", "", s, flags=re.I)
+    toks = re.split(r"(,|;|\bor\b|\band\b|\bas well as\b|/)", s)
+    parts, seps = toks[0::2], toks[1::2]
+    # distribute a shared head over "X or Y problems" / "X and Y problems" (not over commas): "liver or kidney
+    # problems" -> "liver problems", "kidney problems"
+    for i, sep in enumerate(seps):
+        a, b = parts[i].strip(), parts[i + 1].strip()
+        if sep.strip() in ("or", "and") and a and b and len(a.split()) == 1 and len(b.split()) == 2 and not a.endswith("s") and a[:1].islower():
+            parts[i] = a + " " + b.split()[1]
+    out = []
+    for p in parts:
+        p = p.strip(" .:;")
+        p = re.sub(r"\b(?:etc|others?|among others|more)\b\.?$", "", p, flags=re.I).strip(" ,")
+        if p and len(p.split()) <= 8 and not re.fullmatch(r"(?:the|a|an|to|in|of|with)?", p, flags=re.I):
+            out.append(p)
+    return out
+
+
+def certainty(sentence: str, span_start: int) -> float:
+    window = sentence[max(0, span_start - 60):span_start + 10].lower()
+    c = 1.0
+    for word, val in HEDGE:
+        if re.search(r"\b" + re.escape(word) + r"\b", window):
+            c = min(c, val) if val < 0.8 else max(c, val) if c == 1.0 else c
+    return c
+
+
+@dataclass
+class Fact:
+    subject: str
+    relation: str
+    obj: str                      # canonical
+    written: str                  # as in the text
+    polarity: str = "asserted"    # asserted | negated
+    certainty: float = 1.0
+    source: str = ""
+    sentence: str = ""
+    value: str = ""               # for number facts
+
+    def key(self):
+        return (self.relation, self.obj)
+
+
+# ------------------------------------------------------------------------------------------------ patterns
+_END = r"(?=[.;]|$|,\s*(?:which|that|and (?:is|was|may|can)|but)\b)"
+P = {
+    "is_a": re.compile(r"\b(?:is|was|are) (?:the )?(?:main |most |a |an |the )?((?:first-line |oral |prescription |antidiabetic |generic )*(?:medication|medicine|drug|agent|compound|treatment|therapy|condition|disease|hormone|enzyme|protein|biguanide|antibiotic|vaccine|procedure|syndrome|disorder|infection|substance|chemical|inhibitor|analgesic|antidepressant|vitamin|mineral|organ|cell|tissue)s?)\b", re.I),
+    "class": re.compile(r"\b(?:in a class of (?:\w+ )?(?:drugs|medications|medicines) called|belongs? to (?:the |a )?(?:drug )?class(?: of)?|classified as (?:a |an )?|is (?:a |an )?member of the)\s+([A-Za-z][\w\- ]{2,40}?)" + _END, re.I),
+    "treats": re.compile(r"\b(?:used (?:alone or with [^,.]+,? |together with [^,.]+? |with [^,.]+? |as (?:a |an )?(?:adjunct|treatment) [^,.]*?)?to (?:treat|control|manage|prevent|lower|reduce)|for the treatment of|indicated (?:for|as [^,.]*? to improve)|(?:medication|medicine|drug|treatment|therapy) (?:for|of)|(?:treats|controls|prevents))\s+([^.;]+?)" + _END, re.I),
+    "mechanism": re.compile(r"\b(?:works? by|acts? by|functions? by|exerts? its effects? by)\s+([^.;]+?)" + _END, re.I),
+    "causes": re.compile(r"\b(?:(?:common |serious |rare |possible |other |but )*(?:side[- ]effects?|adverse (?:effects?|reactions?)|symptoms|effects)(?: of [^,.]+?)? (?:include|are|were|may include|can include)|(?:may|can|could|might|does|will)? ?(?:rarely |sometimes |occasionally |also )?(?:causes?|leads? to|results? in|increases? the risk of|is associated with)(?: a serious,? life-threatening condition called)?)\s+([^.;]+?)" + _END, re.I),
+    "caution": re.compile(r"\b(?:should not be (?:used|taken) (?:by|in|if)|not recommended (?:for|in|if)|contraindicated (?:in|for)|avoid(?:ed)? (?:in|if)|may not (?:suit|be suitable for)|tell your doctor if you have|not suitable for)\s+([^.;]+?)" + _END, re.I),
+    "alias": re.compile(r"\b(?:sold under the brand names?|brand names?:?|also (?:known|called) as|also known as|marketed as)\s+([^.;,]+?)(?=,|\s+among others|[.;]|$)", re.I),
+    "not_treats": re.compile(r"\b(?:is not (?:used|indicated) (?:to treat|for)|does not (?:treat|cure)|not for)\s+([^.;]+?)" + _END, re.I),
+}
+NUMBER = re.compile(r"(\d[\d,.]*(?:\s*(?:to|–|-)\s*\d[\d,.]*)?)\s*(mg|g|mcg|µg|ml|hours?|hrs?|days?|weeks?|years?|%|percent|times (?:a|per) day|litres?|liters?|L\b|kg)", re.I)
+ATTR_WORDS = re.compile(r"\b(dose|doses|dosage|half-life|bioavailability|volume|incidence|patients|absorption|duration|age|weight|price|cost)\b", re.I)
+SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
+
+
+def sentences(text: str):
+    return [s.strip() for s in SENT.split(text.strip()) if s.strip()]
+
+
+def subject_of(sentence: str, default: str) -> str:
+    """The grammatical subject when the sentence starts with a name/noun phrase before the first verb; else the default."""
+    m = re.match(r"^((?:[A-Z][\w\-']*|the|this|these)(?: [\w\-']+){0,3}?)(?:,[^,]*,)?\s+(?:is|was|are|were|has|have|may|can|does|do|works?|belongs?|helps?|controls?|treats?|causes?|comes?|should|will|contains?)\b", sentence)
+    if m and m.group(1).lower() not in ("it", "this", "these", "they", "the", "this medication", "this medicine", "the drug"):
+        return m.group(1)
+    return default
+
+
+def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
+    facts = []
+    for sent in sentences(text):
+        subj = subject_of(sent, subject) if subject else subject_of(sent, "")
+        if not subj:
+            continue
+        neg_sent = bool(NEG.search(sent))
+        for rel, rx in P.items():
+            for m in rx.finditer(sent):
+                obj_text = m.group(1)
+                pol = "asserted"
+                r = rel
+                if rel == "not_treats":
+                    r, pol = "treats", "negated"
+                elif rel in ("treats", "causes") and re.search(r"\b(?:not|does not|doesn't|cannot)\b", sent[max(0, m.start() - 25):m.start()], re.I):
+                    pol = "negated"
+                items = split_list(obj_text) if rel in ("treats", "causes", "caution", "alias", "mechanism") else [obj_text]
+                if rel == "mechanism":
+                    items = [i for i in items if re.match(r"\w+ing\b", i)] or items[:1]
+                cert = certainty(sent, m.start())
+                for it in items:
+                    c = canon(it)
+                    if not c or len(c) < 3 or c in GENERIC or c.startswith(("in ", "to ", "for ", "with ")):
+                        continue
+                    facts.append(Fact(subj, r, c, it.strip(), pol, cert, source, sent))
+        for m in NUMBER.finditer(sent):
+            attr = ATTR_WORDS.search(sent[max(0, m.start() - 80):m.start()]) or ATTR_WORDS.search(sent[m.end():m.end() + 40])
+            if attr:
+                facts.append(Fact(subj, "number", canon(attr.group(1)), attr.group(1), "asserted", 1.0, source, sent, value=f"{m.group(1)} {m.group(2)}"))
+    return facts
+
+
+# ------------------------------------------------------------------------------------------------ merging
+@dataclass
+class Merged:
+    relation: str
+    obj: str
+    written: str
+    facts: list = field(default_factory=list)
+
+    @property
+    def sources(self):
+        return sorted({f.source for f in self.facts if f.source})
+
+    @property
+    def support(self):
+        return len(self.sources) or len(self.facts)
+
+    @property
+    def polarity(self):
+        pols = {f.polarity for f in self.facts}
+        return "disputed" if len(pols) > 1 else pols.pop()
+
+    @property
+    def certainty(self):
+        return sum(f.certainty for f in self.facts) / max(1, len(self.facts))
+
+    @property
+    def values(self):
+        return sorted({(f.value, f.source) for f in self.facts if f.value})
+
+
+NOISE = {"of", "the", "level", "levels", "blood", "hydrochloride", "tablets", "tablet", "oral", "high", "mellitus", "problems", "disease",
+         "serious", "severe", "mild", "chronic", "acute", "some", "certain", "your", "in", "to", "treatment"}
+DISTINGUISHING = {"gestational", "type", "juvenile", "childhood", "neonatal", "secondary", "primary"}
+HEADS = {"problems": "disease", "issues": "disease", "impairment": "disease", "disorders": "disease", "disorder": "disease", "failure": "failure"}
+
+
+def _fold(s: str) -> str:
+    w = s.split()
+    return " ".join(HEADS.get(x, x) for x in w)
+
+
+def _same(a: str, b: str) -> bool:
+    a, b = _fold(a), _fold(b)
+    if a == b:
+        return True
+    aw, bw = a.split(), b.split()
+    short, long_ = (aw, bw) if len(aw) <= len(bw) else (bw, aw)
+    if not all(w in long_ for w in short):
+        return False
+    extra = [w for w in long_ if w not in short]
+    if any(re.search(r"\d", w) for w in extra):                  # "type 1" vs "type 2": different things
+        return False
+    if all(w in NOISE for w in extra):
+        return True
+    # a modifier that distinguishes ("gestational diabetes" vs "diabetes") keeps them apart; one extra plain word
+    # on a ≥2-word core is a variant ("severe allergic reactions" ~ "allergic reactions")
+    return len(short) >= 2 and len(extra) <= 1 and extra[0] not in DISTINGUISHING if extra else True
+
+
+def merge(facts: list[Fact]) -> list[Merged]:
+    groups: list[Merged] = []
+    for f in sorted(facts, key=lambda x: (x.relation, len(x.obj))):
+        for g in groups:
+            if g.relation == f.relation and (_same(g.obj, f.obj) if f.relation != "number" else g.obj == f.obj):
+                g.facts.append(f)
+                if len(f.obj) < len(g.obj):
+                    g.obj, g.written = f.obj, f.written
+                break
+        else:
+            groups.append(Merged(f.relation, f.obj, f.written, [f]))
+    return groups
+
+
+ORDER = ["is_a", "class", "alias", "treats", "mechanism", "causes", "caution", "number"]
+LABEL = {"is_a": "is", "class": "class", "alias": "also sold as", "treats": "used for", "mechanism": "works by",
+         "causes": "may cause", "caution": "caution", "number": "numbers"}
+
+
+FOCUS = {"side effects": ["causes"], "risks": ["causes", "caution"], "used": ["treats"], "treatment": ["treats"], "indications": ["treats"],
+         "benefits": ["treats", "mechanism"], "mechanism": ["mechanism"], "manner": ["mechanism"], "dosage": ["number"], "dose": ["number"],
+         "contraindications": ["caution"], "caution": ["caution"], "symptoms": ["causes"], "causes": ["causes"]}
+
+
+def render(groups: list[Merged], subject: str, min_support: int = 1, max_items: int = 8, focus: str = "") -> str:
+    by = defaultdict(list)
+    for g in groups:
+        by[g.relation].append(g)
+    lines = []
+    order = ORDER
+    if focus and focus in FOCUS:
+        order = FOCUS[focus] + [r for r in ORDER if r not in FOCUS[focus]]
+    for rel in order:
+        gs = [g for g in by.get(rel, []) if g.support >= min_support]
+        if not gs:
+            continue
+        gs.sort(key=lambda g: (-g.support, -g.certainty, len(g.obj)))
+        if rel == "number":
+            parts = []
+            for g in gs[:max_items]:
+                vals = g.values
+                shown = ", ".join(f"{v} ({s})" if s else v for v, s in vals[:4])
+                parts.append(f"{g.obj}: {shown}")
+            lines.append(f"{subject} — numbers: " + "; ".join(parts))
+            continue
+        parts = []
+        for g in gs[:max_items]:
+            tag = f"{g.support}" + ("" if g.polarity == "asserted" else f", {g.polarity}")
+            hedge = "" if g.certainty >= 0.8 else (" (rare)" if g.certainty <= 0.35 else " (sometimes)")
+            parts.append(f"{g.written if rel in ('is_a', 'class', 'alias') else g.obj}{hedge} [{tag}]")
+        lines.append(f"{subject} {LABEL[rel]}: " + "; ".join(parts))
+    return "\n".join(lines)
+
+
+def table(groups: list[Merged]):
+    rows = []
+    for g in sorted(groups, key=lambda g: (ORDER.index(g.relation) if g.relation in ORDER else 9, -g.support)):
+        rows.append({"relation": g.relation, "object": g.obj, "support": g.support, "sources": g.sources, "polarity": g.polarity,
+                     "certainty": round(g.certainty, 2), "values": [v for v, _ in g.values], "sentences": [(f.source, f.sentence) for f in g.facts][:3]})
+    return rows

@@ -92,7 +92,7 @@ class Chat:
                 return idx
         return []
 
-    def attribute_passage(self, name, attr, per_title=40):
+    def attribute_passage(self, name, attr, per_title=40, need_number=True):
         """Within the candidate articles for `name`, the first passage mentioning `attr` with a number in it."""
         from ..retrieval import cut_words
         from .questions import NUMBER, _has
@@ -115,7 +115,8 @@ class Chat:
             while j < len(bm.titles) and str(bm.titles[j]) == t and n < per_title:
                 p = self.index.passage(j); n += 1
                 words = re.findall(r"[a-z0-9]+", p["text"].lower())
-                if _has(words, attr) and NUMBER.search(p["text"]):
+                cue = _has(words, attr) or (attr == "used" and any(w in words for w in ("used", "treat", "treatment", "indicated", "prescribed")))
+                if cue and (NUMBER.search(p["text"]) or not need_number):
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 90.0; p["index"] = j
                     return p
                 j += 1
@@ -202,7 +203,7 @@ class Chat:
         if attr and u.subject and u.type != "distance":
             # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
             # "new york city" -> "New York" when the city article is absent), the passage that states the attribute
-            hit = self.attribute_passage(u.subject, attr)
+            hit = self.attribute_passage(u.subject, attr, need_number=(u.type != "aspect"))
             if hit:
                 missing = "" if self._title.get(u.subject.lower().strip()) is not None else f"no article titled '{u.subject}' in this index; "
                 return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
@@ -256,6 +257,7 @@ class Chat:
 
     # ------------------------------------------------------------------ answer
     def ask(self, q, **opts):
+        self.opts = dict(self.DEFAULTS, max_words=self.max_words, candidates=self.candidates)
         self.opts.update({k: v for k, v in opts.items() if k in self.DEFAULTS})
         self.last_trace = []
         local = answer_local(q, self.wn) if self.opts["exact"] else None
@@ -289,9 +291,10 @@ class Chat:
         if attr:
             # the sentence that states the attribute (with a number, or a length unit for distances), not the lead
             from .questions import NUMBER, _has
-            pat = re.compile(r"\d[\d,.]*\s*(?:km|kilomet|mi\b|miles?)", re.I) if u.type == "distance" else NUMBER
+            pat = re.compile(r"\d[\d,.]*\s*(?:km|kilomet|mi\b|miles?)", re.I) if u.type == "distance" else (re.compile(".") if u.type == "aspect" else NUMBER)
+            cues = (attr,) if attr != "used" else ("used", "treat", "treatment", "indicated", "prescribed")
             for x in sents:
-                if (u.type == "distance" or _has(re.findall(r"[a-z0-9]+", x.lower()), attr)) and pat.search(x):
+                if (u.type == "distance" or any(_has(re.findall(r"[a-z0-9]+", x.lower()), c) for c in cues)) and pat.search(x):
                     return x if x == first else f"{x} — {p.get('title', '')}"
         if u.type == "yesno" and verdict:
             return {"supported": "Yes — ", "negated": "No — ", "reversed": "The other way round — "}[verdict] + first

@@ -1,0 +1,119 @@
+# Synthesis across articles — rules for what matters
+
+Draft, 2026-11-29. Written against a five-source metformin demo (MedlinePlus, Drugs.com, NHS, StatPearls, Wikipedia)
+and the laptop's full-Wikipedia index. Every rule is testable on the board's own outputs; nothing here depends on a
+language model.
+
+The question the rules answer: given N passages from different articles, **which statements deserve to be in the
+answer, in what order, and with what confidence?**
+
+## 0. Units
+
+- A **statement** is a typed relation with a subject: `(subject, relation, object)` plus polarity (asserted / negated),
+  certainty (from hedges), the source title and the sentence it came from. Two producers make statements:
+  - verb records from the Linker/Entities (`Curie → discover → polonium`) — narrative text;
+  - typed facts from pattern families (`is_a`, `class`, `treats`, `mechanism`, `causes`, `caution`, `alias`,
+    `number`) — descriptive text, which is most of an encyclopaedia and all of a drug leaflet.
+- A **source** is one article (title). Several passages of the same article are one source.
+- A **cluster** is the set of statements that say the same thing after normalisation (rule 2).
+
+## 1. Relevance gate (before counting anything)
+
+1.1 A passage votes only if the question's subject is one of its main entities (ContextEstimator top-k) **or** the
+    passage is the lead of the article titled like the subject. A passage that merely mentions the subject once
+    does not vote. (Failure this rule prevents: "Side Effects (2013 film)" answering "side effects of metformin".)
+
+1.2 Articles that are namesakes of the subject are not sources for it: a title with a disambiguator in parentheses
+    (`Einstein (song)`), or whose lead's head noun is a work (film, album, novel, series, band, song, game, company)
+    when the subject is a person or a substance. Decide from the title plus the lead's head noun, never from the
+    body.
+
+1.3 For a subject with an article of its own, that article's lead is always read, first, and is the reference for
+    the subject's class (`is_a`): other sources' `is_a` statements that contradict it are kept but ranked after it.
+
+## 2. Normalisation (what counts as "the same statement")
+
+2.1 Objects are compared in canonical form: lowercase, determiners and parentheticals removed, British/American
+    spelling folded (`diarrhoea`→`diarrhea`), a short domain synonym table (`wind`→`flatulence`,
+    `sugar`→`glucose`, `mellitus`→∅), and head-noun equivalence for a few generic heads
+    (`problems` ≈ `disease` ≈ `issues` ≈ `impairment`).
+
+2.2 Containment merges: `type 2 (noninsulin-dependent) diabetes` ⊂ `type 2 diabetes`; `won the Nobel Prize` absorbs
+    `won prize`. The shorter canonical form is the cluster's label; the most frequent written form is shown.
+
+2.3 Lists are expanded before comparison: one sentence listing six side effects yields six statements, each with
+    the sentence's certainty. A shared head is distributed over a split coordination when the parts lack a head
+    (`liver or kidney problems` → `liver problems`, `kidney problems`).
+
+2.4 Subject aliases: a bare surname, a first name, or a brand name (`Glucophage`) found by the `alias` relation or by
+    the Entities registry maps to the subject.
+
+## 3. Support and credibility
+
+3.1 **Support** = number of distinct sources in the cluster. It is the primary rank key. One article repeating
+    itself adds nothing.
+
+3.2 **Source tier**, a multiplier on support: the subject's own article 2.0; other encyclopaedia articles 1.0;
+    scientific abstracts (PubMed/arXiv) 1.3 for mechanism/number statements and 0.8 for everyday claims; patient
+    leaflets 1.2 for `causes`/`caution`, 0.8 for mechanism. Tiers are a property of the corpus the passage came
+    from, recorded at ingest, never guessed from the text.
+
+3.3 **Certainty** from hedges in the sentence: `rarely`, `in rare cases` 0.3; `may`, `can`, `might` 0.6;
+    unmarked 1.0; `commonly`, `usually`, `often` 0.9. A cluster's certainty is the mean over its statements. Certainty
+    never removes a statement; it labels it (`(rare)`, `(sometimes)`).
+
+3.4 **Polarity**: a cluster containing both asserted and negated statements is *disputed* and is shown as such
+    with both sources — never silently resolved by majority.
+
+3.5 **Numbers**: two sources giving different values for the same attribute are shown side by side with their
+    sources and, when available, their dates; a range stated by one source is one value. A number without an
+    attribute word within 80 characters is dropped.
+
+3.6 **Recency** (when the corpus records it): for numbers and for `treats`/`caution`, the newer source ranks first
+    among equals; for history it does not matter.
+
+## 4. Importance (what goes first)
+
+score = support × tier × informativeness × aboutness, where
+
+4.1 **Informativeness** by relation and verb: `mechanism`, `causes`, `treats`, `caution`, specific verbs
+    (discover, found, win, invent, publish) 1.0; `is_a`, `class`, `alias` 0.6; weak verbs (be, have, include, make,
+    use, say) 0.35.
+
+4.2 **Aboutness**: the subject's share of the passage's salience (ContextEstimator), 0.5 + score. A statement about the
+    subject from a passage *about* the subject outranks the same statement from a passage about something else.
+
+4.3 **Position**: a statement from a lead sentence ×1.5; from the first passage of an article ×1.2.
+
+4.4 **Specificity**: an object with ≥2 content words beats a one-word generic (`side effects`, `condition`,
+    `effects`, `symptoms`, `people`, `patients` are dropped as objects altogether).
+
+4.5 Ties: alphabetical by object, so the output is stable between runs.
+
+## 5. Coverage (what makes an answer complete)
+
+5.1 For a **definition / identity** question: `is_a` and `class` first, then the top statements by score, then
+    `alias`. For a **drug or treatment**: is_a → class → used for → works by → may cause (common, then rare) →
+    caution → numbers. For a **person**: is_a, then verb records by score, then dates. For a **place**: is_a,
+    numbers (population, area), then verb records.
+
+5.2 At most 8 statements per relation, at most 3 sources named per statement; the rest are counted ("+4 more").
+
+5.3 Single-source statements are shown after multi-source ones under their own heading and never mixed with them.
+
+5.4 Every rendered sentence names its sources. A statement that cannot be traced to a sentence is not rendered.
+
+## 6. What the rules refuse to do
+
+- infer a statement nobody made (no "therefore", no filling gaps between sources);
+- resolve a dispute by vote — it is reported;
+- promote a single-source claim because it is interesting;
+- use a passage that fails the relevance gate, however high its retrieval score.
+
+## 7. Open items, in priority order
+
+1. Coordination in the linker (`polonium and radium` → two records) — the biggest single loss of support counts.
+2. Shared-head distribution in lists (2.3).
+3. Source tier and recency fields in the passage store (3.2, 3.6) — needs the ingester to write them.
+4. ContextEstimator score per passage exposed to the synthesizer (1.1, 4.2) — currently graph salience.
+5. Evaluation set: 30 subjects × (expected statements with sources) to measure precision and support recall.

@@ -70,11 +70,17 @@ class Synthesizer:
         from ..retrieval import cut_words
         seen, out = set(), []
         q = question if not subject else f"{subject} {question}"
-        for p in self.index.retrieve(q, k=self.k * 4, max_words=self.words):
+        subj_l = (subject or "").lower().strip()
+        for p in self.index.retrieve(q, k=self.k * 6, max_words=self.words):
             t = str(p.get("title", ""))
             if t in seen:
                 continue
-            seen.add(t); out.append(p)
+            seen.add(t)
+            if subj_l and self._namesake(t, p["text"], subj_l):
+                continue
+            if subj_l and not self._relevant(p["text"], subj_l):
+                continue
+            out.append(p)
             if len(out) >= self.k:
                 break
         if subject:
@@ -91,6 +97,28 @@ class Synthesizer:
             elif lead is not None:
                 out.sort(key=lambda p: str(p["title"]) != str(lead["title"]))
         return out
+
+    WORK = re.compile(r"\b(?:is|was) (?:an? |the )?(?:\d{4} )?(?:[A-Za-z-]+ ){0,3}?(?:film|movie|album|song|single|novel|book|series|band|game|episode|play|opera|musical|painting|sculpture|company|magazine|newspaper|label)\b", re.I)
+
+    @staticmethod
+    def _namesake(title, text, subj_l):
+        """A title that is the subject plus a bracketed disambiguator, or a lead that calls the thing a work/company
+        while the subject's own word order says otherwise: 'Einstein (song)', 'Side Effects (2013 film)'."""
+        tl = title.lower()
+        if "(" in title and tl.split("(")[0].strip() == subj_l:
+            return True
+        first = re.split(r"(?<=[.!?])\s+", text.strip(), maxsplit=1)[0][:220]
+        if tl != subj_l and subj_l in tl and Synthesizer.WORK.search(first):
+            return True
+        return False
+
+    @staticmethod
+    def _relevant(text, subj_l, window=600):
+        """The subject appears early (in the lead part of the passage) — a cheap stand-in for 'is a main entity' until
+        the passage-level aboutness score is exposed."""
+        words = [w for w in subj_l.split() if len(w) > 2]
+        head = text[:window].lower()
+        return all(w in head for w in words) if words else True
 
     def records(self, passage, components=None):
         doc = self.system.run(passage["text"], f"synth:{passage.get('title', '')}", upto="entities", only=components)
@@ -117,8 +145,12 @@ class Synthesizer:
         lead_title = str(pas[0]["title"]) if pas and subject and str(pas[0]["title"]).lower() == subject.lower() else None
         clusters: dict[tuple, Statement] = {}
         numbers = defaultdict(list)                       # (subject, attribute-ish verb/object) -> [(number text, title)]
+        from .facts import extract as extract_facts, merge as merge_facts
+        facts = []
         for p in pas:
             title = str(p.get("title", ""))
+            if subject:
+                facts += extract_facts(p["text"], title, subject)
             recs, about = self.records(p, components)
             for a, v, o, st, sent in recs:
                 ac, oc = canon(a), canon(o)
@@ -180,8 +212,10 @@ class Synthesizer:
                 distinct.setdefault(num, set()).add(title)
             if len(distinct) >= 2 and key[0] == subject_c:
                 ranges.append((key, sorted(((n, sorted(t)) for n, t in distinct.items()), key=lambda x: -len(x[1]))[:4]))
-        return {"question": question, "type": u.type, "subject": subject, "articles": [str(p.get("title", "")) for p in pas],
-                "agreed": agreed, "single": single, "disputed": [s for s in ranked if s.disputed], "ranges": ranges}
+        focus = (u.extra or {}).get("attribute", "") or ("mechanism" if u.type == "manner" else "")
+        return {"question": question, "type": u.type, "subject": subject, "focus": focus, "articles": [str(p.get("title", "")) for p in pas],
+                "agreed": agreed, "single": single, "disputed": [s for s in ranked if s.disputed], "ranges": ranges,
+                "facts": merge_facts([f for f in facts if f.subject.lower().strip(" ,") in (subject.lower(), subject_c) or _alias_of(canon(f.subject), subject_c)])}
 
     # ------------------------------------------------------------------ rendering
     @staticmethod
@@ -195,6 +229,11 @@ class Synthesizer:
     def render(self, result, max_agreed=6, max_single=4):
         lines = []
         src = lambda s: "; ".join(sorted({t for t, _ in s.sources})[:3])
+        if result.get("facts"):
+            from .facts import render as render_facts
+            txt = render_facts(result["facts"], result["subject"] or "It", focus=result.get("focus", ""))
+            if txt:
+                lines.append(txt)
         if result["agreed"]:
             lines.append(f"Stated by more than one article:")
             for s in result["agreed"][:max_agreed]:

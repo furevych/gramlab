@@ -90,6 +90,15 @@ def understand(text: str) -> Question:
     if re.search(r"\d", ql) and re.search(r"\b(have|had|has|gave|give|bought|buy|lost|lose|sold|sell|ate|eat|spent|spend|earned|earn|received|receive|left|remain|total|altogether|each|per)\b", ql) and re.search(r"\bhow (many|much)\b", ql):
         return Question("wordproblem", q, extra={})
     # ---- retrieval types
+    m = re.match(r"(?:what (?:is|are|was)\s+)?(?:the\s+)?(?:side[- ]effects?|adverse effects?|risks?|benefits?|uses?|symptoms?|causes?|mechanism|dosage|dose|treatment|indications?|contraindications?)\s+(?:of|for)\s+(?:the\s+)?(.+)$", ql) \
+        or re.match(r"(?:what (?:is|are)\s+)?(.+?)(?:'s)?\s+(?:side[- ]effects?|adverse effects?|risks?|benefits?|uses|symptoms|mechanism|dosage|dose|indications?|contraindications?)$", ql)
+    if m:
+        attr = re.search(r"side[- ]effects?|adverse effects?|risks?|benefits?|uses?|symptoms?|causes?|mechanism|dosage|dose|treatment|indications?|contraindications?", ql).group(0)
+        attr = {"side effect": "side effects", "side-effects": "side effects", "adverse effect": "side effects", "adverse effects": "side effects", "use": "used", "uses": "used"}.get(attr, attr)
+        return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": attr}, shape=SHAPES["quantity"])
+    m = re.match(r"(?:what (?:is|are)\s+)(.+?)\s+(?:used for|for|good for|prescribed for|taken for)$", ql)
+    if m:
+        return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": "used"}, shape=SHAPES["quantity"])
     ATTR = r"(population|area|capital|height|length|size|elevation|altitude|depth|width|number of inhabitants|gdp|density|age|distance|speed|weight|temperature|currency|language|mayor|president|governor)"
     m = re.match(r"(?:what(?: is|'s| was)?\s+)?(?:the\s+)?" + ATTR + r"\s+(?:of|in)\s+(?:the\s+)?(.+)$", ql)
     attr, subj = (m.group(1), m.group(2)) if m else (None, None)
@@ -527,6 +536,9 @@ def shape_ok(u, title, text):
         if attr and not _has(words, attr):
             return False, f"no '{attr}' in passage"
         return (_has(words, u.subject) and bool(NUMBER.search(text)), "subject + number")
+    if u.type == "aspect":
+        attr = (u.extra or {}).get("attribute", "")
+        return (_has(words, u.subject) and (_has(words, attr) or (attr == "used" and bool(re.search(r"\b(?:used|treat|treatment|indicated)\b", tl)))), "subject + aspect word")
     if u.type == "distance":
         ok = _has(words, u.subject) and _has(words, u.patient) and bool(re.search(r"\d[\d,.]*\s*(?:km|kilomet|mi\b|miles?)", tl))
         return ok, "both places + a distance"
