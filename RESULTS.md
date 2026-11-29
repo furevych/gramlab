@@ -1256,3 +1256,13 @@ pronoun candidate, verb-final, any nominal before the verb, verbs-between × can
 On 40k-sentence subsets the gain is larger (+1.6 F1, +5 passives) and holds across three seeds. The backfill, which
 helped the weaker model, now costs 3 points of precision for 0.004 recall on dev and is off by default. Shipped as
 models/linker.pkl. For the skeleton this is the number that counts: 93% of asserted roles are right on gold tags.
+
+## Persuasion, whole book, after today's entity/linker work (local, 126 s for 24 chapters, no writer)
+
+Book about (top 10): **Anne Elliot, Sir Walter Elliot, Captain Frederick Wentworth, Charles Musgrove, Lady Russell,
+Mary, Kellynch Hall, Captain Benwick, Mrs Clay, Mrs Smith** — the novel's cast, in a defensible order, from structure
+alone. Records 2,205 → 1,680 (the new linker asserts less and is right more often). Skeleton samples:
+ch 10 "Anne considered Louisa. Louisa drew Captain Wentworth. Anne heard Captain Wentworth. Anne refused Captain
+Wentworth. Mary persuaded Anne."; ch 19 "Captain Wentworth named Anne. Captain Wentworth grieved Anne. Captain
+Wentworth did not mention Bath." Faithfulness of the rendered skeleton 0.915 (9 status conflicts are the skeleton's own
+asserted/negated pairs). Compared with run 25c on Kaggle: same faithfulness, far better names, fewer junk records.
