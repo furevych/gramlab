@@ -1099,3 +1099,21 @@ reading chapter text + skeleton + registry, verified against the records).
 Known weaknesses to fix next: status on refused/failed events, family-name ambiguity beyond recency, the learned scorer's
 position features do not transfer from short Wikipedia-genre documents to novels (use the roles scorer or retrain on
 long texts).
+
+## Run 24 — corpus ingester on PubMed + WikiBio (Kaggle gramlab-corpus V3, CPU, 77 min)
+
+Pipeline (front end → linker → entities → aboutness) over 15,000 PubMed abstracts and 15,000 WikiBio first paragraphs, 0 errors after the lemmatizer fix (V2 had 10,458 silent errors).
+
+| source | docs | sentences | records | records/doc | about∩title | time |
+|---|---|---|---|---|---|---|
+| PubMed abstracts | 15,000 | 96,376 | 48,445 | 3.23 | 0.37 | 3473 s (0.23 s/doc) |
+| WikiBio paragraphs | 15,000 | 16,051 | 40,338 | 2.69 | 0.144 | 1080 s (0.07 s/doc) |
+
+Top actions — PubMed: have, show, inhibit, cause, produce, increase, induce, contain, reduce, affect, follow, decrease (a causal/experimental vocabulary; a status detector for negation matters here).
+WikiBio: play, win, make, have, unite(d), represent, include, receive, serve, join, take, hold ("unite" is United → lemmatizer artefact on team names).
+
+about∩title: on PubMed the aboutness head matches a title word in 37% of abstracts; on WikiBio only 14% — bio titles are person names while the aboutness scorer (trained on Wikipedia leads) prefers the role/club noun. The learned scorer needs biography examples in its training set.
+arXiv was skipped — dataset not attached to the notebook (needs the Cornell arXiv dataset added as input).
+
+## Run 25 — reader (Kaggle gramlab-reader V2): failed
+transformers API change: apply_chat_template(return_tensors="pt") now returns a BatchEncoding; fixed in 946296a (tokenize=False then tok()). V3 relaunched.
