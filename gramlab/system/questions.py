@@ -1,0 +1,363 @@
+"""Question comprehension: classify a question into a type with slots, answer the exact ones locally (arithmetic,
+conversions, dates, dictionary, counting, simple word problems), and route the rest to retrieval with an answer-shape check.
+
+    from gramlab.system.questions import understand, answer_local
+    q = understand("who founded the Curie Institutes?")      # -> Question(type='agent', action='found', patient='the Curie Institutes')
+    answer_local("15% of 80")                                  # -> "12"
+    answer_local("days between 2024-02-10 and 2024-03-01")     # -> "20 days"
+
+Types: definition, identity, agent, patient, yesno, time, place, quantity, reason, manner, list, comparison, dictionary,
+arithmetic, conversion, date, counting, wordproblem, unknown. Local types return an exact string or None; retrieval types
+carry `shape`, the check the retrieved passage must pass (see SHAPES).
+"""
+from __future__ import annotations
+
+import ast
+import math
+import operator
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+# ------------------------------------------------------------------------------------------------ types
+@dataclass
+class Question:
+    type: str
+    text: str
+    subject: str = ""          # X in "what is X", "who is X", actor in "what did X V"
+    action: str = ""           # V
+    patient: str = ""          # Y
+    extra: dict = field(default_factory=dict)
+    shape: str = ""            # answer-shape check for retrieval types
+
+
+SHAPES = {
+    "definition": "record (X, be, _) or lead sentence starting with X",
+    "identity": "record about X with typer=person, or lead sentence starting with X",
+    "agent": "record with action V and patient Y; answer = actor",
+    "patient": "record with actor X and action V; answer = patient",
+    "yesno": "record (X, V, Y) exists → yes; (Y, V, X) → reversed; negated → no; else unknown",
+    "time": "passage with X and V and a date/year token",
+    "place": "passage with X and an entity typed place",
+    "quantity": "passage with X and a number",
+    "reason": "passage with X, V and a causal cue (because, due to, since, so that, in order to, led to)",
+    "manner": "passage with X and V",
+    "list": "two or more records sharing X",
+    "comparison": "two quantity lookups, then compare",
+}
+
+WH = r"(?:who|whom|what|which|when|where|why|how)"
+AUX = r"(?:did|does|do|was|were|is|are|has|have|had|can|could|will|would)"
+_norm = lambda s: re.sub(r"\s+", " ", s.strip().rstrip("?.! ")).strip()
+
+
+def understand(text: str) -> Question:
+    q = _norm(text); ql = q.lower()
+    # ---- exact / local types first
+    if re.fullmatch(r"[\d\s\.\+\-\*/×x÷\^%\(\)√,]+", ql) and re.search(r"\d", ql) and re.search(r"[\+\-\*/×x÷\^%√]", ql):
+        return Question("arithmetic", q, extra={"expr": q})
+    if re.match(r"(?:the )?(?:square root of|sqrt|cube root of)\s+[\d\.]+$", ql):
+        return Question("arithmetic", q, extra={"expr": ql})
+    m = re.match(r"(?:what is|what's|calculate|compute|evaluate|solve)\s+(.+)$", ql)
+    if m and re.search(r"\d", m.group(1)) and (re.search(r"[\+\-\*/×x÷\^%√]|percent|squared|cubed|square root|times|plus|minus|divided|multiplied", m.group(1))):
+        return Question("arithmetic", q, extra={"expr": m.group(1)})
+    m = re.match(r"(?:what is|what's|convert|how many|how much)?\s*(-?[\d\.,]+)\s*([a-z°/]+)\s+(?:in|to|into)\s+([a-z°/]+)$", ql)
+    if m:
+        return Question("conversion", q, extra={"value": m.group(1), "from": m.group(2), "to": m.group(3)})
+    if re.search(r"\b(days?|weeks?|months?|years?)\s+(between|from|until|till|since|ago|after|before)\b|\bwhat day (of the week )?(was|is|will)\b|\bhow (old|long ago)\b", ql):
+        return Question("date", q, extra={})
+    m = re.match(r"(?:how many (letters|characters|vowels|consonants|words)\s+(?:are |is )?(?:there )?in\s+['\"]?(.+?)['\"]?|spell\s+['\"]?(\w+)['\"]?\s*(backwards?|in reverse)?|reverse\s+(?:the word\s+)?['\"]?(\w+)['\"]?)$", ql)
+    if m:
+        return Question("counting", q, extra={"what": m.group(1), "target": m.group(2) or m.group(3) or m.group(5), "reverse": bool(m.group(4) or m.group(5))})
+    m = re.match(r"(?:what (?:does|do)\s+['\"]?(\w[\w\-]*)['\"]?\s+mean|(?:define|definition of|meaning of)\s+['\"]?(\w[\w\-]*)['\"]?|(?:a |an |the )?(synonym|antonym|opposite)s?\s+(?:of|for)\s+['\"]?(\w[\w\-]*)['\"]?|another word for\s+['\"]?(\w[\w\-]*)['\"]?)$", ql)
+    if m:
+        kind = "synonym" if m.group(5) else (m.group(3) or "meaning")
+        kind = "antonym" if kind == "opposite" else kind
+        return Question("dictionary", q, subject=m.group(1) or m.group(2) or m.group(4) or m.group(5), extra={"kind": kind})
+    if re.search(r"\d", ql) and re.search(r"\b(have|had|has|gave|give|bought|buy|lost|lose|sold|sell|ate|eat|spent|spend|earned|earn|received|receive|left|remain|total|altogether|each|per)\b", ql) and re.search(r"\bhow (many|much)\b", ql):
+        return Question("wordproblem", q, extra={})
+    # ---- retrieval types
+    m = re.match(r"(?:what|which|who)\s+(?:are|were)\s+the\s+(.+?)\s+of\s+(.+)$|(?:name|list)\s+(?:the\s+)?(.+?)\s+of\s+(.+)$", ql)
+    if m:
+        return Question("list", q, subject=m.group(2) or m.group(4), extra={"relation": m.group(1) or m.group(3)}, shape=SHAPES["list"])
+    m = re.match(r"(?:who|whom)\s+(?:is|was|are|were)\s+(.+)$", ql)
+    if m:
+        return Question("identity", q, subject=m.group(1), shape=SHAPES["identity"])
+    m = re.match(r"what\s+(?:is|was|are|were)\s+(?:a |an |the )?(.+)$", ql)
+    if m and not re.match(r"(?:the )?(?:name|capital|population|height|length|size|number|date|year|cause|reason|purpose|difference)\b", m.group(1)):
+        return Question("definition", q, subject=m.group(1), shape=SHAPES["definition"])
+    m = re.match(r"(?:what|which)\s+(?:is|was|are|were)\s+the\s+(capital|population|height|length|size|number|area|price|cost|age|distance|speed|weight|temperature)\s+of\s+(.+)$", ql)
+    if m:
+        return Question("quantity" if m.group(1) != "capital" else "place", q, subject=m.group(2), extra={"attribute": m.group(1)}, shape=SHAPES["quantity"])
+    m = re.match(r"(?:what|which)\s+(?:is|was)\s+(?:the\s+)?(?:bigger|larger|smaller|older|younger|taller|longer|heavier|faster|higher)[,:]?\s+(.+?)\s+or\s+(.+)$", ql) or re.match(r"(?:is|was)\s+(.+?)\s+(?:bigger|larger|smaller|older|younger|taller|longer|heavier|faster|higher)\s+than\s+(.+)$", ql)
+    if m:
+        return Question("comparison", q, subject=m.group(1), patient=m.group(2), extra={"relation": re.search(r"bigger|larger|smaller|older|younger|taller|longer|heavier|faster|higher", ql).group(0)}, shape=SHAPES["comparison"])
+    m = re.match(r"who\s+(?:" + AUX + r"\s+)?(\w+?)(?:ed|d|s)?\s+(?:by\s+)?(.+)$", ql) if not re.match(r"who\s+(?:is|was|are|were)\b", ql) else None
+    m2 = re.match(r"who\s+(?:did|does|do)\s+(.+?)\s+(\w+)$", ql)              # who did Tom call → actor Tom, action call, patient ?
+    if m2:
+        return Question("patient", q, subject=m2.group(1), action=m2.group(2), shape=SHAPES["patient"])
+    m = re.match(r"who\s+(\w+)\s+(.+)$", ql)
+    if m:
+        return Question("agent", q, action=m.group(1), patient=m.group(2), shape=SHAPES["agent"])
+    m = re.match(r"(?:what|whom|who)\s+(?:did|does|do|has|have|had)\s+(.+?)\s+(\w+)(?:\s+(?:to|at|with|for|on|in))?$", ql)
+    if m:
+        return Question("patient", q, subject=m.group(1), action=m.group(2), shape=SHAPES["patient"])
+    m = re.match(r"when\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+?)\s+(\w+)(?:\s+(.+))?$", ql) or re.match(r"when\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+)()()$", ql)
+    if m:
+        return Question("time", q, subject=m.group(1), action=m.group(2) or "", patient=m.group(3) or "", shape=SHAPES["time"])
+    m = re.match(r"where\s+(?:did|does|do|was|were|is|are)\s+(.+?)(?:\s+(born|die|live|located|situated|found|founded|held|based))?$", ql)
+    if m:
+        return Question("place", q, subject=m.group(1), action=m.group(2) or "", shape=SHAPES["place"])
+    m = re.match(r"how\s+(?:many|much)\s+(.+)$", ql)
+    if m:
+        return Question("quantity", q, subject=m.group(1), shape=SHAPES["quantity"])
+    m = re.match(r"why\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+?)\s+(\w+)(?:\s+(.+))?$", ql) or re.match(r"why\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+)()()$", ql)
+    if m:
+        return Question("reason", q, subject=m.group(1), action=m.group(2) or "", patient=m.group(3) or "", shape=SHAPES["reason"])
+    m = re.match(r"how\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+?)\s+(\w+)(?:\s+(.+))?$", ql) or re.match(r"how\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+)()()$", ql)
+    if m:
+        return Question("manner", q, subject=m.group(1), action=m.group(2) or "", patient=m.group(3) or "", shape=SHAPES["manner"])
+    m = re.match(r"(?:did|does|do|has|have|had)\s+(.+?)\s+(\w+)\s+(.+)$", ql)
+    if m:
+        return Question("yesno", q, subject=m.group(1), action=m.group(2), patient=m.group(3), shape=SHAPES["yesno"])
+    m = re.match(r"(?:is|was|are|were)\s+(.+?)\s+(\w+ed|\w+en)\s+by\s+(.+)$", ql)
+    if m:
+        return Question("yesno", q, subject=m.group(3), action=m.group(2), patient=m.group(1), extra={"voice": "passive"}, shape=SHAPES["yesno"])
+    m = re.match(r"(?:is|was|are|were)\s+(.+?)\s+(?:a |an |the )?(.+)$", ql)
+    if m:
+        return Question("yesno", q, subject=m.group(1), action="be", patient=m.group(2), shape=SHAPES["yesno"])
+    return Question("unknown", q)
+
+
+# ------------------------------------------------------------------------------------------------ exact solvers
+_OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast.Div: operator.truediv, ast.Pow: operator.pow, ast.Mod: operator.mod,
+        ast.USub: operator.neg, ast.UAdd: operator.pos, ast.FloorDiv: operator.floordiv}
+_FUN = {"sqrt": math.sqrt, "abs": abs, "round": round, "log": math.log, "ln": math.log, "log10": math.log10, "sin": math.sin, "cos": math.cos, "tan": math.tan,
+        "exp": math.exp, "floor": math.floor, "ceil": math.ceil, "min": min, "max": max, "pi": math.pi, "e": math.e}
+
+
+def _safe_eval(node):
+    if isinstance(node, ast.Expression):
+        return _safe_eval(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+        return _OPS[type(node.op)](_safe_eval(node.left), _safe_eval(node.right))
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
+        return _OPS[type(node.op)](_safe_eval(node.operand))
+    if isinstance(node, ast.Name) and node.id in _FUN and not callable(_FUN[node.id]):
+        return _FUN[node.id]
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _FUN and callable(_FUN[node.func.id]):
+        return _FUN[node.func.id](*[_safe_eval(a) for a in node.args])
+    raise ValueError("unsupported expression")
+
+
+def _fmt(x):
+    if isinstance(x, float):
+        if abs(x - round(x)) < 1e-9 and abs(x) < 1e15:
+            return str(int(round(x)))
+        return f"{x:.6g}"
+    return str(x)
+
+
+def arithmetic(expr: str):
+    e = expr.lower().strip().rstrip("?.= ")
+    e = e.replace("×", "*").replace("÷", "/").replace("^", "**").replace(",", "")
+    e = re.sub(r"(\d)\s*x\s*(\d)", r"\1*\2", e)
+    e = re.sub(r"√\s*\(?([\d\.]+)\)?", r"sqrt(\1)", e)
+    e = re.sub(r"(?:the )?square root of\s+([\d\.]+)", r"sqrt(\1)", e)
+    e = re.sub(r"(?:the )?cube root of\s+([\d\.]+)", r"((\1)**(1/3))", e)
+    e = re.sub(r"([\d\.]+)\s*%\s*of\s*([\d\.]+)", r"(\1/100*\2)", e)
+    e = re.sub(r"([\d\.]+)\s*percent of\s*([\d\.]+)", r"(\1/100*\2)", e)
+    e = re.sub(r"([\d\.]+)\s*squared", r"(\1**2)", e)
+    e = re.sub(r"([\d\.]+)\s*cubed", r"(\1**3)", e)
+    e = re.sub(r"\s*(plus|and)\s*", "+", e); e = re.sub(r"\s*minus\s*", "-", e)
+    e = re.sub(r"\s*(times|multiplied by)\s*", "*", e); e = re.sub(r"\s*(divided by|over)\s*", "/", e)
+    e = re.sub(r"\bthe\b|\bis\b|\bwhat\b|\bequals?\b", "", e).strip()
+    try:
+        return _fmt(_safe_eval(ast.parse(e, mode="eval")))
+    except Exception:
+        return None
+
+
+_UNITS = {  # to SI base per dimension
+    "length": {"m": 1, "meter": 1, "meters": 1, "metre": 1, "metres": 1, "km": 1000, "kilometer": 1000, "kilometers": 1000, "kilometre": 1000, "kilometres": 1000,
+               "cm": 0.01, "mm": 0.001, "mi": 1609.344, "mile": 1609.344, "miles": 1609.344, "ft": 0.3048, "foot": 0.3048, "feet": 0.3048, "in": 0.0254, "inch": 0.0254, "inches": 0.0254,
+               "yd": 0.9144, "yard": 0.9144, "yards": 0.9144, "nmi": 1852},
+    "mass": {"kg": 1, "kilogram": 1, "kilograms": 1, "g": 0.001, "gram": 0.001, "grams": 0.001, "mg": 1e-6, "lb": 0.45359237, "lbs": 0.45359237, "pound": 0.45359237, "pounds": 0.45359237,
+             "oz": 0.028349523, "ounce": 0.028349523, "ounces": 0.028349523, "t": 1000, "ton": 1000, "tonne": 1000, "tonnes": 1000, "stone": 6.35029},
+    "volume": {"l": 1, "liter": 1, "liters": 1, "litre": 1, "litres": 1, "ml": 0.001, "gal": 3.785411784, "gallon": 3.785411784, "gallons": 3.785411784, "qt": 0.946352946,
+               "pt": 0.473176473, "cup": 0.2365882365, "cups": 0.2365882365, "floz": 0.0295735, "tbsp": 0.0147868, "tsp": 0.00492892},
+    "time": {"s": 1, "sec": 1, "second": 1, "seconds": 1, "min": 60, "minute": 60, "minutes": 60, "h": 3600, "hr": 3600, "hour": 3600, "hours": 3600, "day": 86400, "days": 86400,
+             "week": 604800, "weeks": 604800, "year": 31557600, "years": 31557600},
+    "speed": {"m/s": 1, "km/h": 1 / 3.6, "kph": 1 / 3.6, "mph": 0.44704, "knots": 0.514444, "knot": 0.514444},
+}
+
+
+def conversion(value, u_from, u_to):
+    try:
+        v = float(str(value).replace(",", ""))
+    except ValueError:
+        return None
+    f, t = u_from.lower(), u_to.lower()
+    temps = {"c", "°c", "celsius", "f", "°f", "fahrenheit", "k", "kelvin"}
+    if f in temps and t in temps:
+        c = v if f[0] in "c°" and "f" not in f else ((v - 32) * 5 / 9 if "f" in f else v - 273.15)
+        if f in ("°c", "c", "celsius"): c = v
+        out = c if t in ("c", "°c", "celsius") else (c * 9 / 5 + 32 if "f" in t else c + 273.15)
+        return f"{_fmt(round(out, 4))} {t.upper() if len(t) <= 2 else t}"
+    for dim, table in _UNITS.items():
+        if f in table and t in table:
+            out = v * table[f] / table[t]
+            return f"{_fmt(round(out, 6))} {u_to}"
+    return None
+
+
+def date_math(text):
+    ql = text.lower()
+    today = date.today()
+    dates = []
+    for m in re.finditer(r"(\d{4}-\d{2}-\d{2})|(\d{1,2}\s+\w+\s+\d{4})|(\w+\s+\d{1,2},?\s+\d{4})|(\d{1,2}/\d{1,2}/\d{4})", ql):
+        s = m.group(0).replace(",", "")
+        for fmt in ("%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%B %d %Y", "%b %d %Y", "%m/%d/%Y"):
+            try:
+                dates.append(datetime.strptime(s, fmt).date()); break
+            except ValueError:
+                continue
+    if "today" in ql or "now" in ql:
+        dates.append(today)
+    m = re.search(r"(\d+)\s+(days?|weeks?|months?|years?)\s+(from|after|before|ago)", ql)
+    if m and dates:
+        n = int(m.group(1)); unit = m.group(2).rstrip("s"); sign = -1 if m.group(3) in ("before", "ago") else 1
+        base = dates[-1] if m.group(3) != "ago" else today
+        days = {"day": 1, "week": 7, "month": 30, "year": 365}[unit] * n * sign
+        if unit in ("month", "year"):
+            y, mo = base.year, base.month
+            total = y * 12 + (mo - 1) + (n * (12 if unit == "year" else 1)) * sign
+            try:
+                out = base.replace(year=total // 12, month=total % 12 + 1)
+            except ValueError:
+                out = base + timedelta(days=days)
+        else:
+            out = base + timedelta(days=days)
+        return out.strftime("%A, %d %B %Y")
+    if len(dates) >= 2 and re.search(r"between|from|until|till|since|to", ql):
+        d = abs((dates[1] - dates[0]).days)
+        if "week" in ql:
+            return f"{d // 7} weeks and {d % 7} days"
+        if "year" in ql or "how old" in ql:
+            y = d // 365.25
+            return f"{int(y)} years"
+        return f"{d} days"
+    if re.search(r"what day (of the week )?(was|is|will)", ql) and dates:
+        return dates[0].strftime("%A")
+    if re.search(r"how old", ql) and len(dates) == 1:
+        d = (today - dates[0]).days
+        return f"{int(d // 365.25)} years"
+    return None
+
+
+def counting(what, target, reverse=False):
+    if not target:
+        return None
+    t = target.strip()
+    if reverse:
+        return t[::-1]
+    if what in ("letters", "characters"):
+        return str(sum(ch.isalpha() for ch in t)) if what == "letters" else str(len(t))
+    if what == "vowels":
+        return str(sum(ch in "aeiou" for ch in t.lower()))
+    if what == "consonants":
+        return str(sum(ch.isalpha() and ch not in "aeiou" for ch in t.lower()))
+    if what == "words":
+        return str(len(t.split()))
+    return None
+
+
+def dictionary(word, kind="meaning", wn=None):
+    """WordNet (layer 0): gloss, synonyms, antonyms. `wn` is a gramlab.core.wordnet.WordNet; None → try to build one."""
+    if wn is None:
+        try:
+            from ..core.wordnet import WordNet
+            wn = WordNet()
+        except Exception:
+            return None
+    w = word.lower()
+    for pos in ("n", "v", "a", "r"):
+        offs = wn.synsets(w, pos)
+        if not offs:
+            continue
+        if kind == "meaning":
+            glosses = [wn.gloss(pos, o) for o in offs[:3]]
+            return "; ".join(g.split(";")[0].strip() for g in glosses if g)
+        if kind == "synonym":
+            syn = []
+            for o in offs[:4]:
+                syn += [l.replace("_", " ") for l in wn.lemmas(pos, o) if l.lower() != w]
+            return ", ".join(dict.fromkeys(syn)) or None
+        if kind == "antonym":
+            ants = []
+            for o in offs[:4]:
+                for sym, off2, pos2 in wn.data[pos, o][2]:
+                    if sym == "!":
+                        ants += [l.replace("_", " ") for l in wn.lemmas(pos2, off2)]
+            if ants:
+                return ", ".join(dict.fromkeys(ants))
+    return None
+
+
+_NUMWORDS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+             "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40,
+             "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100, "a dozen": 12, "dozen": 12, "half": 0.5}
+GAIN = {"bought", "buy", "buys", "received", "receive", "receives", "got", "get", "gets", "found", "find", "finds", "earned", "earn", "earns", "added", "add", "adds", "won", "win", "wins", "picked", "more", "gained", "gain", "gains"}
+LOSS = {"gave", "give", "gives", "lost", "lose", "loses", "sold", "sell", "sells", "ate", "eat", "eats", "spent", "spend", "spends", "used", "use", "uses", "broke", "break", "breaks", "paid", "pay", "pays", "donated", "away", "fewer", "less", "removed", "remove", "took", "take", "takes"}
+
+
+def wordproblem(text):
+    """Running total over sentences: the first quantity is the start; later quantities add or subtract by verb polarity;
+    'each/per' with two numbers multiplies; 'split/shared among N' divides. Covers the one-unknown arithmetic stories."""
+    ql = text.lower().replace("-", " ")
+    for w, n in sorted(_NUMWORDS.items(), key=lambda x: -len(x[0])):
+        ql = re.sub(rf"\b{w}\b", str(n), ql)
+    sents = [x for x in re.split(r"[.;!?]\s*|,\s*|\band\s+(?=\w+\s+\d)|\bthen\s+", ql) if x.strip()]
+    total = None; steps = []
+    for s in sents:
+        nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", s)]
+        if not nums or re.search(r"\bhow (many|much)\b", s):
+            continue
+        if len(nums) >= 2 and (re.search(r"\b(each|per|every|apiece)\b", s) or re.search(r"\d+\s+\w+\s+(?:of|with|containing)\s+\d+", s)):
+            v = nums[0] * nums[1]; op = "×"
+        elif re.search(r"\b(split|shared|divided|among|between)\b", s) and len(nums) >= 1 and total is not None:
+            v = total / nums[-1]; total = v; steps.append(f"÷ {_fmt(nums[-1])}"); continue
+        else:
+            v = nums[0]; op = None
+        words = set(re.findall(r"[a-z]+", s))
+        if total is None:
+            total = v; steps.append(_fmt(v)); continue
+        if words & LOSS and not (words & GAIN):
+            total -= v; steps.append(f"− {_fmt(v)}")
+        elif words & GAIN or op == "×":
+            total += v; steps.append(f"+ {_fmt(v)}")
+        else:
+            total += v; steps.append(f"+ {_fmt(v)}")
+    if total is None or len(steps) < 2:
+        return None
+    return f"{_fmt(total)}  ({' '.join(steps)})"
+
+
+def answer_local(text, wn=None):
+    """Exact local answer for arithmetic / conversion / date / counting / dictionary / wordproblem, else None."""
+    q = understand(text)
+    if q.type == "arithmetic":
+        return arithmetic(q.extra["expr"])
+    if q.type == "conversion":
+        return conversion(q.extra["value"], q.extra["from"], q.extra["to"])
+    if q.type == "date":
+        return date_math(q.text)
+    if q.type == "counting":
+        return counting(q.extra["what"], q.extra["target"], q.extra["reverse"])
+    if q.type == "dictionary":
+        return dictionary(q.subject, q.extra["kind"], wn)
+    if q.type == "wordproblem":
+        return wordproblem(q.text)
+    return None
