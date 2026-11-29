@@ -110,6 +110,29 @@ class Registry:
         return eid
 
 
+_WN_VERBS = None
+
+
+def plausible_action(s, vi):
+    """Record hygiene at the source. Rejects an 'action' that is (a) a capitalised token inside a name
+    ("Manchester United" -> unite, "Camden Place"), or (b) not a verb WordNet knows ("quite", "twice"), when
+    WordNet is available. The tagger's errors are the linker's inputs; this is the cheapest place to stop them."""
+    global _WN_VERBS
+    form = s.forms[vi]
+    if form[:1].isupper() and vi > 0 and s.forms[vi - 1][:1].isupper():
+        return False
+    if _WN_VERBS is None:
+        try:
+            from .wordnet import WordNet
+            wn = WordNet(); _WN_VERBS = {lemma for pos, lemma in wn.index if pos == "v"}
+        except Exception:
+            _WN_VERBS = set()
+    if _WN_VERBS:
+        lem = s.lemmas[vi].lower()
+        return lem in _WN_VERBS or lem.replace(" ", "_") in _WN_VERBS
+    return True
+
+
 def mention_text(s, m):
     return " ".join(s.forms[m.start:m.end])
 
@@ -305,6 +328,8 @@ class Summarizer:
                     continue
                 a = ent_of.get((si, e.actor.head)); p = ent_of.get((si, e.patient.head))
                 if a is None or p is None or a == p:
+                    continue
+                if not plausible_action(s, e.verb):
                     continue
                 records.append((a, e.action, p, e.status, si))
         return Analysis(sents, reg, records, mentions)

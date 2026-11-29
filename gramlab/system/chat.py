@@ -48,6 +48,7 @@ class Chat:
         if index is not None:
             for i, t in enumerate(index.titles):
                 self._title.setdefault(str(t).lower(), i)
+        self.bm25 = getattr(index, "bm25", index)                 # title lookups go to the lexical index
 
     # ------------------------------------------------------------------ retrieval
     def by_title(self, name):
@@ -57,8 +58,8 @@ class Chat:
         from ..retrieval import cut_words, clean_title
         key = name.lower().strip()
         i = self._title.get(key)
-        if i is None and hasattr(self.index, "title_matches"):
-            cands = self.index.title_matches(name)
+        if i is None and hasattr(self.bm25, "title_matches"):
+            cands = self.bm25.title_matches(name)
             if cands:
                 i = min(cands, key=lambda j: (clean_title(str(self.index.titles[j])).lower() != key, len(str(self.index.titles[j])), j))
         if i is None:

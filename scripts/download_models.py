@@ -30,6 +30,8 @@ def kaggle_output(kernel, dest):
 
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--index", action="store_true"); ap.add_argument("--shards", action="store_true")
+    ap.add_argument("--dense", action="store_true", help="also fetch the MiniLM dense index (gramlab-dense-index output, ~2 GB)")
+    ap.add_argument("--refresh", action="store_true", help="re-download the index even if present (after a rebuild)")
     a = ap.parse_args()
     D.mkdir(parents=True, exist_ok=True)
     # 1) models: shipped in the repo (models/*.pkl, 75 MB); the gramlab-corpus output has a newer about.pkl if reachable
@@ -51,12 +53,18 @@ def main():
         print("→ WordNet"); urllib.request.urlretrieve("https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/wordnet.zip", z)
         zipfile.ZipFile(z).extractall(D); z.unlink()
     # 3) BM25 index
-    if a.index:
+    if a.index and (a.refresh or not (D / "bm25" / "weights.npz").exists()):
         tmp3 = D / "_wiki"; kaggle_output("gramlab-fullwiki", tmp3)
         src = next((p.parent for p in tmp3.rglob("weights.npz")), None)
         if src is None: sys.exit("no weights.npz in gramlab-fullwiki output")
         if (D / "bm25").exists(): shutil.rmtree(D / "bm25")
         shutil.move(str(src), str(D / "bm25")); shutil.rmtree(tmp3, ignore_errors=True)
+    if a.dense:
+        tmp4 = D / "_dense"; kaggle_output("gramlab-dense-index", tmp4)
+        src = next((p.parent for p in tmp4.rglob("q.npy")), None)
+        if src is None: sys.exit("no q.npy in gramlab-dense-index output")
+        if (D / "dense").exists(): shutil.rmtree(D / "dense")
+        shutil.move(str(src), str(D / "dense")); shutil.rmtree(tmp4, ignore_errors=True)
     print(f"\ndone → {D}\n  python -m gramlab.system.local status\n  python -m gramlab.system.local ask \"what is gravity\"")
 
 

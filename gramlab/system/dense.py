@@ -45,7 +45,7 @@ class DenseIndex:
         os.makedirs(out_dir, exist_ok=True)
         titles = json.load(open(os.path.join(bm25_dir, "titles.json"), encoding="utf-8"))
         N = len(titles) if not limit else min(limit, len(titles))
-        d = enc.get_sentence_embedding_dimension()
+        d = enc.get_sentence_embedding_dimension() if hasattr(enc, "get_sentence_embedding_dimension") else enc.get_embedding_dimension()
         q = np.lib.format.open_memmap(os.path.join(out_dir, "q.npy"), mode="w+", dtype=np.int8, shape=(N, d))
         scale = np.zeros(N, dtype=np.float32)
         t0 = time.time(); buf, idx = [], []
@@ -57,8 +57,9 @@ class DenseIndex:
                 buf.append(p["title"] + ". " + cut_words(p["text"], max_words)); idx.append(i)
                 if len(buf) >= batch * 8:
                     cls._flush(enc, buf, idx, q, scale, batch); buf, idx = [], []
-                    if (i + 1) % (batch * 64) < batch * 8:
-                        done = i + 1; log(f"  {done:,}/{N:,} encoded, {done / (time.time() - t0):.0f}/s")
+                    done = i + 1
+                    if done % 102400 == 0:
+                        log(f"  {done:,}/{N:,} encoded, {done / (time.time() - t0):.0f}/s", flush=True) if log is print else log(f"  {done:,}/{N:,} encoded")
         if buf:
             cls._flush(enc, buf, idx, q, scale, batch)
         q.flush(); np.save(os.path.join(out_dir, "scale.npy"), scale)

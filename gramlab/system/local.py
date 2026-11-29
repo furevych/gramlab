@@ -4,6 +4,7 @@ Data folder (default ~/gramlab-data, or $GRAMLAB_DATA):
     models/     frontend.pkl linker.pkl typer.pkl about.pkl      (gramlab-core / gramlab-corpus output)
     bm25/       weights.npz vocab.json titles.json offsets.npy meta.json passages.jsonl   (gramlab-fullwiki or gramlab output)
     wordnet/    WordNet 3.0 dict files (index.noun, data.noun, ...) — scripts/download_models.py fetches them
+    dense/      q.npy scale.npy meta.json   (gramlab-dense-index output; optional, needs sentence-transformers)
     shards/     *.jsonl from gramlab-corpus (optional)
 
     python -m gramlab.system.local ask "what is gravity"
@@ -37,6 +38,16 @@ def load(models=True, index=True, writer=None):
     if index and (d / "bm25" / "weights.npz").exists():
         from ..retrieval import BM25Index
         idx = BM25Index.load(str(d / "bm25"))
+        if (d / "dense" / "q.npy").exists():                      # BM25 candidates -> MiniLM rerank (run 26)
+            try:
+                from .dense import DenseIndex, Hybrid
+                dense = DenseIndex.load(str(d / "dense"))
+                if len(dense) == len(idx):
+                    idx = Hybrid(idx, dense, n_candidates=200, weight=float(os.environ.get("GRAMLAB_DENSE_W", "0.6")))
+                else:
+                    print(f"note: dense index ({len(dense):,}) does not match BM25 ({len(idx):,}); using BM25 only", file=sys.stderr)
+            except Exception as e:
+                print(f"note: dense index not used ({type(e).__name__}: {e}); pip install sentence-transformers torch", file=sys.stderr)
     wn = None
     try:
         from ..core.wordnet import WordNet

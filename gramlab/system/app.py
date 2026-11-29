@@ -26,9 +26,10 @@ def ensure_loaded(writer=None):
         if STATE["chat"] is None or (writer and writer != STATE["writer_name"]):
             STATE["chat"], STATE["system"] = load(writer=writer or None)
             STATE["writer_name"] = writer or None
-            if STATE["chat"].index is not None and hasattr(STATE["chat"].index, "warm"):
+            bm = getattr(STATE["chat"], "bm25", None)
+            if bm is not None and hasattr(bm, "warm"):
                 print("warming the title index (about a minute for full Wikipedia)...", flush=True)
-                STATE["chat"].index.warm(log=print)
+                bm.warm(log=print)
     return STATE["chat"], STATE["system"]
 
 
@@ -41,7 +42,7 @@ def status_payload():
             comps.append({"name": c.name, "version": c.version, "reads": list(c.reads), "writes": c.writes,
                           "benchmark": c.benchmark_name, "value": c.benchmark_value, "date": c.benchmark_date})
     return {"data_dir": str(d), "models": system is not None, "index": chat.index is not None,
-            "index_size": len(chat.index) if chat.index else 0, "wordnet": chat.wn is not None,
+            "index_size": len(chat.index) if chat.index else 0, "retriever": type(chat.index).__name__ if chat.index else None, "wordnet": chat.wn is not None,
             "writer": STATE["writer_name"], "components": comps, "opts": chat.opts}
 
 
