@@ -116,7 +116,7 @@ if /i "%~2"=="refresh" (
   echo Refreshing the Wikipedia index and the dense index from Kaggle (several GB)...
   set WITHINDEX=refresh
 ) else if exist "%USERPROFILE%\gramlab-data\bm25\weights.npz" (
-  echo Models and Wikipedia index already downloaded - skipping.  ^(run "gramlab.bat inner refresh" after a rebuild^)
+  echo Models and Wikipedia index already downloaded - skipping.
   set WITHINDEX=skip
 )
 if "!WITHINDEX!"=="" (
