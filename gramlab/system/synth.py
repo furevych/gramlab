@@ -259,3 +259,117 @@ class Synthesizer:
             lines.append("No records about the subject in the retrieved articles.")
         lines.append(f"Read {len(result['articles'])} articles: " + ", ".join(result["articles"][:8]) + ("…" if len(result["articles"]) > 8 else ""))
         return "\n".join(lines)
+
+
+# ------------------------------------------------------------------------------------------------ pathways
+SYSTEMS = {
+    "nervous system": ["nerve", "nerves", "neuron", "neurons", "neuronal", "neural", "neuro", "brain", "synapse", "synaptic", "neurotransmitter", "neuromuscular", "cns", "spinal"],
+    "cardiovascular system": ["heart", "cardiac", "blood pressure", "artery", "arteries", "vascular", "blood vessel", "arrhythmia", "myocard"],
+    "muscles": ["muscle", "muscular", "contraction", "cramp", "skeletal muscle", "smooth muscle"],
+    "bones": ["bone", "skeletal", "osteo", "calcium"],
+    "immune system": ["immune", "immunity", "inflammation", "inflammatory", "lymphocyte", "antibod"],
+    "digestive system": ["gut", "intestin", "bowel", "stomach", "digest", "absorption"],
+    "kidneys": ["kidney", "renal", "nephr"],
+    "liver": ["liver", "hepatic"],
+    "blood sugar": ["glucose", "insulin", "glyc"],
+}
+
+
+def target_terms(target: str):
+    t = target.lower().strip()
+    terms = set(w for w in re.findall(r"[a-z]+", t) if len(w) > 3 and w not in ("system", "systems", "body", "human", "function", "health", "level", "levels"))
+    for k, v in SYSTEMS.items():
+        if k in t or any(w in k for w in terms):
+            terms |= set(v)
+    return terms
+
+
+def mentions(text: str, terms) -> bool:
+    tl = text.lower()
+    return any(x in tl for x in terms)
+
+
+class Pathfinder:
+    """how does X affect Y: 1. what X is and does (facts about X); 2. the things X acts on (intermediates with an
+    article of their own); 3. which of those reach Y, by facts about them; 4. direct statements that already link
+    X and Y. Every hop is a fact with a source; a path is two facts."""
+
+    def __init__(self, synth: Synthesizer):
+        self.s = synth
+
+    def facts_about(self, subject, hint="", k=12):
+        from .facts import extract, merge
+        pas = self.s.passages(f"{subject} {hint}".strip(), subject)
+        facts = []
+        for p in pas[: k + 40]:
+            facts += extract(p["text"], str(p.get("title", "")), subject)
+        subj_c = canon(subject)
+        words = [w for w in subj_c.split() if len(w) > 2]
+        own = lambda f: f.source.lower() == subject.lower() or all(w in f.sentence.lower() for w in words)
+        same = lambda a, b: a == b or a.rstrip("s") == b.rstrip("s")
+        facts = [f for f in facts if (same(canon(f.subject), subj_c) or _alias_of(canon(f.subject), subj_c) or canon(f.subject).startswith(subj_c + " ")) and own(f)]
+        return merge(facts), list(dict.fromkeys(str(p.get("title", "")) for p in pas))
+
+    def has_article(self, name):
+        key = name.lower().strip()
+        if self.s.title_map is not None:
+            if key in self.s.title_map:
+                return name
+            # singular / capitalised variants
+            for v in (key.rstrip("s"), key.title(), key.title().rstrip("s")):
+                if v.lower() in self.s.title_map:
+                    return v
+        return None
+
+    def run(self, subject, target, max_intermediates=8):
+        terms = target_terms(target)
+        gen, read = self.facts_about(subject)
+        direct = [g for g in gen if any(mentions(g.obj, terms) or mentions(f.sentence, terms) for f in g.facts)]
+        # intermediates: what X acts on / works by / causes, that have an article of their own
+        cands = []
+        for g in sorted(gen, key=lambda g: (-g.support, g.relation != "affects")):
+            if g.relation in ("affects", "mechanism", "causes", "treats", "class", "is_a"):
+                art = self.has_article(g.obj) or self.has_article(re.sub(r"^(?:the )?(?:activity|synthesis|release|production|function|levels?) of (?:the )?", "", g.obj))
+                if art and art.lower() != subject.lower():
+                    cands.append((art, g))
+            if len(cands) >= max_intermediates:
+                break
+        paths = []
+        for art, g1 in cands:
+            hop, _ = self.facts_about(art, target, k=6)
+            for g2 in hop:
+                if mentions(g2.obj, terms) or any(mentions(f.sentence, terms) for f in g2.facts):
+                    paths.append((g1, art, g2))
+        paths.sort(key=lambda t: -(min(t[0].support, t[2].support) * 10 + t[0].support + t[2].support + (3 if mentions(t[2].obj, terms) else 0)))
+        return {"subject": subject, "target": target, "general": gen, "direct": direct, "paths": paths, "read": read, "intermediates": [a for a, _ in cands]}
+
+    @staticmethod
+    def _say(g):
+        from .facts import verb_class, LABEL
+        if g.relation.endswith("affects"):
+            return f"{verb_class(g.facts[0].value)} {g.obj}"
+        return f"{LABEL.get(g.relation, g.relation)} {g.obj}"
+
+    def render(self, r, max_general=6, max_paths=6):
+        from .facts import render as render_facts
+        lines = [f"{r['subject']} — general:"]
+        lines.append("  " + render_facts(r["general"][:40], r["subject"], max_items=5).replace("\n", "\n  "))
+        if r["direct"]:
+            lines.append(f"Statements about {r['subject']} that mention {r['target']}:")
+            for g in r["direct"][:max_general]:
+                lines.append(f"  • {r['subject']} {self._say(g)}  [{g.support}: {'; '.join(g.sources[:2])}]")
+        if r["paths"]:
+            lines.append(f"Paths from {r['subject']} to {r['target']} through one intermediate:")
+            seen = set()
+            for g1, art, g2 in r["paths"]:
+                key = (art, g2.obj)
+                if key in seen:
+                    continue
+                seen.add(key)
+                lines.append(f"  • {r['subject']} {self._say(g1)} [{'; '.join(g1.sources[:2])}]  →  {art} {self._say(g2)} [{'; '.join(g2.sources[:2])}]")
+                if len(seen) >= max_paths:
+                    break
+        elif r["intermediates"]:
+            lines.append(f"No indexed statement links {', '.join(r['intermediates'][:5])} to {r['target']}.")
+        lines.append(f"Read: {', '.join(r['read'][:8])}; intermediates tried: {', '.join(r['intermediates'][:8]) or 'none'}")
+        return "\n".join(lines)

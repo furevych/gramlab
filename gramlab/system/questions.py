@@ -90,6 +90,10 @@ def understand(text: str) -> Question:
     if re.search(r"\d", ql) and re.search(r"\b(have|had|has|gave|give|bought|buy|lost|lose|sold|sell|ate|eat|spent|spend|earned|earn|received|receive|left|remain|total|altogether|each|per)\b", ql) and re.search(r"\bhow (many|much)\b", ql):
         return Question("wordproblem", q, extra={})
     # ---- retrieval types
+    m = re.match(r"(?:how (?:does|do|would|can|might)\s+(.+?)\s+(?:affect|influence|impact|act on|interact with|work in|regulate)\s+(?:the\s+)?(.+)|(?:what (?:is|are)\s+)?(?:the\s+)?(?:effects?|role|influence|impact|function) of\s+(.+?)\s+(?:on|in|upon)\s+(?:the\s+)?(.+)|what does\s+(.+?)\s+do (?:to|in|for)\s+(?:the\s+)?(.+))$", ql)
+    if m:
+        g = [x for x in m.groups() if x]
+        return Question("pathway", q, subject=_alias(g[0]), patient=_alias(g[1]), shape="facts about X that reach Y, directly or through one intermediate")
     m = re.match(r"(?:what (?:is|are|was)\s+)?(?:the\s+)?(?:side[- ]effects?|adverse effects?|risks?|benefits?|uses?|symptoms?|causes?|mechanism|dosage|dose|treatment|indications?|contraindications?)\s+(?:of|for)\s+(?:the\s+)?(.+)$", ql) \
         or re.match(r"(?:what (?:is|are)\s+)?(.+?)(?:'s)?\s+(?:side[- ]effects?|adverse effects?|risks?|benefits?|uses|symptoms|mechanism|dosage|dose|indications?|contraindications?)$", ql)
     if m:

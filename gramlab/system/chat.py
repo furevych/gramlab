@@ -269,6 +269,14 @@ class Chat:
         local = answer_local(q, self.wn) if self.opts["exact"] else None
         if local is not None:
             return Answer(local, "exact", understand(q).type)
+        u_pre = understand(q)
+        if u_pre.type == "pathway" and self.index is not None and self.system is not None:
+            from .synth import Synthesizer, Pathfinder
+            syn = Synthesizer(self.index, self.system, k_articles=int(self.opts.get("articles", 16)), per_article_words=max(self.opts["max_words"], 120), title_map=self._title)
+            r = Pathfinder(syn).run(u_pre.subject, u_pre.patient)
+            self.last_synthesis = r
+            return Answer(Pathfinder(syn).render(r), "synthesis", "pathway", f"{len(r['read'])} articles",
+                          f"{len(r['direct'])} direct statements, {len(r['paths'])} two-hop paths via {len(r['intermediates'])} intermediates")
         if self.opts.get("mode") == "synthesize" and self.index is not None and self.system is not None:
             from .synth import Synthesizer
             syn = Synthesizer(self.index, self.system, k_articles=int(self.opts.get("articles", 16)), per_article_words=max(self.opts["max_words"], 120), title_map=self._title)

@@ -104,7 +104,7 @@ class Fact:
 # ------------------------------------------------------------------------------------------------ patterns
 _END = r"(?=[.;]|$|,\s*(?:which|that|and (?:is|was|may|can)|but)\b)"
 P = {
-    "is_a": re.compile(r"\b(?:is|was|are) (?:the )?(?:main |most |a |an |the )?((?:first-line |oral |prescription |antidiabetic |generic )*(?:medication|medicine|drug|agent|compound|treatment|therapy|condition|disease|hormone|enzyme|protein|biguanide|antibiotic|vaccine|procedure|syndrome|disorder|infection|substance|chemical|inhibitor|analgesic|antidepressant|vitamin|mineral|organ|cell|tissue)s?)\b", re.I),
+    "is_a": re.compile(r"\b(?:is|was|are) (?:the )?(?:main |most |a |an |the )?((?:first-line |oral |prescription |antidiabetic |generic )*(?:medication|medicine|drug|agent|compound|treatment|therapy|condition|disease|hormone|enzyme|protein|biguanide|antibiotic|vaccine|procedure|syndrome|disorder|infection|substance|chemical element|element|chemical compound|chemical|inhibitor|analgesic|antidepressant|vitamin|mineral|metal|ion|molecule|receptor|channel|pump|neurotransmitter|organ|cell|tissue|gland|nerve|bone|muscle|system)s?)\b", re.I),
     "role": re.compile(r"\b(?:served as|serving as|became|was elected|was appointed|worked as|reigned as)\s+(?:the |a |an )?(?:\d+(?:st|nd|rd|th) )?([A-Za-z][\w\- ]{2,40}?)(?= of | from | in | until | between | for |[.;,]|$)", re.I),
     "class": re.compile(r"\b(?:in a class of (?:\w+ )?(?:drugs|medications|medicines) called|belongs? to (?:the |a )?(?:drug )?class(?: of)?|classified as (?:a |an )?|is (?:a |an )?member of the)\s+([A-Za-z][\w\- ]{2,40}?)" + _END, re.I),
     "treats": re.compile(r"\b(?:used (?:alone or with [^,.]+,? |together with [^,.]+? |with [^,.]+? |as (?:a |an )?(?:adjunct|treatment) [^,.]*?)?to (?:treat|control|manage|prevent|lower|reduce)|for the treatment of|indicated (?:for|as [^,.]*? to improve)|(?:medication|medicine|drug|treatment|therapy) (?:for|of)|(?:treats|controls|prevents))\s+([^.;]+?)" + _END, re.I),
@@ -112,6 +112,7 @@ P = {
     "causes": re.compile(r"\b(?:(?:common |serious |rare |possible |other |but )*(?:side[- ]effects?|adverse (?:effects?|reactions?)|symptoms|effects)(?: of [^,.]+?)? (?:include|are|were|may include|can include)|(?:may|can|could|might|does|will)? ?(?:rarely |sometimes |occasionally |also )?(?:causes?|leads? to|results? in|increases? the risk of|is associated with)(?: a serious,? life-threatening condition called)?)\s+([^.;]+?)" + _END, re.I),
     "caution": re.compile(r"\b(?:should not be (?:used|taken) (?:by|in|if)|not recommended (?:for|in|if)|contraindicated (?:in|for)|avoid(?:ed)? (?:in|if)|may not (?:suit|be suitable for)|tell your doctor if you have|not suitable for)\s+([^.;]+?)" + _END, re.I),
     "alias": re.compile(r"\b(?:sold under the brand names?|brand names?:?|also (?:known|called) as|also known as|marketed as)\s+([^.;,]+?)(?=,|\s+among others|[.;]|$)", re.I),
+    "affects": re.compile(r"\b(is |are )?(regulates?|activates?|inhibits?|blocks?|binds?(?: to)?|stabilizes?|modulates?|antagonizes?|relaxes?|contracts?|stimulates?|suppresses?|promotes?|maintains?|supports?|lowers?|raises?|increases?|decreases?|reduces?|required for|needed for|necessary for|essential for|a cofactor (?:for|in|of)|involved in|participates? in|plays? an? (?:\w+ )?role in|contributes? to|acts? as an? (?:[\w-]+ ){0,3}?(?:antagonist|agonist|blocker|cofactor|inhibitor|activator) (?:of|at|for|on)|competes? with|crosses|enters|affects?|influences?|found in|located in|present in|occurs? in|expressed in|stored in|concentrated in|absorbed in|excreted by)\s+(?:the |a |an )?([^.;]+?)" + _END, re.I),
     "not_treats": re.compile(r"\b(?:is not (?:used|indicated) (?:to treat|for)|does not (?:treat|cure)|not for)\s+([^.;]+?)" + _END, re.I),
 }
 NUMBER = re.compile(r"(\d[\d,.]*(?:\s*(?:to|–|-)\s*\d[\d,.]*)?)\s*(mg|g|mcg|µg|ml|hours?|hrs?|days?|weeks?|years?|%|percent|times (?:a|per) day|litres?|liters?|L\b|kg)", re.I)
@@ -119,8 +120,21 @@ ATTR_WORDS = re.compile(r"\b(dose|doses|dosage|half-life|bioavailability|volume|
 SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
 
 
+CLAUSE = re.compile(r"\s+(?:and|but|;)\s+(?=(?:also\s+)?(?:acts?|serves?|functions?|regulates?|activates?|inhibits?|blocks?|binds?|relaxes?|contracts?|lowers?|raises?|increases?|decreases?|reduces?|stimulates?|suppresses?|promotes?|maintains?|supports?|stabilizes?|modulates?|is|was|are|has|have|works?|helps?|causes?|may|can|does not|is not)\b)", re.I)
+
+
 def sentences(text: str):
-    return [s.strip() for s in SENT.split(text.strip()) if s.strip()]
+    """Sentences, with 'X does A and does B' split into two clauses so each predicate is read on its own. Returns
+    (clause, first_clause_of_its_sentence) pairs so a later clause can inherit the sentence's subject."""
+    out = []
+    for s in SENT.split(text.strip()):
+        s = s.strip()
+        if not s:
+            continue
+        parts = [p.strip() for p in CLAUSE.split(s) if p.strip()]
+        for p in parts:
+            out.append((p, parts[0]))
+    return out
 
 
 def subject_of(sentence: str, default: str) -> str:
@@ -134,8 +148,9 @@ def subject_of(sentence: str, default: str) -> str:
 def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
     from .questions import HEAD, PROFESSION_SET, NOT_A_PERSON_NOUNS
     facts = []
-    for si, sent in enumerate(sentences(text)):
-        subj = subject_of(sent, subject) if subject else subject_of(sent, "")
+    for si, (sent, head_clause) in enumerate(sentences(text)):
+        explicit = subject_of(head_clause, "")
+        subj = explicit or subject
         if not subj:
             continue
         if si == 0:
@@ -145,9 +160,20 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
                 if head not in NOT_A_PERSON_NOUNS and (head in PROFESSION_SET or head.rstrip("s") in PROFESSION_SET or (len(head) >= 6 and head.endswith(("ist", "ian")))):
                     facts.append(Fact(subj, "is_a", canon(m.group(1) + m.group(2)), (m.group(1) + m.group(2)).strip(), "asserted", 1.0, source, sent))
         neg_sent = bool(NEG.search(sent))
+        state = ""
+        ms = re.match(r"^(.+?)\s+(deficiency|excess|toxicity|overdose|supplementation|intake)$", subj or "", re.I)
+        if ms:
+            subj, state = ms.group(1), ms.group(2).lower()
+        elif subj and re.match(r"^(?:" + re.escape(subj) + r")\s+(?:deficiency|excess|toxicity|overdose|supplementation|intake)\b", sent, re.I):
+            state = re.match(r"^" + re.escape(subj) + r"\s+(\w+)", sent, re.I).group(1).lower()
         for rel, rx in P.items():
             for m in rx.finditer(sent):
-                obj_text = m.group(1)
+                verb = ""
+                if rel == "affects":
+                    verb = re.sub(r"\s+", " ", (m.group(2) or "").lower()).strip()
+                    obj_text = m.group(3)
+                else:
+                    obj_text = m.group(1)
                 pol = "asserted"
                 r = rel
                 if rel == "not_treats":
@@ -161,17 +187,23 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
                     if re.match(r"\s*(?:exhibits|has|shows)\b", obj_text, re.I):
                         continue
                 obj_text = re.sub(r"\s+(?:among(?:st)? others?|and others|etc\.?)\s*$", "", obj_text)
-                items = split_list(obj_text) if rel in ("treats", "causes", "caution", "alias", "mechanism") else [obj_text]
+                items = split_list(obj_text) if rel in ("treats", "causes", "caution", "alias", "mechanism", "affects") else [obj_text]
                 if rel == "mechanism":
                     items = [i for i in items if re.match(r"\w+ing\b", i)] or items[:1]
                 cert = certainty(sent, m.start())
                 for it in items:
                     if re.match(r"\s*(?:exhibits?|has|have|shows?|is|are|was|were|does|do|may|can)\b", it, re.I):
                         continue
+                    mv = re.match(r"\s*(regulates?|activates?|inhibits?|blocks?|binds?|stabilizes?|modulates?|relaxes?|contracts?|stimulates?|suppresses?|promotes?|maintains?|supports?|lowers?|raises?|increases?|decreases?|reduces?)\s+(?:the |a |an )?(.+)$", it, re.I)
+                    item_verb = verb
+                    if mv and rel in ("affects", "mechanism"):
+                        item_verb, it = mv.group(1).lower(), mv.group(2)
+                        r = "affects"
+                    it = re.sub(r"^(?:more than|over|about|approximately|at least|nearly|some)\s+", "", it.strip())
                     c = canon(it)
                     if not c or len(c) < 3 or c in GENERIC or c.startswith(("in ", "to ", "for ", "with ")) or re.search(r"\b(?:is|are|was|were|has|have|not)\b", c):
                         continue
-                    facts.append(Fact(subj, r, c, it.strip(), pol, cert, source, sent))
+                    facts.append(Fact(subj, (state + "_" + r) if state and r in ("causes", "affects", "treats") else r, c, it.strip(), pol, cert, source, sent, value=item_verb))
         for m in NUMBER.finditer(sent):
             attr = ATTR_WORDS.search(sent[max(0, m.start() - 80):m.start()]) or ATTR_WORDS.search(sent[m.end():m.end() + 40])
             if attr:
@@ -206,12 +238,29 @@ class Merged:
 
     @property
     def values(self):
-        return sorted({(f.value, f.source) for f in self.facts if f.value})
+        return sorted({(f.value, f.source) for f in self.facts if f.value and f.relation == "number"})
 
 
 NOISE = {"of", "the", "level", "levels", "blood", "hydrochloride", "tablets", "tablet", "oral", "high", "mellitus", "problems", "disease",
          "serious", "severe", "mild", "chronic", "acute", "some", "certain", "your", "in", "to", "treatment"}
 DISTINGUISHING = {"gestational", "type", "juvenile", "childhood", "neonatal", "secondary", "primary"}
+VERB_CLASS = {"inhibit": "inhibits", "block": "inhibits", "antagonize": "inhibits", "suppress": "inhibits", "decrease": "lowers", "reduce": "lowers", "lower": "lowers",
+              "activate": "activates", "stimulate": "activates", "promote": "activates", "increase": "raises", "raise": "raises", "regulate": "regulates", "modulate": "regulates",
+              "maintain": "supports", "support": "supports", "stabilize": "supports", "required": "required for", "needed": "required for", "necessary": "required for",
+              "essential": "required for", "cofactor": "cofactor for", "involved": "involved in", "participate": "involved in", "role": "involved in", "contribute": "involved in",
+              "bind": "binds", "compete": "competes with", "found": "found in", "located": "found in", "present": "found in", "occur": "found in", "expressed": "found in", "stored": "stored in", "concentrated": "found in", "absorbed": "absorbed in", "excreted": "excreted by", "relax": "relaxes", "contract": "contracts", "cross": "crosses", "enter": "enters", "affect": "affects", "influence": "affects"}
+
+
+def verb_class(v: str) -> str:
+    w = re.sub(r"^(?:is |are )", "", v or "").split()
+    for tok in w:
+        t = tok.lower().rstrip("s").rstrip("e") if tok.lower() not in ("required", "needed", "necessary", "essential", "involved") else tok.lower()
+        for k, cls in VERB_CLASS.items():
+            if t.startswith(k.rstrip("e")[:5]) or tok.lower() == k:
+                return cls
+    return v
+
+
 HEADS = {"problems": "disease", "issues": "disease", "impairment": "disease", "disorders": "disease", "disorder": "disease", "failure": "failure"}
 
 
@@ -242,7 +291,7 @@ def merge(facts: list[Fact]) -> list[Merged]:
     groups: list[Merged] = []
     for f in sorted(facts, key=lambda x: (x.relation, len(x.obj))):
         for g in groups:
-            if g.relation == f.relation and (_same(g.obj, f.obj) if f.relation != "number" else g.obj == f.obj):
+            if g.relation == f.relation and (_same(g.obj, f.obj) if f.relation != "number" else g.obj == f.obj) and (f.relation != "affects" or verb_class(g.facts[0].value) == verb_class(f.value)):
                 g.facts.append(f)
                 if len(f.obj) < len(g.obj):
                     g.obj, g.written = f.obj, f.written
@@ -252,8 +301,9 @@ def merge(facts: list[Fact]) -> list[Merged]:
     return groups
 
 
-ORDER = ["is_a", "role", "class", "alias", "treats", "mechanism", "causes", "caution", "number"]
-LABEL = {"is_a": "is", "role": "served as", "class": "class", "alias": "also sold as", "treats": "used for", "mechanism": "works by",
+ORDER = ["is_a", "role", "class", "alias", "treats", "mechanism", "affects", "causes", "deficiency_causes", "excess_causes", "toxicity_causes", "overdose_causes", "supplementation_affects", "supplementation_treats", "caution", "number"]
+LABEL = {"is_a": "is", "role": "served as", "class": "class", "affects": "acts on", "deficiency_causes": "deficiency causes", "excess_causes": "excess causes", "toxicity_causes": "toxicity causes",
+         "overdose_causes": "overdose causes", "supplementation_affects": "supplementation acts on", "supplementation_treats": "supplementation used for", "alias": "also sold as", "treats": "used for", "mechanism": "works by",
          "causes": "may cause", "caution": "caution", "number": "numbers"}
 
 
@@ -287,7 +337,10 @@ def render(groups: list[Merged], subject: str, min_support: int = 1, max_items: 
         for g in gs[:max_items]:
             tag = f"{g.support}" + ("" if g.polarity == "asserted" else f", {g.polarity}")
             hedge = "" if g.certainty >= 0.8 else (" (rare)" if g.certainty <= 0.35 else " (sometimes)")
-            parts.append(f"{g.written if rel in ('is_a', 'role', 'class', 'alias') else g.obj}{hedge} [{tag}]")
+            shown = g.written if rel in ('is_a', 'role', 'class', 'alias') else g.obj
+            if rel.endswith("affects"):
+                shown = f"{verb_class(g.facts[0].value)} {g.obj}"
+            parts.append(f"{shown}{hedge} [{tag}]")
         lines.append(f"{subject} {LABEL[rel]}: " + "; ".join(parts))
     return "\n".join(lines)
 
