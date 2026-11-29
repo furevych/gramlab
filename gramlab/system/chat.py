@@ -153,6 +153,7 @@ class Chat:
             fav = [i for _, i in bm.search(name, k=500) if i in cov and cov[i] >= floor]
             pool = list(dict.fromkeys(fav + pool))[:scan]
         prom = getattr(bm, "prominence", lambda t: 0)
+        pool = list(dict.fromkeys(self._title.get(str(bm.titles[i]).lower(), i) for i in pool))   # the article's lead passage, once
         ranked = sorted(pool, key=lambda i: -prom(bm.titles[i]))[:limit]
         out = []
         for i in ranked:
