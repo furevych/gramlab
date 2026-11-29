@@ -460,15 +460,15 @@ NOT_A_PERSON_NOUNS = {"surname", "name", "disambiguation", "film", "movie", "son
                       "bar", "cafe", "shop", "store", "market", "mall", "bank", "firm", "agency", "bureau", "department", "ministry", "council",
                       "committee", "commission", "board", "court", "tribunal", "institute", "academy", "society", "association", "union", "federation",
                       "alliance", "coalition", "movement", "campaign", "project", "programme", "scheme", "plan", "policy", "strategy", "doctrine"}
-HEAD = re.compile(r"\b(?:is|was|are|were) (?:an?|the) ((?:[A-Za-z0-9][A-Za-z0-9'-]*[ ,]+){0,7}?)([A-Za-z][A-Za-z'-]*)(?=\s*(?:,|\.|;|:|\(|who|that|which|from|in|at|for|and|known|best|born|serving|based|of|with|whose|by|about|under|on|to|as|"
-                  r"between|during|after|before|since|until|into|over|owned|named|located|founded|written|directed|produced|released|designed|built|made|used|played|hosted|published|held|established|formed|created|$))", re.I)
+HEAD = re.compile(r"\b(?:is|was|are|were) (?:an?|the) ((?:[A-Za-z0-9][A-Za-z0-9'-]*[ ,]+){0,7}?)([A-Za-z](?:[A-Za-z'-]*[A-Za-z])?)(?=\s*(?:[,.;:(]|(?:who|that|which|from|in|at|for|and|known|best|born|serving|based|of|with|whose|by|about|under|on|to|as|"
+                  r"between|during|after|before|since|until|into|over|owned|named|located|founded|written|directed|produced|released|designed|built|made|used|played|hosted|published|held|established|formed|created)\b|$))", re.I)
 
 
 def bio_score(text):
     """0: not a person; 1: a date in brackets in the first sentence (people, but also events and animals);
     2: the first sentence's 'X is a/an … <head>' has a person head noun (statesman, physicist, actor …) or says 'born'.
     Judged on the first sentence, so a surname page that lists physicists does not count as a physicist."""
-    first = re.split(r"(?<=[.!?])\s+(?=[A-Z\"'])", text.strip(), 1)[0][:400]
+    first = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])", text.strip(), maxsplit=1)[0][:260]
     m = HEAD.search(first)
     if m:
         head = m.group(2).lower().rstrip("s") if m.group(2).lower() not in PROFESSION_SET else m.group(2).lower()
@@ -481,7 +481,8 @@ def bio_score(text):
             if re.search(r"\b(Films?|Media|Records|Studios?|Pictures|Entertainment|Productions?|Company|Corporation|Inc\.?|Ltd\.?|Group|Band|Orchestra|Label|Television|Network|Publishing|Press|Brothers|Limited|LLC|GmbH|Industries|Motors|Airlines|Bank)\b", subj):
                 return 0
             return 2
-    if re.search(r"\bborn\b", first) and not (m and (m.group(2).lower() in NOT_A_PERSON_NOUNS)):
+    # "born" counts only where a biography puts it: in the opening bracket or "X was born" near the start
+    if re.search(r"\(\s*born\b|^(?:[^.]{0,80}?)\b(?:was|is) born\b", first[:200]) and not (m and (m.group(2).lower() in NOT_A_PERSON_NOUNS)):
         return 2
     return 1 if BIO.search(first) else 0
 
