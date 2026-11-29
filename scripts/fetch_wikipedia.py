@@ -68,6 +68,7 @@ def main():
                     "The 20231101 dump on the Hub is missing thousands of major articles (Roman Empire, Paris, Gravity ...).")
     ap.add_argument("--domain", default="", help="keep only articles whose lead says the thing is of this domain: medical | chemfood | finance | it; "
                                                 "a comma list writes one file per domain: --out data/wiki.jsonl -> data/wiki.medical.jsonl ...")
+    ap.add_argument("--keep_titles", default="", help="file with one title per line that is always kept (not counted against --max_articles)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     from datasets import load_dataset
@@ -117,6 +118,10 @@ def main():
             for r in src:
                 yield r
 
+    must = set()
+    if args.keep_titles:
+        must = {l.strip().replace("_", " ") for l in open(args.keep_titles, encoding="utf-8") if l.strip()}
+        print(f"[fetch] {len(must):,} titles always kept")
     domains = [d for d in args.domain.split(",") if d]
     outs = {}
     if len(domains) > 1:
@@ -131,7 +136,11 @@ def main():
                 seen_titles.add(r["title"])
             n += 1
             text = clean(r["text"])
-            hits = domains_of(r["title"], text, domains) if keep(r["title"], text, args.min_words) else []
+            forced = r["title"] in must
+            over = bool(args.max_articles) and kept >= args.max_articles
+            hits = (domains_of(r["title"], text, domains) if keep(r["title"], text, args.min_words) else []) if (forced or not over) else []
+            if forced and not hits:
+                hits = [""]
             if hits:
                 if skipped < args.skip:
                     skipped += 1
@@ -151,8 +160,12 @@ def main():
                 kept += 1; words += len(text.split())
             if kept and kept % 20000 == 0:
                 print(f"[fetch] {kept:,} articles kept / {n:,} seen, {words/1e6:.1f}M words, {time.time()-t0:.0f}s", flush=True)
-            if args.max_articles and kept >= args.max_articles:
+            if args.max_articles and kept >= args.max_articles and not must:
                 break
+            if must and forced:
+                must.discard(r["title"])
+                if not must and args.max_articles and kept >= args.max_articles:
+                    break
     for d, f in outs.items():
         f.close(); print(f"[fetch] {d}: {per[d]:,} articles -> {f.name}")
     print(f"[fetch] done: {kept:,} articles, {words/1e6:.1f}M words -> {args.out} ({time.time()-t0:.0f}s)")
