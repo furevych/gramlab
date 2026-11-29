@@ -1,0 +1,128 @@
+{
+ "sources": {
+  "amalgum": {
+   "sentences": 40000,
+   "events": 54380,
+   "active": 47901,
+   "passive": 6479
+  },
+  "gold_extra": {
+   "ParTUT": {
+    "train+dev": 1937,
+    "test": 153,
+    "events": 3396,
+    "active": 2988,
+    "passive": 408
+   },
+   "LinES": {
+    "train+dev": 4575,
+    "test": 1121,
+    "events": 8310,
+    "active": 7704,
+    "passive": 606
+   },
+   "PUD": {
+    "train+dev": 0,
+    "test": 1000
+   },
+   "GENTLE": {
+    "train+dev": 0,
+    "test": 1334
+   },
+   "Pronouns": {
+    "train+dev": 0,
+    "test": 285
+   }
+  },
+  "silver": {
+   "sentences": 0
+  }
+ },
+ "arms": {
+  "A": {
+   "train_sentences": 40000,
+   "threshold": 0.4,
+   "scores": {
+    "gum_test": {
+     "f1": 0.8723,
+     "f1_live": 0.8406,
+     "upos_live": 0.9436,
+     "sentences": 1464
+    },
+    "ParTUT_test": {
+     "f1": 0.6471,
+     "f1_live": 0.7819,
+     "upos_live": 0.8986,
+     "sentences": 153
+    },
+    "LinES_test": {
+     "f1": 0.8164,
+     "f1_live": 0.8505,
+     "upos_live": 0.9223,
+     "sentences": 1121
+    },
+    "PUD_test": {
+     "f1": 0.8345,
+     "f1_live": 0.8046,
+     "upos_live": 0.9444,
+     "sentences": 1000
+    },
+    "GENTLE_test": {
+     "f1": 0.8461,
+     "f1_live": 0.7994,
+     "upos_live": 0.8745,
+     "sentences": 1334
+    },
+    "Pronouns_test": {
+     "f1": 0.8839,
+     "f1_live": 0.7807,
+     "upos_live": 0.8757,
+     "sentences": 285
+    }
+   }
+  },
+  "B": {
+   "train_sentences": 46512,
+   "threshold": 0.5,
+   "scores": {
+    "gum_test": {
+     "f1": 0.8692,
+     "f1_live": 0.8355,
+     "upos_live": 0.9427,
+     "sentences": 1464
+    },
+    "ParTUT_test": {
+     "f1": 0.7237,
+     "f1_live": 0.7687,
+     "upos_live": 0.9113,
+     "sentences": 153
+    },
+    "LinES_test": {
+     "f1": 0.8809,
+     "f1_live": 0.8476,
+     "upos_live": 0.9246,
+     "sentences": 1121
+    },
+    "PUD_test": {
+     "f1": 0.8262,
+     "f1_live": 0.796,
+     "upos_live": 0.9408,
+     "sentences": 1000
+    },
+    "GENTLE_test": {
+     "f1": 0.841,
+     "f1_live": 0.7873,
+     "upos_live": 0.8697,
+     "sentences": 1334
+    },
+    "Pronouns_test": {
+     "f1": 0.8651,
+     "f1_live": 0.7689,
+     "upos_live": 0.8651,
+     "sentences": 285
+    }
+   }
+  }
+ },
+ "seconds": 1266.8
+}

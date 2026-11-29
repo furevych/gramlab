@@ -1221,3 +1221,22 @@ Whole book, top entities: **Sir Walter Elliot, Kellynch Hall, Lady Russell, Eliz
 William Walter Elliot, Mrs Clay** (chapters 1–3 weigh the opening) — full names, no bare "Elliot"/"Hall".
 Title test after retraining about.pkl: bio 0.81 / news 0.50 / voyage 0.69 / how-to 0.44.
 Remaining noise is the linker's: "volume opened Sir Walter Elliot" (passive), "hour brought Sir Walter Elliot".
+
+## Run 21 (local, 2026-11-29) — more gold data for the linker: no gain on the benchmark
+
+Arms A (AMALGUM 40k) vs B (A + 6,512 gold sentences from ParTUT, LinES, PUD, GENTLE, Pronouns); thresholds on GUM dev.
+
+| test set | A gold-tags F1 | A live | B gold-tags F1 | B live |
+|---|---|---|---|---|
+| GUM test (the benchmark) | 0.872 | 0.841 | 0.869 | 0.836 |
+| ParTUT | 0.647 | 0.782 | **0.724** | 0.769 |
+| LinES | 0.816 | 0.851 | **0.881** | 0.848 |
+| PUD | 0.835 | 0.805 | 0.826 | 0.796 |
+| GENTLE | 0.846 | 0.799 | 0.841 | 0.787 |
+| Pronouns | 0.884 | 0.781 | 0.865 | 0.769 |
+
+Extra gold helps exactly the registers it comes from (LinES +6.5, ParTUT +7.7) and nothing else; the benchmark is
+flat to slightly down. With 300k pairs already, the hashed logistic linker is saturated — its ceiling (passives 0.78,
+live 0.84–0.85) is the model's capacity, not the data. The next step for record precision is a richer linker
+(dependency-aware features or a small sequence model), not more sentences. Silver arms (C, D) not run: same conclusion
+expected and Stanza is not installed here.
