@@ -74,7 +74,7 @@ class Chat:
         from ..retrieval import analyze, clean_title
         bm = self.bm25
         words = name.lower().split()
-        for n in range(len(words), 0, -1):
+        for n in range(len(words), len(words) - 1, -1):
             key = " ".join(words[:n])
             idx = []
             if key in self._title:
@@ -96,7 +96,11 @@ class Chat:
         from ..retrieval import cut_words
         from .questions import NUMBER, _has
         bm = self.bm25
-        heads = self.title_candidates(name)
+        words = name.lower().split()
+        heads = []
+        for n in range(len(words), 0, -1):
+            heads += self.title_candidates(" ".join(words[:n]))
+        heads = list(dict.fromkeys(heads))
         if not heads:
             return None
         seen_titles = []
@@ -114,7 +118,7 @@ class Chat:
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 90.0; p["index"] = j
                     return p
                 j += 1
-            if len(seen_titles) >= 6:
+            if len(seen_titles) >= 12:
                 break
         return None
 
@@ -130,7 +134,7 @@ class Chat:
     def retrieve(self, q, k):
         return self.index.retrieve(q, k=k, max_words=self.max_words) if self.index is not None else []
 
-    def by_name(self, name, limit=80, scan=2500):
+    def by_name(self, name, limit=80, scan=3000):
         """Articles whose title contains every word of `name` ("Churchill" -> Winston Churchill, Churchill (band),
         Churchill Downs ...), the most prominent first. Prominence = passages mentioning the full title; computed for up
         to `scan` titles (exact-key and short titles first, then BM25's favourites), no passage reads until the top
@@ -143,9 +147,10 @@ class Chat:
         if not terms:
             return []
         cov = bm.title_coverage(terms)
-        pool = [i for i, c in sorted(cov.items(), key=lambda x: (-x[1], len(str(bm.titles[x[0]]).split()), x[0])) if c >= 0.5]
+        floor = 0.3 if len(terms) == 1 else 0.5                   # "Kennedy" must reach "John F. Kennedy" (1/3)
+        pool = [i for i, c in sorted(cov.items(), key=lambda x: (-x[1], len(str(bm.titles[x[0]]).split()), x[0])) if c >= floor]
         if len(pool) > scan:                                      # keep BM25's favourites in the scanned set
-            fav = [i for _, i in bm.search(name, k=200) if i in cov and cov[i] >= 0.5]
+            fav = [i for _, i in bm.search(name, k=500) if i in cov and cov[i] >= floor]
             pool = list(dict.fromkeys(fav + pool))[:scan]
         prom = getattr(bm, "prominence", lambda t: 0)
         ranked = sorted(pool, key=lambda i: -prom(bm.titles[i]))[:limit]
@@ -174,8 +179,9 @@ class Chat:
                     return u, hit, "title"
             # a definition of a common word ("what is gravity") never means a person; a definition of something WordNet
             # does not know ("tell about einstein") may
-            common = u.type == "definition" and self.wn is not None and bool(self.wn.synsets(u.subject.lower().strip().replace(" ", "_"), "n"))
-            bios = [] if common else [p for p in self.by_name(u.subject) if looks_biographical(p["text"])]
+            syn = self.wn.synsets(u.subject.lower().strip().replace(" ", "_"), "n") if (u.type == "definition" and self.wn is not None) else []
+            common = bool(syn) and not any(getattr(x, "lexname", lambda: "")() == "noun.person" for x in syn)   # "einstein" is a person noun
+            bios = [] if common else [p for p in self.by_name(u.subject) if bio_score(p["text"]) >= 2]
             if bios:
                 # strongest biography first; among equals, the most prominent namesake (how many passages mention the
                 # full name: Albert Einstein ≫ Dan Einstein), then the shortest title
@@ -185,7 +191,9 @@ class Chat:
                 return u, bios[0], f"most prominent biography titled with the name ({prom(bios[0]['title']):,} mentions)"
             hit = self.by_title(u.subject)
             if hit:
-                return u, hit, "title" if exact_i is not None else "namesake (no article titled exactly so)"
+                t = clean_title(str(hit["title"])).lower()
+                why = "title" if exact_i is not None else (f"namesake — no article titled '{u.subject}' in this index" if t != u.subject.lower().strip() else "title (disambiguated)")
+                return u, hit, why
         attr = (u.extra or {}).get("attribute")
         if attr and u.subject and u.type != "distance":
             # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
@@ -195,7 +203,9 @@ class Chat:
                 return u, hit, f"article '{hit['title']}' — passage stating {attr}"
         if u.type == "distance":
             qq = f"{u.subject} {u.patient} distance km miles"
-            cands = self._prefer_title(u, self.retrieve(qq, max(self.candidates, 12)))
+            cands = self.retrieve(qq, max(self.candidates, 12)) + self.retrieve(f"{u.subject} {u.patient} border", 6)
+            both = lambda p: 0 if all(x.lower() in str(p.get("title", "")).lower() for x in (u.subject, u.patient)) else 1
+            cands = sorted(cands, key=both)
             p, ok, why = pick_by_shape(u, cands)
             return u, p, (why if ok else "no fit: " + why)
         if u.type in ("agent", "patient", "yesno", "time", "place", "reason") and (u.patient or u.subject):
@@ -207,7 +217,10 @@ class Chat:
         if not o["shape_check"]:
             return u, (cands[0] if cands else None), "top-1 (shape check off)"
         p, ok, why = pick_by_shape(u, cands)
-        return u, p, (why if ok else "no fit: " + why)
+        why = why if ok else "no fit: " + why
+        if u.type in ("identity", "definition") and u.subject and self._title.get(u.subject.lower().strip()) is None:
+            why = f"no article titled '{u.subject}' in this index; closest passage — " + why
+        return u, p, why
 
     # ------------------------------------------------------------------ evidence
     def evidence(self, u, passage):
