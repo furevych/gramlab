@@ -63,6 +63,13 @@ _norm = lambda s: re.sub(r"\s+", " ", s.strip().rstrip("?.! ")).strip()
 
 def understand(text: str) -> Question:
     q = _norm(text); ql = q.lower()
+    # typo-tolerant "tell about" and filler words: "tell abot nvidia", "info nvidia pls", "hey what is gravity"
+    ql = re.sub(r"^(?:tel{1,2}|tele)\s*(?:me|us)?\s*(?:more)?\s*(?:ab?o?u?t|abou+t|bout|abt)\s+", "tell me about ", ql)
+    if re.match(r"^(?:abot|abut|aboout|abt)\s", ql):
+        ql = re.sub(r"^\S+\s+", "about ", ql)
+    ql = re.sub(r"^(?:hey|hi|hello|ok|so|please|pls|plz|info|information)[,!]?\s+", "", ql)
+    ql = re.sub(r"\s+(?:please|pls|plz|thanks|thx)\W*$", "", ql)
+    q = ql if ql != q.lower() else q
     # ---- exact / local types first
     if re.fullmatch(r"[\d\s\.\+\-\*/×x÷\^%\(\)√,]+", ql) and re.search(r"\d", ql) and re.search(r"[\+\-\*/×x÷\^%√]", ql):
         return Question("arithmetic", q, extra={"expr": q})

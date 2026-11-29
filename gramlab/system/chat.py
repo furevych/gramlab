@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from .questions import understand, answer_local, pick_by_shape
+from .questions import understand, answer_local, pick_by_shape, Question
 
 
 @dataclass
@@ -170,6 +170,13 @@ class Chat:
         o = self.opts
         self.max_words, self.candidates = o["max_words"], o["candidates"]
         if o["title_first"] and u.type in ("identity", "definition") and u.subject:
+            return self.route_subject(u)
+        return self._route_rest(u, q)
+
+    def route_subject(self, u):
+        """who/what is X, tell me about X: exact title → prominent biography → namesake, with honest labels."""
+        o = self.opts
+        if True:
             # Order of preference for "who/what is X" / "tell me about X":
             #   1. the article titled exactly X (Gravity, Marie Curie);
             #   2. no exact title: a biography among the articles whose title contains X ("Churchill" -> Winston
@@ -201,6 +208,10 @@ class Chat:
                 t = clean_title(str(hit["title"])).lower()
                 why = "title" if exact_i is not None else (f"namesake — no article titled '{u.subject}' in this index" if t != u.subject.lower().strip() else "title (disambiguated)")
                 return u, hit, why
+        return self._route_rest(u, u.text)
+
+    def _route_rest(self, u, q):
+        o = self.opts
         attr = (u.extra or {}).get("attribute")
         if attr and u.subject and u.type != "distance":
             # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
@@ -220,6 +231,16 @@ class Chat:
             cands = sorted(cands, key=both)
             p, ok, why = pick_by_shape(u, cands)
             return u, p, (why if ok else "no fit: " + why)
+        if u.type == "unknown":
+            # "tell abot nvidia", "nvidia?", "info nvidia": the last 1–3 content words may name an article
+            words = [w for w in re.findall(r"[A-Za-z][\w.'-]*", q) if w.lower() not in ("tell", "me", "us", "about", "info", "on", "the", "a", "an", "please", "pls", "what", "is", "who", "whats", "some")]
+            for n in (3, 2, 1):
+                if len(words) >= n:
+                    cand = " ".join(words[-n:])
+                    if self._title.get(cand.lower()) is not None or (hasattr(self.bm25, "title_coverage") and self.by_name(cand, limit=1)):
+                        u2 = Question("identity" if cand[:1].isupper() else "definition", q, subject=cand.lower())
+                        u2.extra = {}
+                        return self.route_subject(u2)
         if u.type in ("agent", "patient", "yesno", "time", "place", "reason") and (u.patient or u.subject):
             qq = " ".join(x for x in (u.subject, u.action, u.patient) if x)
             cands = self.retrieve(qq, self.candidates) or self.retrieve(q, self.candidates)
