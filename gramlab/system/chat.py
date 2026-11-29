@@ -37,9 +37,13 @@ class Answer:
 
 
 class Chat:
+    DEFAULTS = {"exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
+                "candidates": 6, "max_words": 90, "components": None}      # components: None = all
+
     def __init__(self, index=None, system=None, generate=None, wordnet=None, max_words=90, candidates=6):
         self.index, self.system, self.generate, self.wn = index, system, generate, wordnet
         self.max_words, self.candidates = max_words, candidates
+        self.opts = dict(self.DEFAULTS, max_words=max_words, candidates=candidates)
         self._title = {}
         if index is not None:
             for i, t in enumerate(index.titles):
@@ -59,7 +63,9 @@ class Chat:
 
     def route(self, q):
         u = understand(q)
-        if u.type in ("definition", "identity") and u.subject:
+        o = self.opts
+        self.max_words, self.candidates = o["max_words"], o["candidates"]
+        if o["title_first"] and u.type in ("definition", "identity") and u.subject:
             hit = self.by_title(u.subject)
             if hit:
                 return u, hit, "title"
@@ -68,16 +74,22 @@ class Chat:
             cands = self.retrieve(qq, self.candidates) or self.retrieve(q, self.candidates)
         else:
             cands = self.retrieve(q, self.candidates)
+        if not o["shape_check"]:
+            return u, (cands[0] if cands else None), "top-1 (shape check off)"
         p, ok, why = pick_by_shape(u, cands)
         return u, p, (why if ok else "no fit: " + why)
 
     # ------------------------------------------------------------------ evidence
     def evidence(self, u, passage):
         """Records of the passage that mention the question's participants; direction verdict for (X, V, Y)."""
-        if self.system is None or passage is None:
+        if self.system is None or passage is None or not self.opts["evidence"]:
             return [], ""
-        doc = self.system.run(passage["text"], "passage", upto="entities")
-        an = doc.layers["analysis"]; lab = an.reg.label
+        doc = self.system.run(passage["text"], "passage", upto="entities", only=self.opts["components"])
+        self.last_trace = doc.trace
+        an = doc.layers.get("analysis")
+        if an is None:
+            return [], ""
+        lab = an.reg.label
         recs = [(lab[a], v, lab[p], st) for a, v, p, st, si in an.records]
         want = {w.lower() for x in (u.subject, u.patient) for w in re.findall(r"[A-Za-z]+", x or "") if len(w) > 2}
         hits = [r for r in recs if want & {w.lower() for w in re.findall(r"[A-Za-z]+", r[0] + " " + r[2])}]
@@ -95,15 +107,17 @@ class Chat:
         return hits[:6], verdict
 
     # ------------------------------------------------------------------ answer
-    def ask(self, q):
-        local = answer_local(q, self.wn)
+    def ask(self, q, **opts):
+        self.opts.update({k: v for k, v in opts.items() if k in self.DEFAULTS})
+        self.last_trace = []
+        local = answer_local(q, self.wn) if self.opts["exact"] else None
         if local is not None:
             return Answer(local, "exact", understand(q).type)
         u, p, why = self.route(q)
         if p is None:
             return Answer("No passage found.", "none", u.type)
         ev, verdict = self.evidence(u, p)
-        if self.generate is not None:
+        if self.generate is not None and self.opts["writer"]:
             from ..retrieval import format_rag_user
             text = self.generate(format_rag_user([p], q)).strip()
         else:

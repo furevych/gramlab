@@ -179,6 +179,7 @@ python -m gramlab.system.local ask "what is gravity"
 python -m gramlab.system.local ask "who discovered penicillin"
 python -m gramlab.system.local chat                   # interactive; add --writer Qwen/Qwen2.5-0.5B-Instruct for prose
 python -m gramlab.system.local read book.txt          # chapter summaries with a faithfulness check
+python -m gramlab.system.app                          # web app at http://127.0.0.1:8765: chat, tuning, pick components, analyze text
 ```
 Data lives in `~/gramlab-data` (or `$GRAMLAB_DATA`): `models/`, `bm25/`, `wordnet/`, `shards/`. ~1 GB without the
 Wikipedia index, ~5 GB with it; 2–8 GB RAM. Tested on Linux; Windows 11 with Python 3.11+ is the target.

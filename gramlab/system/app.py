@@ -1,0 +1,209 @@
+"""A small local web app over the system: chat, tuning, component selection, text analysis.
+
+    python -m gramlab.system.app            # http://127.0.0.1:8765
+    python -m gramlab.system.app --port 9000 --writer Qwen/Qwen2.5-0.5B-Instruct
+
+Standard library only (http.server); the page is embedded below. Data from ~/gramlab-data (see local.py).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from .local import load, data_dir
+
+STATE = {"chat": None, "system": None, "writer_name": None, "lock": threading.Lock()}
+
+
+def ensure_loaded(writer=None):
+    with STATE["lock"]:
+        if STATE["chat"] is None or (writer and writer != STATE["writer_name"]):
+            STATE["chat"], STATE["system"] = load(writer=writer or None)
+            STATE["writer_name"] = writer or None
+    return STATE["chat"], STATE["system"]
+
+
+def status_payload():
+    chat, system = ensure_loaded()
+    d = data_dir()
+    comps = []
+    if system:
+        for c in system.components:
+            comps.append({"name": c.name, "version": c.version, "reads": list(c.reads), "writes": c.writes,
+                          "benchmark": c.benchmark_name, "value": c.benchmark_value, "date": c.benchmark_date})
+    return {"data_dir": str(d), "models": system is not None, "index": chat.index is not None,
+            "index_size": len(chat.index) if chat.index else 0, "wordnet": chat.wn is not None,
+            "writer": STATE["writer_name"], "components": comps, "opts": chat.opts}
+
+
+def analyze_payload(text, only, upto):
+    chat, system = ensure_loaded()
+    if system is None:
+        return {"error": "no models"}
+    t = time.time()
+    doc = system.run(text, "ui", upto=upto or None, only=only)
+    an = doc.layers.get("analysis")
+    out = {"seconds": round(time.time() - t, 2), "trace": doc.trace,
+           "sentences": [s.text() for s in doc.layers.get("sentences", [])][:60] if "sentences" in doc.layers else None,
+           "tags": [[(w, t_) for w, t_ in zip(s.forms, s.upos)] for s in doc.layers.get("sentences", [])][:8] if "sentences" in doc.layers else None,
+           "entities": None, "records": None, "about": None, "skeleton": None, "direction": None, "prose": doc.layers.get("prose")}
+    if an is not None:
+        lab = an.reg.label
+        out["entities"] = [{"id": e, "label": lab[e], "kind": an.reg.kind.get(e, "")} for e in list(lab)[:60]]
+        out["records"] = [{"actor": lab[a], "action": v, "patient": lab[p], "status": st, "sentence": si} for a, v, p, st, si in an.records][:200]
+    if "about" in doc.layers:
+        out["about"] = [{"entity": a[0], "kind": a[1], "score": round(float(a[2]), 2)} for a in doc.layers["about"][:10]]
+    if "skeleton" in doc.layers:
+        out["skeleton"] = doc.layers["skeleton"]
+    if "direction" in doc.layers:
+        out["direction"] = doc.layers["direction"]
+    return out
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, ctype="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False, default=str).encode("utf-8")
+        self.send_response(code); self.send_header("Content-Type", ctype + "; charset=utf-8"); self.send_header("Content-Length", str(len(data)))
+        self.end_headers(); self.wfile.write(data)
+
+    def do_GET(self):
+        if self.path in ("/", "/index.html"):
+            return self._send(200, PAGE.encode("utf-8"), "text/html")
+        if self.path == "/api/status":
+            return self._send(200, status_payload())
+        return self._send(404, {"error": "not found"})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0)); body = json.loads(self.rfile.read(n) or b"{}")
+        try:
+            if self.path == "/api/ask":
+                chat, _ = ensure_loaded(body.get("writer_model") if body.get("writer") else None)
+                t = time.time()
+                a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
+                return self._send(200, {"text": a.text, "kind": a.kind, "qtype": a.qtype, "title": a.title, "why": a.why,
+                                        "evidence": a.evidence, "direction": a.direction, "trace": getattr(chat, "last_trace", []),
+                                        "seconds": round(time.time() - t, 2)})
+            if self.path == "/api/analyze":
+                return self._send(200, analyze_payload(body.get("text", ""), body.get("components"), body.get("upto")))
+            if self.path == "/api/writer":
+                ensure_loaded(body.get("model"))
+                return self._send(200, {"writer": STATE["writer_name"]})
+        except Exception as e:
+            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+        return self._send(404, {"error": "not found"})
+
+
+PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>gramlab</title>
+<style>
+:root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--fg:#e6e8ee;--mut:#8a93a6;--acc:#5aa9ff;--ok:#4cc38a;--warn:#f5a524;--bad:#ef6b6b}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);display:grid;grid-template-columns:300px 1fr;height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:16px;overflow:auto}main{display:flex;flex-direction:column;overflow:hidden}
+h1{font-size:16px;margin:0 0 12px}h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:18px 0 8px}
+label.row{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}label.row small{color:var(--mut);margin-left:auto}
+input[type=range]{width:100%}input[type=text],textarea,select{width:100%;background:#0b0d12;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px}
+button{background:var(--acc);color:#061021;border:0;border-radius:6px;padding:8px 14px;font-weight:600;cursor:pointer}button.ghost{background:transparent;color:var(--acc);border:1px solid var(--line)}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:8px 16px}nav button{background:transparent;color:var(--mut);font-weight:500}nav button.on{color:var(--fg);border-bottom:2px solid var(--acc);border-radius:0}
+section{display:none;flex:1;overflow:auto;padding:16px}section.on{display:flex;flex-direction:column}
+#log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:12px}.msg{max-width:860px;padding:10px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line);white-space:pre-wrap}
+.msg.you{align-self:flex-end;background:#1d2a3d}.tag{font-size:11px;color:var(--mut);margin-bottom:4px}.tag b{color:var(--acc)}
+.ev{margin-top:8px;font-size:12px;color:var(--mut)}.ev span{display:inline-block;background:#0b0d12;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:2px 4px 2px 0}
+.dir-supported{color:var(--ok)}.dir-reversed{color:var(--bad)}.dir-negated{color:var(--warn)}
+.ask{display:flex;gap:8px;margin-top:8px}.ask input{flex:1}
+table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}th{color:var(--mut);font-weight:500}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}.card h3{margin:0 0 8px;font-size:13px}
+.pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#0b0d12;border:1px solid var(--line);margin:1px}.pill.on{border-color:var(--ok);color:var(--ok)}.pill.off{color:var(--mut)}
+.mut{color:var(--mut)}code{background:#0b0d12;padding:1px 4px;border-radius:4px}
+</style></head><body>
+<aside>
+ <h1>gramlab <span class="mut" style="font-weight:400">· local</span></h1>
+ <div id="sys" class="mut" style="font-size:12px"></div>
+ <h2>Components on the board</h2><div id="comps"></div>
+ <h2>Chat functions</h2>
+ <label class="row"><input type="checkbox" id="o_exact" checked> exact solvers <small>math · units · dates · WordNet</small></label>
+ <label class="row"><input type="checkbox" id="o_title" checked> exact title first <small>what is X → article X</small></label>
+ <label class="row"><input type="checkbox" id="o_shape" checked> answer-shape check <small>pick a passage that can answer</small></label>
+ <label class="row"><input type="checkbox" id="o_evid" checked> evidence + direction <small>records · reversal</small></label>
+ <label class="row"><input type="checkbox" id="o_writer"> writer (prose) <small>needs torch</small></label>
+ <input type="text" id="o_wmodel" value="Qwen/Qwen2.5-0.5B-Instruct" placeholder="HF model id" style="margin:4px 0 8px;font-size:12px">
+ <h2>Tuning</h2>
+ <label class="row">candidates <small id="v_cand">6</small></label><input type="range" id="o_cand" min="1" max="20" value="6">
+ <label class="row">passage words <small id="v_words">90</small></label><input type="range" id="o_words" min="30" max="300" step="10" value="90">
+ <h2>Analysis depth</h2>
+ <select id="o_upto"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select>
+</aside>
+<main>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button></nav>
+ <section id="chat" class="on">
+  <div id="log"></div>
+  <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
+ </section>
+ <section id="analyze">
+  <textarea id="txt" rows="8" placeholder="paste a paragraph, an abstract, a chapter…"></textarea>
+  <div style="margin:8px 0"><button id="run">Run board</button> <span id="an_t" class="mut"></span></div>
+  <div id="an_out" class="grid"></div>
+ </section>
+ <section id="board"><div id="board_out"></div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+let COMPS=[];
+function opts(){const comps=COMPS.filter(c=>$('#c_'+c.name).checked).map(c=>c.name);
+ return {exact:$('#o_exact').checked,title_first:$('#o_title').checked,shape_check:$('#o_shape').checked,evidence:$('#o_evid').checked,writer:$('#o_writer').checked,
+  candidates:+$('#o_cand').value,max_words:+$('#o_words').value,components:comps.length===COMPS.length?null:comps}}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on')});
+$('#o_cand').oninput=e=>$('#v_cand').textContent=e.target.value;$('#o_words').oninput=e=>$('#v_words').textContent=e.target.value;
+async function status(){const s=await (await fetch('/api/status')).json();COMPS=s.components;
+ $('#sys').innerHTML=`data: <code>${esc(s.data_dir)}</code><br>models ${s.models?'✓':'✗'} · index ${s.index?'✓ '+s.index_size.toLocaleString()+' passages':'✗'} · WordNet ${s.wordnet?'✓':'✗'} · writer ${s.writer?esc(s.writer):'off'}`;
+ $('#comps').innerHTML=s.components.map(c=>`<label class="row"><input type="checkbox" id="c_${c.name}" ${c.name==='writer'?'':'checked'}> ${c.name}<small title="${esc(c.benchmark)}">${esc(c.value??'')}</small></label>`).join('');
+ $('#board_out').innerHTML=`<table><tr><th>component</th><th>version</th><th>reads → writes</th><th>benchmark</th><th>value</th><th>date</th></tr>`+s.components.map(c=>`<tr><td>${c.name}</td><td>${esc(c.version)}</td><td>${esc(c.reads.join(','))||'-'} → ${esc(c.writes)}</td><td>${esc(c.benchmark)}</td><td>${esc(c.value??'')}</td><td>${esc(c.date)}</td></tr>`).join('')+'</table>'}
+function add(cls,html){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
+async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
+ const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
+ if(r.error){w.innerHTML=`<span class="dir-reversed">${esc(r.error)}</span>`;return}
+ let h=`<div class="tag"><b>${esc(r.kind)}</b> · ${esc(r.qtype)}${r.title?' · read: <b>'+esc(r.title)+'</b> · '+esc(r.why):''} · ${r.seconds}s</div>${esc(r.text)}`;
+ if(r.direction)h+=`<div class="ev">direction: <span class="dir-${r.direction}">${r.direction}</span></div>`;
+ if(r.evidence&&r.evidence.length)h+=`<div class="ev">evidence: ${r.evidence.map(e=>`<span>${esc(e[0])} → ${esc(e[1])} → ${esc(e[2])}${e[3]!=='asserted'?' ['+esc(e[3])+']':''}</span>`).join('')}</div>`;
+ if(r.trace&&r.trace.length)h+=`<div class="ev">ran: ${r.trace.map(t=>`<span class="pill ${String(t[1]).startsWith('skipped')?'off':'on'}">${esc(t[0])} ${t[2]?t[2]+'s':''}</span>`).join('')}</div>`;
+ w.innerHTML=h}
+$('#send').onclick=ask;$('#q').onkeydown=e=>{if(e.key==='Enter')ask()};
+$('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
+ const r=await (await fetch('/api/analyze',{method:'POST',body:JSON.stringify({text:$('#txt').value,components:o.components,upto:$('#o_upto').value})})).json();
+ if(r.error){$('#an_t').textContent=r.error;return}$('#an_t').textContent=r.seconds+'s · '+r.trace.map(t=>t[0]+(String(t[1]).startsWith('skipped')?'(skipped)':'')).join(' → ');
+ const card=(t,b)=>`<div class="card"><h3>${t}</h3>${b}</div>`;let h='';
+ if(r.about)h+=card('About (context estimator)',r.about.map(a=>`<span class="pill on">${esc(a.entity)} <span class="mut">${a.score}</span></span>`).join(' '));
+ if(r.direction)h+=card('Direction verifier',`reversals: ${r.direction.reversals.length} · negation conflicts: ${r.direction.negation_conflicts.length}`+(r.direction.reversals.length?'<br>'+r.direction.reversals.map(x=>esc(x.record)).join('<br>'):''));
+ if(r.skeleton)h+=card('Skeleton',r.skeleton.records.map(x=>esc(x)).join('<br>'));
+ if(r.records)h+=card(`Records (${r.records.length})`,`<table>${r.records.slice(0,80).map(x=>`<tr><td>${esc(x.actor)}</td><td>${esc(x.action)}</td><td>${esc(x.patient)}</td><td class="mut">${x.status==='asserted'?'':esc(x.status)}</td><td class="mut">s${x.sentence}</td></tr>`).join('')}</table>`);
+ if(r.entities)h+=card(`Entities (${r.entities.length})`,r.entities.map(e=>`<span class="pill">${esc(e.label)} <span class="mut">${esc(e.kind)}</span></span>`).join(' '));
+ if(r.tags)h+=card('Front end (first sentences)',r.tags.map(s=>s.map(([w,t])=>`${esc(w)}<sub class="mut">${esc(t)}</sub>`).join(' ')).join('<br><br>'));
+ if(r.prose)h+=card('Writer',esc(r.prose));
+ $('#an_out').innerHTML=h};
+status();
+</script></body></html>"""
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=8765); ap.add_argument("--writer", default=None); ap.add_argument("--no-browser", action="store_true")
+    a = ap.parse_args(argv)
+    ensure_loaded(a.writer)
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    url = f"http://127.0.0.1:{a.port}"
+    print(f"gramlab app → {url}   (data: {data_dir()})")
+    if not a.no_browser:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

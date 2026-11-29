@@ -186,13 +186,22 @@ class System:
         comps = [fe, lk, Entities(lk, resolver, str(m / "typer.pkl")), ContextEstimator(str(m / "about.pkl")), Skeleton(), DirectionVerifier(), Writer(generate)]
         return cls(comps)
 
-    def run(self, text, doc_id="doc", upto=None):
+    def run(self, text, doc_id="doc", upto=None, only=None, skip=()):
+        """Run the board on a text. `only` / `skip`: component names to include / leave out; a component whose
+        input layer is missing (because its producer was skipped) is skipped too and noted in doc.trace."""
         doc = Document(text, doc_id)
         for c in self.components:
+            if (only is not None and c.name not in only) or c.name in skip:
+                doc.trace.append((c.name, "skipped", 0.0)); continue
+            if any(r not in doc.layers for r in c.reads):
+                doc.trace.append((c.name, "skipped (missing input)", 0.0)); continue
             c(doc)
             if upto and c.name == upto:
                 break
         return doc
+
+    def names(self):
+        return [c.name for c in self.components]
 
     def status(self):
         rows = [("component", "version", "reads → writes", "benchmark", "value", "date")]
