@@ -43,7 +43,7 @@ def load(models=True, index=True, writer=None):
                 from .dense import DenseIndex, Hybrid
                 dense = DenseIndex.load(str(d / "dense"))
                 if len(dense) == len(idx):
-                    idx = Hybrid(idx, dense, n_candidates=200, weight=float(os.environ.get("GRAMLAB_DENSE_W", "0.6")))
+                    idx = Hybrid(idx, dense, n_candidates=200, weight=float(os.environ.get("GRAMLAB_DENSE_W", "0.8")))
                 else:
                     print(f"note: dense index ({len(dense):,}) does not match BM25 ({len(idx):,}); using BM25 only", file=sys.stderr)
             except Exception as e:
