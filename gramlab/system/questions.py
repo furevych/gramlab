@@ -403,21 +403,53 @@ BIO = re.compile(r"\((?:born|c\.|\d{1,2} \w+ \d{3,4}|\d{3,4}\s*[–-]\s*\d{3,4}|
 
 
 PROFESSIONS = BIO.pattern.split("(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:", 1)[1].rsplit(")", 1)[0]
-BIO_STRONG = re.compile(r"\bborn\b|\b(?:was|is) (?:an?|the) (?:[A-Za-z-]+[ ,]+){0,6}(?:" + PROFESSIONS + r")\b", re.I)
-NOT_A_PERSON = re.compile(r"\b(?:is|was|are|were) (?:an?|the) (?:[A-Za-z-]+ ){0,3}(?:surname|given name|family name|name|disambiguation|film|movie|song|single|album|band|group|"
-                          r"novel|book|play|poem|village|town|city|river|lake|mountain|genus|species|plant|dog|horse|cat|ship|brand|company|game|character|"
-                          r"television series|tv series|series|station|railway station|school|college|university|hospital|building|stadium|airport|road|street|"
-                          r"district|county|municipality|parish|crater|asteroid|comet|software|programming language|cocktail|beverage|drink|dish|food|snow cone)\b", re.I)
+PROFESSION_SET = set(PROFESSIONS.split("|")) | {"man", "woman", "person", "figure", "member", "founder", "owner", "head", "chairman", "chairwoman",
+                                                 "ceo", "executive", "official", "diplomat", "ambassador", "governor", "mayor", "senator", "congressman",
+                                                 "congresswoman", "representative", "chancellor", "secretary", "commander", "captain", "lieutenant",
+                                                 "colonel", "major", "sergeant", "pilot", "astronaut", "sailor", "nun", "rabbi", "imam", "cardinal",
+                                                 "theologian", "missionary", "preacher", "pastor", "evangelist", "broadcaster", "presenter", "host",
+                                                 "youtuber", "streamer", "influencer", "celebrity", "socialite", "heiress", "heir", "noble", "royal",
+                                                 "monarch", "regent", "consort", "empress", "sultan", "shah", "tsar", "khan", "pharaoh", "chieftain",
+                                                 "warlord", "samurai", "gladiator", "wrestler", "swimmer", "runner", "sprinter", "gymnast", "skier",
+                                                 "skater", "golfer", "jockey", "racer", "cricketer", "rugby", "goalkeeper", "midfielder", "defender",
+                                                 "striker", "forward", "pitcher", "catcher", "quarterback", "shooter", "fencer", "rower", "sailor"}
+NOT_A_PERSON_NOUNS = {"surname", "name", "disambiguation", "film", "movie", "song", "single", "album", "band", "group", "duo", "trio", "novel", "book",
+                      "play", "poem", "village", "town", "city", "river", "lake", "mountain", "genus", "species", "plant", "dog", "horse", "cat", "ship",
+                      "brand", "company", "game", "character", "series", "show", "program", "programme", "station", "school", "college", "university",
+                      "hospital", "building", "stadium", "airport", "road", "street", "district", "county", "municipality", "parish", "crater", "asteroid",
+                      "comet", "software", "language", "cocktail", "beverage", "drink", "dish", "food", "cone", "festival", "award", "medal", "prize",
+                      "trophy", "cup", "league", "club", "team", "party", "organisation", "organization", "charity", "foundation", "museum", "library",
+                      "park", "square", "bridge", "tower", "monument", "memorial", "statue", "painting", "sculpture", "opera", "symphony", "magazine",
+                      "newspaper", "journal", "website", "app", "car", "aircraft", "locomotive", "weapon", "rifle", "missile", "disease", "syndrome",
+                      "law", "act", "treaty", "battle", "war", "election", "ward", "constituency", "borough", "suburb", "neighbourhood", "island",
+                      "peninsula", "bay", "cape", "glacier", "volcano", "mineral", "chemical", "protein", "gene", "enzyme", "hormone", "drug",
+                      "medication", "term", "concept", "theory", "method", "technique", "style", "genre", "unit", "measure", "number", "letter", "word",
+                      "phrase", "title", "rank", "position", "office", "event", "ceremony", "tournament", "competition", "race", "match", "season",
+                      "episode", "chapter", "volume", "edition", "version", "model", "type", "class", "family", "order", "form", "kind", "sort",
+                      "area", "region", "state", "country", "nation", "kingdom", "empire", "republic", "province", "territory", "colony", "settlement",
+                      "estate", "manor", "castle", "fort", "palace", "church", "cathedral", "abbey", "temple", "mosque", "shrine", "cemetery", "mine",
+                      "mill", "factory", "plant", "farm", "ranch", "vineyard", "winery", "brewery", "distillery", "restaurant", "hotel", "inn", "pub",
+                      "bar", "cafe", "shop", "store", "market", "mall", "bank", "firm", "agency", "bureau", "department", "ministry", "council",
+                      "committee", "commission", "board", "court", "tribunal", "institute", "academy", "society", "association", "union", "federation",
+                      "alliance", "coalition", "movement", "campaign", "project", "programme", "scheme", "plan", "policy", "strategy", "doctrine"}
+HEAD = re.compile(r"\b(?:is|was|are|were) (?:an?|the) ((?:[A-Za-z0-9][A-Za-z0-9'-]*[ ,]+){0,7}?)([A-Za-z][A-Za-z'-]*)(?=\s*(?:,|\.|;|:|\(|who|that|which|from|in|at|for|and|known|best|born|serving|based|of|with|whose|"
+                  r"owned|named|located|founded|written|directed|produced|released|designed|built|made|used|played|hosted|published|held|established|formed|created|$))", re.I)
 
 
 def bio_score(text):
     """0: not a person; 1: a date in brackets in the first sentence (people, but also events and animals);
-    2: 'born' or a profession in the first sentence. Judged on the first sentence, so a surname page that lists
-    physicists does not count as a physicist."""
-    first = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text.strip(), 1)[0][:400]
-    if NOT_A_PERSON.search(first):
-        return 0
-    if BIO_STRONG.search(first):
+    2: the first sentence's 'X is a/an … <head>' has a person head noun (statesman, physicist, actor …) or says 'born'.
+    Judged on the first sentence, so a surname page that lists physicists does not count as a physicist."""
+    first = re.split(r"(?<=[.!?])\s+(?=[A-Z\"'])", text.strip(), 1)[0][:400]
+    m = HEAD.search(first)
+    if m:
+        head = m.group(2).lower().rstrip("s") if m.group(2).lower() not in PROFESSION_SET else m.group(2).lower()
+        head2 = m.group(2).lower()
+        if head2 in NOT_A_PERSON_NOUNS or head in NOT_A_PERSON_NOUNS:
+            return 0
+        if head2 in PROFESSION_SET or head in PROFESSION_SET or head2.endswith(("ist", "ian", "woman", "men", "ess")):
+            return 2
+    if re.search(r"\bborn\b", first) and not (m and (m.group(2).lower() in NOT_A_PERSON_NOUNS)):
         return 2
     return 1 if BIO.search(first) else 0
 
