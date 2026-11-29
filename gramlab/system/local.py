@@ -68,7 +68,26 @@ def main(argv=None):
     c = sub.add_parser("chat"); c.add_argument("--writer", default=None)
     r = sub.add_parser("read"); r.add_argument("path"); r.add_argument("--writer", default=None); r.add_argument("--chapters", type=int, default=None)
     sub.add_parser("status")
+    e = sub.add_parser("eval", help="fixed end-to-end question set: title hit and answer hit"); e.add_argument("--file", default=None); e.add_argument("--writer", default=None)
     args = ap.parse_args(argv)
+
+    if args.cmd == "eval":
+        import re
+        from ..retrieval import clean_title
+        chat, _ = load(writer=args.writer)
+        path = Path(args.file) if args.file else Path(__file__).with_name("eval_questions.jsonl")
+        rows = [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+        th = ah = n = 0; miss = []
+        for r in rows:
+            a = chat.ask(r["q"]); n += 1
+            t_ok = (not r["title"]) or clean_title(a.title or "").lower() == r["title"].lower()
+            a_ok = any(x.lower() in (a.text or "").lower() for x in r["answer"] if x) or not any(r["answer"])
+            th += t_ok; ah += a_ok
+            if not (t_ok and a_ok):
+                miss.append(f"  {r['q']!r}: read {a.title!r} ({a.why}) -> {a.text[:70]!r}")
+        print(f"{n} questions · article right {th}/{n} ({th / n:.2f}) · answer contains expected {ah}/{n} ({ah / n:.2f})")
+        print("\n".join(miss))
+        return
 
     if args.cmd == "status":
         _, system = load(index=False)
