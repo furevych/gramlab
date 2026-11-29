@@ -361,3 +361,64 @@ def answer_local(text, wn=None):
     if q.type == "wordproblem":
         return wordproblem(q.text)
     return None
+
+
+# ------------------------------------------------------------------------------------------------ answer-shape check
+CAUSAL = ("because", "due to", "since", "so that", "in order to", "led to", "caused", "as a result", "owing to", "thanks to")
+YEAR = re.compile(r"\b(1[0-9]{3}|20[0-9]{2})\b|\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\b")
+NUMBER = re.compile(r"\b\d[\d,.]*\b")
+
+
+def _stem(w):
+    w = w.lower()
+    for suf in ("ing", "ied", "ies", "ed", "es", "s"):
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            return w[: -len(suf)]
+    return w
+
+
+def _has(text_l, phrase):
+    if not phrase:
+        return True
+    toks = [t for t in re.findall(r"[a-z0-9]+", phrase.lower()) if t not in ("the", "a", "an", "of")]
+    return all(any(_stem(t) == _stem(x) or (len(t) > 4 and x.startswith(t[:5])) for x in text_l) for t in toks)
+
+
+def shape_ok(u, title, text):
+    """Lexical form of SHAPES: does this passage have the shape an answer to `u` needs? Returns (ok, reason).
+    Cheap enough to run on every candidate; the linker-based form lives in the pipeline."""
+    tl = text.lower(); words = re.findall(r"[a-z0-9]+", tl)
+    first = re.split(r"(?<=[.!?])\s+", text.strip())[0] if text.strip() else ""
+    subj = (u.subject or "").lower().strip()
+    if u.type in ("definition", "identity"):
+        if title and title.lower().strip() == subj:
+            return True, "title match"
+        if subj and re.search(r"(?:^|[.!?]\s+)(?:the\s+|an?\s+)?" + re.escape(subj) + r"\b[^.!?]{0,40}?\b(?:is|are|was|were)\b", tl[:400]):
+            return True, "lead sentence defines X"
+        return False, "passage does not define X"
+    if u.type in ("agent", "patient", "yesno", "manner"):
+        need = [x for x in (u.subject, u.patient) if x]
+        if not all(_has(words, x) for x in need):
+            return False, "participant missing"
+        if u.action and not _has(words, u.action):
+            return False, "action missing"
+        return True, "participants and action present"
+    if u.type == "time":
+        return (bool(YEAR.search(text)) and _has(words, u.subject), "subject + date token")
+    if u.type == "place":
+        ok = _has(words, u.subject) and bool(re.search(r"\b(?:in|at|near|from)\s+[A-Z][a-z]+", text))
+        return ok, "subject + located place"
+    if u.type == "quantity":
+        return (_has(words, u.subject) and bool(NUMBER.search(text)), "subject + number")
+    if u.type == "reason":
+        return (_has(words, u.subject) and any(c in tl for c in CAUSAL), "subject + causal cue")
+    return _has(words, u.subject), "subject present"
+
+
+def pick_by_shape(u, passages):
+    """First passage (in rank order) whose shape fits; else the top one, flagged."""
+    for p in passages:
+        ok, why = shape_ok(u, p.get("title", ""), p.get("text", ""))
+        if ok:
+            return p, True, why
+    return (passages[0] if passages else None), False, "no candidate has the answer shape"
