@@ -432,8 +432,8 @@ NOT_A_PERSON_NOUNS = {"surname", "name", "disambiguation", "film", "movie", "son
                       "bar", "cafe", "shop", "store", "market", "mall", "bank", "firm", "agency", "bureau", "department", "ministry", "council",
                       "committee", "commission", "board", "court", "tribunal", "institute", "academy", "society", "association", "union", "federation",
                       "alliance", "coalition", "movement", "campaign", "project", "programme", "scheme", "plan", "policy", "strategy", "doctrine"}
-HEAD = re.compile(r"\b(?:is|was|are|were) (?:an?|the) ((?:[A-Za-z0-9][A-Za-z0-9'-]*[ ,]+){0,7}?)([A-Za-z][A-Za-z'-]*)(?=\s*(?:,|\.|;|:|\(|who|that|which|from|in|at|for|and|known|best|born|serving|based|of|with|whose|"
-                  r"owned|named|located|founded|written|directed|produced|released|designed|built|made|used|played|hosted|published|held|established|formed|created|$))", re.I)
+HEAD = re.compile(r"\b(?:is|was|are|were) (?:an?|the) ((?:[A-Za-z0-9][A-Za-z0-9'-]*[ ,]+){0,7}?)([A-Za-z][A-Za-z'-]*)(?=\s*(?:,|\.|;|:|\(|who|that|which|from|in|at|for|and|known|best|born|serving|based|of|with|whose|by|about|under|on|to|as|"
+                  r"between|during|after|before|since|until|into|over|owned|named|located|founded|written|directed|produced|released|designed|built|made|used|played|hosted|published|held|established|formed|created|$))", re.I)
 
 
 def bio_score(text):

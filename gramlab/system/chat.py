@@ -121,7 +121,10 @@ class Chat:
                 hit = self.by_title(u.subject)
                 if u.type == "definition" or looks_biographical(hit["text"]):
                     return u, hit, "title"
-            bios = [p for p in self.by_name(u.subject) if looks_biographical(p["text"])]
+            # a definition of a common word ("what is gravity") never means a person; a definition of something WordNet
+            # does not know ("tell about einstein") may
+            common = u.type == "definition" and self.wn is not None and bool(self.wn.synsets(u.subject.lower().strip().replace(" ", "_"), "n"))
+            bios = [] if common else [p for p in self.by_name(u.subject) if looks_biographical(p["text"])]
             if bios:
                 # strongest biography first; among equals, the most prominent namesake (how many passages mention the
                 # full name: Albert Einstein ≫ Dan Einstein), then the shortest title
