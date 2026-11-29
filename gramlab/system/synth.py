@@ -283,6 +283,11 @@ SYSTEMS = {
     "kidneys": ["kidney", "renal", "nephr"],
     "liver": ["liver", "hepatic"],
     "blood sugar": ["glucose", "insulin", "glyc"],
+    "interest rates": ["interest rate", "rates", "borrowing cost", "federal funds", "yield", "monetary policy", "central bank"],
+    "inflation": ["inflation", "prices", "cpi", "cost of living", "purchasing power"],
+    "margins": ["margin", "profitability", "costs", "pricing power"],
+    "revenue": ["revenue", "sales", "demand", "orders", "backlog"],
+    "supply chain": ["supplier", "supply", "shortage", "manufactur", "foundry", "components", "logistics"],
 }
 
 
