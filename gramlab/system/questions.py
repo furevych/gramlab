@@ -469,6 +469,8 @@ def bio_score(text):
     2: the first sentence's 'X is a/an … <head>' has a person head noun (statesman, physicist, actor …) or says 'born'.
     Judged on the first sentence, so a surname page that lists physicists does not count as a physicist."""
     first = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])", text.strip(), maxsplit=1)[0][:260]
+    if re.match(r"(?:\d{1,2} [A-Z][a-z]+|[A-Z][a-z]+ \d{1,2}|\d{4})\s*[-–—:]", first):
+        return 0                                              # "1 December – Prince Bernhard…": a dated list entry, not a lead
     if re.match(r"(?:The|A|An|This|These|Here)\b", first) and not re.match(r"The (?:Rt\.?|Right|Most|Very|Reverend|Honourable|Hon\.?)\b", first):
         return 0                                              # "The president of Mexico is…", "This is a list of…": not a biography
     m = HEAD.search(first)
