@@ -3,7 +3,7 @@
 Prerequisite: the Kaggle CLI with YOUR token — `pip install kaggle`, then put kaggle.json (from kaggle.com → Settings →
 API → Create New Token) in ~/.kaggle/ (Windows: C:\\Users\\<you>\\.kaggle\\kaggle.json). The token stays on your machine.
 
-    python scripts/download_models.py                 # models + WordNet (~100 MB)
+    python scripts/download_models.py                 # models (from the repo) + WordNet (~100 MB), no Kaggle needed
     python scripts/download_models.py --index         # + BM25 over full Wikipedia (~4 GB)
     python scripts/download_models.py --shards        # + corpus shards (PubMed/WikiBio/arXiv, ~1.5 GB)
 """
@@ -32,19 +32,19 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--index", action="store_true"); ap.add_argument("--shards", action="store_true")
     a = ap.parse_args()
     D.mkdir(parents=True, exist_ok=True)
-    # 1) models
-    tmp = D / "_core"; kaggle_output("gramlab-core", tmp)
+    # 1) models: shipped in the repo (models/*.pkl, 75 MB); the gramlab-corpus output has a newer about.pkl if reachable
+    repo_models = Path(__file__).resolve().parent.parent / "models"
     m = D / "models"; m.mkdir(exist_ok=True)
-    for f in ("frontend.pkl", "linker.pkl", "typer.pkl"):
-        src = next(tmp.rglob(f), None)
-        if src: shutil.copy(src, m / f); print("  ", f)
-    tmp2 = D / "_corpus"; kaggle_output("gramlab-corpus", tmp2)
-    src = next(tmp2.rglob("about.pkl"), None)
-    if src: shutil.copy(src, m / "about.pkl"); print("   about.pkl")
+    for f in ("frontend.pkl", "linker.pkl", "typer.pkl", "about.pkl"):
+        if (repo_models / f).exists():
+            shutil.copy(repo_models / f, m / f); print("  ", f, "(repo)")
     if a.shards:
+        tmp2 = D / "_corpus"; kaggle_output("gramlab-corpus", tmp2)
+        src = next(tmp2.rglob("about.pkl"), None)
+        if src: shutil.copy(src, m / "about.pkl"); print("   about.pkl (gramlab-corpus)")
         (D / "shards").mkdir(exist_ok=True)
         for p in tmp2.rglob("*.jsonl"): shutil.copy(p, D / "shards" / p.name); print("  ", p.name)
-    shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(tmp2, ignore_errors=True)
+        shutil.rmtree(tmp2, ignore_errors=True)
     # 2) WordNet 3.0 (nltk_data mirror)
     if not (D / "wordnet" / "index.noun").exists():
         z = D / "wordnet.zip"
