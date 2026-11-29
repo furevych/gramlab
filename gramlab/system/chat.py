@@ -180,7 +180,8 @@ class Chat:
             # a definition of a common word ("what is gravity") never means a person; a definition of something WordNet
             # does not know ("tell about einstein") may
             syn = self.wn.synsets(u.subject.lower().strip().replace(" ", "_"), "n") if (u.type == "definition" and self.wn is not None) else []
-            common = bool(syn) and not any(getattr(x, "lexname", lambda: "")() == "noun.person" for x in syn)   # "einstein" is a person noun
+            lex = (lambda off: self.wn.lexname("n", off)) if hasattr(self.wn, "lexname") else (lambda off: "")
+            common = bool(syn) and not any(lex(off) == "noun.person" for off in syn)   # "einstein" is a person noun
             bios = [] if common else [p for p in self.by_name(u.subject) if bio_score(p["text"]) >= 2]
             if bios:
                 # strongest biography first; among equals, the most prominent namesake (how many passages mention the
@@ -200,7 +201,8 @@ class Chat:
             # "new york city" -> "New York" when the city article is absent), the passage that states the attribute
             hit = self.attribute_passage(u.subject, attr)
             if hit:
-                return u, hit, f"article '{hit['title']}' — passage stating {attr}"
+                missing = "" if self._title.get(u.subject.lower().strip()) is not None else f"no article titled '{u.subject}' in this index; "
+                return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
         if u.type == "distance":
             qq = f"{u.subject} {u.patient} distance km miles"
             cands = self.retrieve(qq, max(self.candidates, 12)) + self.retrieve(f"{u.subject} {u.patient} border", 6)

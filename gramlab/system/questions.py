@@ -476,6 +476,10 @@ def bio_score(text):
         if head2 in NOT_A_PERSON_NOUNS or head in NOT_A_PERSON_NOUNS:
             return 0
         if head2 in PROFESSION_SET or head in PROFESSION_SET or head2.endswith(("ist", "ian", "woman", "men", "ess")):
+            # a company can also be "a producer and distributor": the title-ish subject before the verb must not name one
+            subj = first[:m.start()]
+            if re.search(r"\b(Films?|Media|Records|Studios?|Pictures|Entertainment|Productions?|Company|Corporation|Inc\.?|Ltd\.?|Group|Band|Orchestra|Label|Television|Network|Publishing|Press|Brothers|Limited|LLC|GmbH|Industries|Motors|Airlines|Bank)\b", subj):
+                return 0
             return 2
     if re.search(r"\bborn\b", first) and not (m and (m.group(2).lower() in NOT_A_PERSON_NOUNS)):
         return 2
