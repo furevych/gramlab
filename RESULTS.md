@@ -1154,3 +1154,32 @@ unverifiable prose.
 Also fixed from the same log: "Walter" and "Sir Walter" were two entities (honorific+name vs name) — merged.
 Still open: book-level aboutness ranks Shepherd/Elliot/Walter above Anne (she is "she" in most of her sentences;
 coreference at 0.549 is the limit here), and the skeleton carries linker noise ("Elizabeth closed London").
+
+## Run 24b — corpus V4: arXiv + truecased WikiBio + biography-trained scorer (Kaggle gramlab-corpus V4, CPU, 3 h 5 min)
+
+| source | docs | sentences | records | rec/doc | about∩title V3 → V4 |
+|---|---|---|---|---|---|
+| arXiv (q-bio, cs.CL, cs.AI, med-ph, stat.ML) | 15,000 | 97,301 | 64,439 | 4.30 | — → 0.331 |
+| PubMed abstracts | 15,000 | 96,376 | 48,445 | 3.23 | 0.370 → 0.336 |
+| WikiBio first paragraphs | 15,000 | 82,377 | 41,829 | 2.79 | **0.144 → 0.619** |
+
+WikiBio: the source text is lowercased and tokenised; restoring case from the infobox/title (names, places, clubs) and
+adding 1,500 biographies to the aboutness training set (191k entity rows) took the title check from 14% to 62% — the
+pipeline was never wrong about biographies, it was blind to lowercase names. Sentences per doc rose 1.07 → 5.5 because
+the sentence splitter now sees real sentence boundaries. PubMed lost 3 points: the scorer now leans toward names, and
+abstract titles are topics. arXiv: 4.3 records per abstract, the densest source; actions provide/present/propose/
+describe/show/introduce — the vocabulary of claims, not events. Still open: "unite" in the WikiBio actions (United in
+club names tagged as a verb).
+
+## Run 25c — reader, strict gate (Kaggle gramlab-reader V5, CPU, 27 min)
+
+| | supported | reversed | status conflict | unsupported | rate | fallback chapters |
+|---|---|---|---|---|---|---|
+| writer as is | 13 | 0 | 0 | 117 | 0.100 | — |
+| strict gate | 119 | 0 | 8 | 5 | **0.902** | **23 / 24** |
+
+The honest reading: with no-record sentences rejected, almost nothing the 1.5B writer produces survives, and 23 of 24
+chapters are the skeleton rendering. 90% faithful, but it is the skeleton being faithful, not the writer. The writer
+does not help at this size; the quality ceiling is now the **skeleton itself**, which shows linker noise in every
+chapter ("volume opened Elliot", "attachment brought Elliot"). Next lever is record precision (live 64.5%), not prose.
+Anne is still absent from the book-level top-10 — coreference (0.549) keeps her as "she".
