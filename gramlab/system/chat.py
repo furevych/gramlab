@@ -101,22 +101,26 @@ class Chat:
         u = understand(q)
         o = self.opts
         self.max_words, self.candidates = o["max_words"], o["candidates"]
-        if o["title_first"] and u.type == "identity" and u.subject:
-            # who is X: the exact article if its lead reads like a biography; else the biographical article among all
-            # titles containing X ("who is Churchill" -> Winston Churchill, not the band); else the exact article
-            from .questions import looks_biographical
+        if o["title_first"] and u.type in ("identity", "definition") and u.subject:
+            # Order of preference for "who/what is X" / "tell me about X":
+            #   1. the article titled exactly X (Gravity, Marie Curie);
+            #   2. no exact title: a biography among the articles whose title contains X ("Churchill" -> Winston
+            #      Churchill, "einstein" -> Albert Einstein) — a bare surname or first name usually means the person;
+            #   3. the shortest namesake ("Gravity (software)") — a last resort, flagged as such.
+            from .questions import looks_biographical, bio_score
+            from ..retrieval import clean_title
+            exact_i = self._title.get(u.subject.lower().strip())
+            if exact_i is not None:
+                hit = self.by_title(u.subject)
+                if u.type == "definition" or looks_biographical(hit["text"]):
+                    return u, hit, "title"
+            bios = [p for p in self.by_name(u.subject) if looks_biographical(p["text"])]
+            if bios:
+                bios.sort(key=lambda p: (-bio_score(p["text"]), clean_title(str(p["title"])).lower() != u.subject.lower().strip(), len(str(p["title"]))))
+                return u, bios[0], "biography titled with the name"
             hit = self.by_title(u.subject)
-            if hit and looks_biographical(hit["text"]):
-                return u, hit, "title"
-            for p in self.by_name(u.subject):
-                if looks_biographical(p["text"]):
-                    return u, p, "biography titled with the name"
             if hit:
-                return u, hit, "title"
-        elif o["title_first"] and u.type == "definition" and u.subject:
-            hit = self.by_title(u.subject)
-            if hit:
-                return u, hit, "title"
+                return u, hit, "title" if exact_i is not None else "namesake (no article titled exactly so)"
         if u.type in ("agent", "patient", "yesno", "time", "place", "reason") and (u.patient or u.subject):
             qq = " ".join(x for x in (u.subject, u.action, u.patient) if x)
             cands = self.retrieve(qq, self.candidates) or self.retrieve(q, self.candidates)

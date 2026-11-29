@@ -86,6 +86,18 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:who|whom)\s+(?:is|was|are|were)\s+(.+)$", ql)
     if m:
         return Question("identity", q, subject=m.group(1), shape=SHAPES["identity"])
+    # a bare name or term ("Einstein?", "Marie Curie", "gravity") — up to 4 words, no verb-like function words
+    if 1 <= len(ql.split()) <= 4 and not re.search(r"\b(is|are|was|were|do|does|did|can|how|why|when|where|which|what|who|the|of|in|on|to)\b", ql) and re.fullmatch(r"[a-z0-9' .-]+\??", ql):
+        subj = ql.rstrip("? ").strip()
+        return Question("identity" if q.strip()[:1].isupper() else "definition", q, subject=subj, shape=SHAPES["identity" if q.strip()[:1].isupper() else "definition"])
+    # "tell (me) about X", "about X", "X?", "describe X", "explain X", "info on X": identity if X is capitalised in the
+    # original (a name), else definition
+    m = re.match(r"(?:(?:tell|talk)(?: me| us)?(?: more)? about|about|describe|explain|define|what do you know about|(?:info|information) (?:on|about)|who's|whats|what's)\s+(?:a |an |the )?(.+?)\??$", ql)
+    if m and len(m.group(1).split()) <= 6:
+        subj = m.group(1)
+        orig = re.search(re.escape(subj), q, re.I)
+        is_name = bool(orig) and orig.group(0)[:1].isupper() and not q.strip().startswith(orig.group(0))
+        return Question("identity" if is_name else "definition", q, subject=subj, shape=SHAPES["identity" if is_name else "definition"])
     m = re.match(r"what\s+(?:is|was|are|were)\s+(?:a |an |the )?(.+)$", ql)
     if m and not re.match(r"(?:the )?(?:name|capital|population|height|length|size|number|date|year|cause|reason|purpose|difference)\b", m.group(1)):
         return Question("definition", q, subject=m.group(1), shape=SHAPES["definition"])
@@ -390,8 +402,19 @@ def _has(text_l, phrase):
 BIO = re.compile(r"\((?:born|c\.|\d{1,2} \w+ \d{3,4}|\d{3,4}\s*[–-]\s*\d{3,4}|\w+ \d{1,2}, \d{4})|\bborn\b|\b(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:politician|statesman|writer|author|poet|actor|actress|singer|musician|composer|painter|scientist|physicist|chemist|biologist|mathematician|engineer|inventor|philosopher|historian|economist|physician|surgeon|general|admiral|officer|soldier|king|queen|emperor|president|prime minister|minister|footballer|player|athlete|boxer|cyclist|driver|coach|manager|journalist|lawyer|judge|priest|bishop|pope|saint|monk|explorer|architect|designer|director|producer|comedian|model|businessman|businesswoman|entrepreneur|activist|revolutionary|leader|nobleman|noblewoman|aristocrat|duke|duchess|prince|princess|baron|count|countess|earl|knight|chief|chess player|rapper|guitarist|drummer|pianist|violinist|conductor|dancer|choreographer|photographer|sculptor|cartoonist|illustrator|novelist|playwright|screenwriter|essayist|critic|translator|linguist|scholar|professor|teacher|educator|nurse|psychologist|psychiatrist|sociologist|anthropologist|archaeologist|geologist|astronomer|botanist|zoologist|naturalist)\b", re.I)
 
 
+BIO_STRONG = re.compile(r"\bborn\b|\b(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:" + BIO.pattern.split("(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:", 1)[1], re.I)
+
+
+def bio_score(text):
+    """0: not a biography; 1: has a date in brackets (people, but also dogs, ships, films); 2: 'born' or a profession."""
+    head = text[:400]
+    if BIO_STRONG.search(head):
+        return 2
+    return 1 if BIO.search(head) else 0
+
+
 def looks_biographical(text):
-    return bool(BIO.search(text[:400]))
+    return bio_score(text) > 0
 
 
 def shape_ok(u, title, text):
