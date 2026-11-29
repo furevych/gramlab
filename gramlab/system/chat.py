@@ -105,14 +105,18 @@ class Chat:
         if not heads:
             return None
         seen_titles = []
+        titles = getattr(self.index, "titles", bm.titles)
         for h in heads:
-            t = str(bm.titles[h])
-            if t in seen_titles:
+            t = str(titles[h])
+            # passages of one article are stored consecutively (per shard): rewind to the run's start, then walk forward
+            start = h
+            while start > 0 and str(titles[start - 1]) == t:
+                start -= 1
+            if start in seen_titles or len(seen_titles) >= 12:
                 continue
-            seen_titles.append(t)
-            # passages of one article are stored consecutively; walk forward while the title holds
-            j, n = h, 0
-            while j < len(bm.titles) and str(bm.titles[j]) == t and n < per_title:
+            seen_titles.append(start)
+            j, n = start, 0
+            while j < len(titles) and str(titles[j]) == t and n < per_title:
                 p = self.index.passage(j); n += 1
                 words = re.findall(r"[a-z0-9]+", p["text"].lower())
                 cue = _has(words, attr) or (attr == "used" and any(w in words for w in ("used", "treat", "treatment", "indicated", "prescribed")))
@@ -120,8 +124,6 @@ class Chat:
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 90.0; p["index"] = j
                     return p
                 j += 1
-            if len(seen_titles) >= 12:
-                break
         return None
 
     def _prefer_title(self, u, cands):
@@ -269,7 +271,7 @@ class Chat:
             return Answer(local, "exact", understand(q).type)
         if self.opts.get("mode") == "synthesize" and self.index is not None and self.system is not None:
             from .synth import Synthesizer
-            syn = Synthesizer(self.index, self.system, k_articles=int(self.opts.get("articles", 16)), per_article_words=max(self.opts["max_words"], 120))
+            syn = Synthesizer(self.index, self.system, k_articles=int(self.opts.get("articles", 16)), per_article_words=max(self.opts["max_words"], 120), title_map=self._title)
             # resolve a bare name to the article it means ("einstein" -> Albert Einstein) with the passage route first
             subject = None
             try:

@@ -60,42 +60,52 @@ class Statement:
 
 
 class Synthesizer:
-    def __init__(self, index, system, k_articles=16, per_article_words=120, about_model=None):
+    def __init__(self, index, system, k_articles=16, per_article_words=120, about_model=None, title_map=None):
         self.index, self.system = index, system
         self.k, self.words = k_articles, per_article_words
+        self.title_map = title_map                            # lowercase title -> first passage index (chat._title)
 
     # ------------------------------------------------------------------ gathering
     def passages(self, question, subject=None):
         """Top passages from distinct articles; the article titled like the subject (if any) first."""
         from ..retrieval import cut_words
-        seen, out = set(), []
+        seen, out, per_title = set(), [], {}
         q = question if not subject else f"{subject} {question}"
         subj_l = (subject or "").lower().strip()
+        used = set()
+        # every indexed passage of the subject's own article first (full-text shards hold many per article)
+        if subj_l:
+            titles = getattr(self.index, "titles", None)
+            starts = []
+            if self.title_map is not None and subj_l in self.title_map:
+                starts.append(self.title_map[subj_l])
+            # other shards: their own runs of the title (title_matches lists every passage index with that title key)
+            tm = getattr(getattr(self.index, "bm25", self.index), "title_matches", None)
+            if tm is not None and titles is not None:
+                for i in tm(subject):
+                    if str(titles[i]).lower() == subj_l and (i == 0 or str(titles[i - 1]).lower() != subj_l) and i not in starts:
+                        starts.append(i)
+            if titles is not None:
+                n = len(titles)
+                for i in sorted(starts):
+                    j = i
+                    while j < n and str(titles[j]).lower() == subj_l and j - i < 40:
+                        if j not in used:
+                            p = self.index.passage(j); p["text"] = cut_words(p["text"], self.words); p["index"] = j
+                            out.append(p); used.add(j)
+                        j += 1
+                    per_title[str(titles[i])] = per_title.get(str(titles[i]), 0) + (j - i)
         for p in self.index.retrieve(q, k=self.k * 6, max_words=self.words):
             t = str(p.get("title", ""))
-            if t in seen:
+            if p.get("index") in used or per_title.get(t, 0) >= 3:
                 continue
-            seen.add(t)
             if subj_l and self._namesake(t, p["text"], subj_l):
                 continue
             if subj_l and not self._relevant(p["text"], subj_l):
                 continue
-            out.append(p)
-            if len(out) >= self.k:
+            out.append(p); used.add(p.get("index")); per_title[t] = per_title.get(t, 0) + 1
+            if len(out) >= self.k + 20:
                 break
-        if subject:
-            lead = None
-            key = subject.lower().strip()
-            titles = getattr(self.index, "titles", None)
-            if titles is not None:
-                for i, t in enumerate(titles):
-                    if str(t).lower() == key:
-                        lead = self.index.passage(i); lead["text"] = cut_words(lead["text"], self.words); lead["index"] = i
-                        break
-            if lead is not None and str(lead["title"]) not in seen:
-                out.insert(0, lead)
-            elif lead is not None:
-                out.sort(key=lambda p: str(p["title"]) != str(lead["title"]))
         return out
 
     WORK = re.compile(r"\b(?:is|was) (?:an? |the )?(?:\d{4} )?(?:[A-Za-z-]+ ){0,3}?(?:film|movie|album|song|single|novel|book|series|band|game|episode|play|opera|musical|painting|sculpture|company|magazine|newspaper|label)\b", re.I)
@@ -143,6 +153,7 @@ class Synthesizer:
         subject_c = canon(subject)
         pas = self.passages(question, subject or None)
         lead_title = str(pas[0]["title"]) if pas and subject and str(pas[0]["title"]).lower() == subject.lower() else None
+        distinct = list(dict.fromkeys(str(p.get("title", "")) for p in pas))
         clusters: dict[tuple, Statement] = {}
         numbers = defaultdict(list)                       # (subject, attribute-ish verb/object) -> [(number text, title)]
         from .facts import extract as extract_facts, merge as merge_facts
@@ -213,7 +224,7 @@ class Synthesizer:
             if len(distinct) >= 2 and key[0] == subject_c:
                 ranges.append((key, sorted(((n, sorted(t)) for n, t in distinct.items()), key=lambda x: -len(x[1]))[:4]))
         focus = (u.extra or {}).get("attribute", "") or ("mechanism" if u.type == "manner" else "")
-        return {"question": question, "type": u.type, "subject": subject, "focus": focus, "articles": [str(p.get("title", "")) for p in pas],
+        return {"question": question, "type": u.type, "subject": subject, "focus": focus, "articles": distinct,
                 "agreed": agreed, "single": single, "disputed": [s for s in ranked if s.disputed], "ranges": ranges,
                 "facts": merge_facts([f for f in facts if f.subject.lower().strip(" ,") in (subject.lower(), subject_c) or _alias_of(canon(f.subject), subject_c)])}
 

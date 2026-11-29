@@ -317,6 +317,113 @@ class BM25Index:
         return out
 
 
+class MultiIndex:
+    """Several BM25 shards behind one index interface: the general lead index plus domain shards with full article text
+    (medical, …). Passage ids are concatenated (shard offsets); search merges the shards' own scores; a shard with full
+    text is boosted a little for its own titles so "side effects of metformin" reads the medical article, not the lead.
+    Every method the chat uses — titles, passage, search, retrieve, title_matches, title_coverage, prominence, warm —
+    is delegated with offset arithmetic. Shards are (name, index, weight)."""
+
+    def __init__(self, shards):
+        self.shards = shards                                  # [(name, BM25Index, weight)]
+        self.offsets = []
+        off = 0
+        for _, ix, _ in shards:
+            self.offsets.append(off); off += len(ix)
+        self.n = off
+        self.titles = _ConcatTitles([ix.titles for _, ix, _ in shards])
+        lex = getattr(shards[0][1], "bm25", shards[0][1])     # a Hybrid shard keeps its BM25 for title work
+        self.vocab = lex.vocab
+        self.W = lex.W                                        # prominence falls back to the first (largest) shard
+        self.bm25 = self                                      # chat asks getattr(index, "bm25", index) for title lookups
+
+    def __len__(self):
+        return self.n
+
+    def _where(self, i):
+        for (name, ix, w), off in zip(reversed(self.shards), reversed(self.offsets)):
+            if i >= off:
+                return ix, i - off
+        raise IndexError(i)
+
+    def passage(self, i):
+        ix, j = self._where(int(i))
+        return ix.passage(j)
+
+    def warm(self, log=None):
+        for _, ix, _ in self.shards:
+            getattr(ix, "bm25", ix).warm(log)
+
+    def search(self, query, k=5, exclude=()):
+        out = []
+        for (name, ix, w), off in zip(self.shards, self.offsets):
+            for sc, j in ix.search(query, k):
+                out.append((sc * w, j + off))
+        out.sort(key=lambda x: -x[0])
+        return out[:k]
+
+    def retrieve(self, question, k=1, max_words=None):
+        out = []
+        for score, i in self.search(question, k):
+            p = self.passage(i)
+            if max_words:
+                p["text"] = cut_words(p["text"], max_words)
+            p["score"] = round(score, 3); p["index"] = i
+            out.append(p)
+        return out
+
+    def title_matches(self, query):
+        out = []
+        for (name, ix, w), off in zip(self.shards, self.offsets):
+            out += [j + off for j in getattr(ix, "bm25", ix).title_matches(query)]
+        return out
+
+    def title_coverage(self, terms):
+        out = {}
+        for (name, ix, w), off in zip(self.shards, self.offsets):
+            for j, c in getattr(ix, "bm25", ix).title_coverage(terms).items():
+                out[j + off] = c
+        return out
+
+    def prominence(self, title, max_terms=3):
+        return getattr(self.shards[0][1], "bm25", self.shards[0][1]).prominence(title, max_terms)
+
+    def correct(self, term):
+        return getattr(self.shards[0][1], "bm25", self.shards[0][1]).correct(term)
+
+
+class _ConcatTitles:
+    """Read-only concatenation of the shards' title lists (indexing, len, iteration) without copying 5M strings."""
+
+    def __init__(self, parts):
+        self.parts = parts
+        self.bounds = []
+        off = 0
+        for p in parts:
+            off += len(p); self.bounds.append(off)
+        self.n = off
+
+    def __len__(self):
+        return self.n
+
+    def __getitem__(self, i):
+        if isinstance(i, slice):
+            return [self[j] for j in range(*i.indices(self.n))]
+        i = int(i)
+        if i < 0:
+            i += self.n
+        prev = 0
+        for p, b in zip(self.parts, self.bounds):
+            if i < b:
+                return p[i - prev]
+            prev = b
+        raise IndexError(i)
+
+    def __iter__(self):
+        for p in self.parts:
+            yield from p
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)

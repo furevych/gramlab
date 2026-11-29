@@ -16,6 +16,21 @@ def clean(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
+DOMAINS = {
+    "medical": re.compile(r"\b(?:is|was|are) (?:an? |the )?(?:[\w\-,]+ ){0,6}?(?:medications?|medicines?|drugs?|pharmaceuticals?|antibiotics?|vaccines?|analgesics?|antidepressants?|antipsychotics?|anticoagulants?|steroids?|hormones?|enzymes?|neurotransmitters?|diseases?|disorders?|syndromes?|infections?|conditions?|illness(?:es)?|cancers?|tumou?rs?|carcinomas?|lymphomas?|leuk(?:a)?emias?|viruses?|bacteri(?:um|a)|pathogens?|parasites?|symptoms?|injur(?:y|ies)|fractures?|surger(?:y|ies)|procedures?|therap(?:y|ies)|treatments?|diagnos(?:is|tic)|vitamins?|nutrients?|organs?|glands?|bones?|muscles?|arteries|veins?|nerves?|tissues?|cells?|proteins?|genes?|receptors?|inhibitors?|agonists?|antagonists?|allerg(?:y|ies|ens?)|deficienc(?:y|ies)|poisoning|toxins?|anesthetics?|sedatives?|stimulants?|opioids?|supplements?)\b", re.I),
+}
+
+
+def in_domain(title: str, text: str, domain: str) -> bool:
+    """The lead paragraph says what the thing is; the domain decides on that sentence, never on the body."""
+    if not domain:
+        return True
+    rx = DOMAINS[domain]
+    lead = next((p for p in text.split("\n") if len(p.split()) >= 20), text[:600])
+    first = re.split(r"(?<=[.!?])\s+(?=[A-Z])", lead, maxsplit=2)[:2]
+    return bool(rx.search(" ".join(first)[:400])) or bool(re.search(r"\((?:medication|drug|medicine|disease|disorder|syndrome|protein|gene|enzyme|anatomy|symptom)\)$", title))
+
+
 def keep(title: str, text: str, min_words: int) -> bool:
     if title.startswith(("List of", "Lists of", "Index of", "Outline of", "Timeline of")):
         return False
@@ -35,6 +50,7 @@ def main():
     ap.add_argument("--min_words", type=int, default=60)
     ap.add_argument("--fill_from", default="", help="second snapshot (e.g. 20220301) streamed after the first; adds titles the first lacks. "
                     "The 20231101 dump on the Hub is missing thousands of major articles (Roman Empire, Paris, Gravity ...).")
+    ap.add_argument("--domain", default="", help="keep only articles whose lead says the thing is of this domain: medical")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     from datasets import load_dataset
@@ -92,7 +108,7 @@ def main():
                 seen_titles.add(r["title"])
             n += 1
             text = clean(r["text"])
-            if keep(r["title"], text, args.min_words):
+            if keep(r["title"], text, args.min_words) and in_domain(r["title"], text, args.domain):
                 if skipped < args.skip:
                     skipped += 1
                     if skipped % 20000 == 0:

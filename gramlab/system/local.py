@@ -48,6 +48,18 @@ def load(models=True, index=True, writer=None):
                     print(f"note: dense index ({len(dense):,}) does not match BM25 ({len(idx):,}); using BM25 only", file=sys.stderr)
             except Exception as e:
                 print(f"note: dense index not used ({type(e).__name__}: {e}); pip install sentence-transformers torch", file=sys.stderr)
+    # domain shards with full article text (bm25_<name>/): medical first; searched beside the general index
+    if idx is not None:
+        from ..retrieval import BM25Index as _B, MultiIndex
+        shards = []
+        for sd in sorted(d.glob("bm25_*")):
+            if (sd / "weights.npz").exists():
+                try:
+                    shards.append((sd.name[5:], _B.load(str(sd)), 1.15))
+                except Exception as e:
+                    print(f"note: shard {sd.name} not loaded ({type(e).__name__}: {e})", file=sys.stderr)
+        if shards:
+            idx = MultiIndex([("general", idx, 1.0)] + shards)
     wn = None
     try:
         from ..core.wordnet import WordNet
