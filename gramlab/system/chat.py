@@ -79,7 +79,7 @@ class Chat:
     def retrieve(self, q, k):
         return self.index.retrieve(q, k=k, max_words=self.max_words) if self.index is not None else []
 
-    def by_name(self, name, limit=40):
+    def by_name(self, name, limit=120):
         """Articles whose title contains every word of `name` ("Churchill" -> Winston Churchill, Churchill (band),
         Churchill Downs ...), shortest titles first; the identity route picks the biographical one among them."""
         from ..retrieval import cut_words, analyze
@@ -116,8 +116,12 @@ class Chat:
                     return u, hit, "title"
             bios = [p for p in self.by_name(u.subject) if looks_biographical(p["text"])]
             if bios:
-                bios.sort(key=lambda p: (-bio_score(p["text"]), clean_title(str(p["title"])).lower() != u.subject.lower().strip(), len(str(p["title"]))))
-                return u, bios[0], "biography titled with the name"
+                # strongest biography first; among equals, the most prominent namesake (how many passages mention the
+                # full name: Albert Einstein ≫ Dan Einstein), then the shortest title
+                import math
+                prom = getattr(self.bm25, "prominence", lambda t: 0)
+                bios.sort(key=lambda p: (-bio_score(p["text"]), -math.log1p(prom(p["title"])), len(str(p["title"]))))
+                return u, bios[0], f"most prominent biography titled with the name ({prom(bios[0]['title']):,} mentions)"
             hit = self.by_title(u.subject)
             if hit:
                 return u, hit, "title" if exact_i is not None else "namesake (no article titled exactly so)"

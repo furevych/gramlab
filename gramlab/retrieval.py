@@ -264,6 +264,22 @@ class BM25Index:
         best = max((self._df[self.vocab[c]], c) for c in cands if c in self.vocab) if any(c in self.vocab for c in cands) else None
         return best[1] if best else term
 
+    def prominence(self, title, max_terms=3):
+        """How many passages mention all the (rarest) words of this title — a cheap prior for which namesake a question
+        means ("Albert Einstein" co-occurs in thousands of leads, "Dan Einstein" in a handful). Column intersection on the
+        BM25 matrix; no extra index."""
+        terms = [t for t in analyze(clean_title(str(title))) if t in self.vocab]
+        if not terms:
+            return 0
+        cols = sorted({self.vocab[t] for t in terms}, key=lambda c: self.W.indptr[c + 1] - self.W.indptr[c])[:max_terms]
+        rows = None
+        for c in cols:
+            r = self.W.indices[self.W.indptr[c]:self.W.indptr[c + 1]]
+            rows = r if rows is None else np.intersect1d(rows, r, assume_unique=True)
+            if len(rows) == 0:
+                break
+        return int(len(rows))
+
     def search(self, query: str, k=5, exclude=()):
         """-> list of (score, passage_index), best first; empty if no query term is in the index.
         Misspelled words are corrected (one edit); exact title matches are put first."""
