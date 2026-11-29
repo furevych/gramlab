@@ -1183,3 +1183,16 @@ chapters are the skeleton rendering. 90% faithful, but it is the skeleton being 
 does not help at this size; the quality ceiling is now the **skeleton itself**, which shows linker noise in every
 chapter ("volume opened Elliot", "attachment brought Elliot"). Next lever is record precision (live 64.5%), not prose.
 Anne is still absent from the book-level top-10 — coreference (0.549) keeps her as "she".
+
+## Finding (2026-11-29) — the full-Wikipedia index is missing core articles; cause is upstream
+
+Testing the local app against the run-7 index: *what is gravity* → "Gravity (software)", *who is Marie Curie* → the
+charity, *who discovered penicillin* → the cocktail. Checking `titles.json` directly: Gravity, Penicillin, Marie Curie,
+Paris, Eiffel Tower, Roman Empire, Water, New York City, Isaac Newton are **absent**; Albert Einstein, Alexander Fleming,
+France, United States present. The fetch log shows the whole dump was streamed (6.39M rows), and a diagnostic run
+(`gramlab-wikicheck`) found none of the missing titles in the stream — they are not in the Hugging Face
+`wikimedia/wikipedia 20231101.en` dataset at all (HF discussion #59: "Roman Empire", "Association football", 10k+
+level-5 vital articles missing). Every retrieval number since run 7, and every chat answer, carried this hole.
+
+Fix: `fetch_wikipedia.py --fill_from 20220301` streams the 2023 dump, then the complete 2022-03 snapshot, adding every
+title the first lacks. `gramlab-fullwiki` V2 (run 27) launched; the dense index (run 26) will be rebuilt on it.
