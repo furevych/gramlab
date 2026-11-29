@@ -189,7 +189,8 @@ class Chat:
                 import math
                 prom = getattr(self.bm25, "prominence", lambda t: 0)
                 bios.sort(key=lambda p: (-bio_score(p["text"]), -math.log1p(prom(p["title"])), len(str(p["title"]))))
-                return u, bios[0], f"most prominent biography titled with the name ({prom(bios[0]['title']):,} mentions)"
+                others = "; ".join(f"{b['title']} (bio {bio_score(b['text'])}, {prom(b['title']):,})" for b in bios[1:4])
+                return u, bios[0], f"most prominent biography titled with the name ({prom(bios[0]['title']):,} mentions; bio score {bio_score(bios[0]['text'])})" + (f" — next: {others}" if others else "")
             hit = self.by_title(u.subject)
             if hit:
                 t = clean_title(str(hit["title"])).lower()
