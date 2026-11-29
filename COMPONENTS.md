@@ -7,7 +7,7 @@ from the code; this file is the human copy and the rules.
 | component | reads → writes | contract | failure value | benchmark | value | date |
 |---|---|---|---|---|---|---|
 | front_end | text → sentences | tokens, UPOS/XPOS, lemmas (perceptron, 40k AMALGUM) | tag `X` | UPOS acc., GUM test, live | 0.905 | 11‑26 |
-| linker | sentences → events | per verb: actor span, patient span, voice, status; no role across `: ; " ( ) —` | slot = None | link F1 GUM test, gold / live | 0.885 / 0.854 (precision 0.894) | 11‑29 |
+| linker | sentences → events | per verb: actor span, patient span, voice, status; clause‑structure features; no role across `: ; " ( ) —` | slot = None | link F1 GUM test, gold / live (precision) | 0.896 / 0.865 (0.930 / 0.920) | 11‑29 |
 | entities | sentences, events → analysis | registry (full flat names; honorific+name = name), gender‑aware he/she, records (actor, action, patient, status, sentence; action must be a WordNet verb, not a token inside a name), mentions | pronoun without antecedent dropped | coreference GUM test; Persuasion cast | 0.549; Anne Elliot, Sir Walter Elliot, Capt. Wentworth, Charles Musgrove, Lady Russell | 11‑29 |
 | context | analysis → about | ranked entities the text is about (learned scorer, scale‑free features: works on a 3,000‑sentence book) | — | title test top‑1, 4 genres; whole‑book top‑1 | 0.81/0.50/0.69/0.44; Persuasion → Sir Walter Elliot / Anne Elliot | 11‑29 |
 | skeleton | analysis → skeleton | records that carry the text, in order; selected sentences | — | qualitative (Persuasion) | run 23 | 11‑28 |

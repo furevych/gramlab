@@ -185,6 +185,16 @@ def pair_features(s: Sentence, v: int, c: int, words_only: bool):
         for w in set(s.upos[min(v, c) + 1:max(v, c)]):
             feats.append(f"btwpos={w}")
         feats.append(f"nominal_between={any(p in NOMINAL for p in s.upos[min(v, c) + 1:max(v, c)])}:{side}")
+        # clause-structure cues (2026-11-29): verbs between, comma between, first nominal of the sentence, pronoun
+        # candidate, verb-final, nominal before the verb. GUM test, full AMALGUM: F1 0.887 -> 0.896, passives 0.77 -> 0.81,
+        # precision 0.911 -> 0.929 (with alpha 4e-6).
+        lo, hi = (v, c) if v < c else (c, v)
+        btw_pos = s.upos[lo + 1:hi]
+        nverb = min(sum(p in ("VERB", "AUX") for p in btw_pos), 2)
+        first_nom = next((i for i, u in enumerate(s.upos) if u in NOMINAL), None)
+        feats += [f"nverb_btw={nverb}:{side}", f"comma_btw={',' in s.forms[lo + 1:hi]}:{side}", f"first_nom={first_nom == c}:{side}",
+                  f"cpron={s.upos[c] == 'PRON'}:{side}", f"vlast={v == len(s) - 1 or all(p == 'PUNCT' for p in s.upos[v + 1:])}",
+                  f"nom_before_v={sum(p in NOMINAL for p in s.upos[:v]) > 0}:{side}", f"nverb_btw_cpos={nverb}:{s.upos[c]}:{side}"]
     return feats
 
 
@@ -222,7 +232,7 @@ def build_pairs(sents, words_only):
 class LearnedLinker:
     name = "learned linker (hashed logistic)"
 
-    def __init__(self, words_only=False, epochs=6, alpha=2e-6, threshold=0.3, seed=0):
+    def __init__(self, words_only=False, epochs=6, alpha=4e-6, threshold=0.3, seed=0):
         self.words_only = words_only
         self.threshold = threshold
         self.clf = SGDClassifier(loss="log_loss", alpha=alpha, max_iter=epochs, tol=None, random_state=seed)
@@ -306,7 +316,9 @@ class BackfillLinker:
     confident patient usually has an actor). Never assigns one token to both roles."""
     name = "learned + soft backfill"
 
-    def __init__(self, learned: LearnedLinker, confident=0.6, second=0.1):
+    def __init__(self, learned: LearnedLinker, confident=1.0, second=0.3):
+        # 2026-11-29: with the clause-structure features the backfill no longer helps (GUM dev 0.8975 off vs 0.8873 at
+        # 0.6/0.1) and costs 3 points of precision; default confident=1.0 turns it off, the mechanism stays available.
         self.learned = learned
         self.confident = confident
         self.second = second

@@ -1240,3 +1240,19 @@ flat to slightly down. With 300k pairs already, the hashed logistic linker is sa
 live 0.84–0.85) is the model's capacity, not the data. The next step for record precision is a richer linker
 (dependency-aware features or a small sequence model), not more sentences. Silver arms (C, D) not run: same conclusion
 expected and Stanza is not installed here.
+
+## Linker: clause-structure features + regularisation (2026-11-29, local; full AMALGUM, 191,546 sentences, 1.49M pairs)
+
+Seven added pair features (verbs between candidate and verb, comma between, candidate is the sentence's first nominal,
+pronoun candidate, verb-final, any nominal before the verb, verbs-between × candidate POS) and alpha 2e-6 → 4e-6:
+
+| GUM test | F1 gold tags | precision | passives | F1 live |
+|---|---|---|---|---|
+| shipped (run 9 recipe) | 0.887 | 0.911 | 0.773 | 0.860 |
+| + features + alpha 4e-6 | **0.896** | **0.929** | **0.808** | **0.865** |
+| + backfill at the old 0.6/0.1 | 0.890 | 0.898 | 0.812 | 0.858 |
+| backfill off (new default) | 0.896 | 0.930 | 0.812 | 0.865 |
+
+On 40k-sentence subsets the gain is larger (+1.6 F1, +5 passives) and holds across three seeds. The backfill, which
+helped the weaker model, now costs 3 points of precision for 0.004 recall on dev and is off by default. Shipped as
+models/linker.pkl. For the skeleton this is the number that counts: 93% of asserted roles are right on gold tags.
