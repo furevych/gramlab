@@ -1266,3 +1266,21 @@ ch 10 "Anne considered Louisa. Louisa drew Captain Wentworth. Anne heard Captain
 Wentworth. Mary persuaded Anne."; ch 19 "Captain Wentworth named Anne. Captain Wentworth grieved Anne. Captain
 Wentworth did not mention Bath." Faithfulness of the rendered skeleton 0.915 (9 status conflicts are the skeleton's own
 asserted/negated pairs). Compared with run 25c on Kaggle: same faithfulness, far better names, fewer junk records.
+
+## Run 26 — dense index over the full passage store (Kaggle gramlab-dense-index V1, GPU T4, 2 h 25 min)
+
+MiniLM all-MiniLM-L6-v2 over 4,955,232 leads (title + first 90 words), int8 + per-row scale: **1.92 GB**, encoded in
+105 min (796 passages/s on one T4; the multi-GPU pool is in place for the rebuild). Evaluation on 3,000 SQuAD-dev
+questions whose article is in the index, article-title recall:
+
+| finder | r@1 | r@5 | s / question |
+|---|---|---|---|
+| BM25 | 0.034 | 0.071 | 0.137 |
+| dense full scan | 0.042 | 0.125 | 0.107 |
+| hybrid (BM25 top-200 → cosine), w=0.8 | **0.050** | **0.128** | 0.135 |
+
+Absolute numbers are low because SQuAD questions ask about details deep in articles while the index holds leads, and
+because the index itself is missing many of the articles (see the finding above). The relative picture matches run 20:
+the dense encoder adds recall on top of BM25 (r@5 +80%), and the rerank gets the scan's benefit at BM25 cost. w=0.8 goes
+into the local app's hybrid. The index will be rebuilt on the corrected passage store (run 27 v3; v2 failed to open the
+2022 snapshot — script datasets are no longer loadable; v3 streams its parquet files).
