@@ -212,21 +212,33 @@ class BM25Index:
     def title_matches(self, query: str):
         """Passages whose title has exactly the query's content words ("Tell me about Belgrade." -> "Belgrade"),
         so an article about the thing itself outranks articles that merely mention it often."""
-        if getattr(self, "_title_index", None) is None:
-            self._title_index = {}
-            for i, t in enumerate(self.titles):
-                self._title_index.setdefault(self._title_key(t), []).append(i)
+        self.warm()
         return self._title_index.get(tuple(sorted(set(analyze(query)))), [])
+
+    def warm(self, log=None):
+        """Build the title lookups once (≈1 min for 5M titles). Thread-safe: the dict is published only when complete,
+        so a second query never iterates a half-built index."""
+        if getattr(self, "_title_index", None) is None:
+            import threading
+            lock = self.__dict__.setdefault("_warm_lock", threading.Lock())
+            with lock:
+                if getattr(self, "_title_index", None) is None:
+                    t0 = time.time(); ti = {}
+                    for i, t in enumerate(self.titles):
+                        ti.setdefault(self._title_key(t), []).append(i)
+                    tt = {}
+                    for key, idxs in ti.items():
+                        for term in key:
+                            tt.setdefault(term, []).extend(idxs)
+                    self._title_terms = tt; self._title_index = ti
+                    if log:
+                        log(f"title index ready: {len(ti):,} keys in {time.time() - t0:.0f}s")
 
     def title_coverage(self, terms):
         """How well each title explains the query: (shared words / title words) x (shared words / query words).
         "When was Albert Einstein born?" -> "Albert Einstein" 0.67, "Albert Einstein Square" 0.44, "Einstein" 0.33;
         an exact title scores 1. Candidates are titles sharing at least one content word with the query."""
-        if getattr(self, "_title_terms", None) is None:
-            self._title_terms = {}
-            for key, idxs in self._title_index.items():
-                for term in key:
-                    self._title_terms.setdefault(term, []).extend(idxs)
+        self.warm()
         qs = set(terms)
         shared = {}
         for term in qs:

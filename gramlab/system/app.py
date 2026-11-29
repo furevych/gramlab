@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .local import load, data_dir
 
-STATE = {"chat": None, "system": None, "writer_name": None, "lock": threading.Lock()}
+STATE = {"chat": None, "system": None, "writer_name": None, "lock": threading.Lock(), "ask_lock": threading.Lock()}
 
 
 def ensure_loaded(writer=None):
@@ -26,6 +26,9 @@ def ensure_loaded(writer=None):
         if STATE["chat"] is None or (writer and writer != STATE["writer_name"]):
             STATE["chat"], STATE["system"] = load(writer=writer or None)
             STATE["writer_name"] = writer or None
+            if STATE["chat"].index is not None and hasattr(STATE["chat"].index, "warm"):
+                print("warming the title index (about a minute for full Wikipedia)...", flush=True)
+                STATE["chat"].index.warm(log=print)
     return STATE["chat"], STATE["system"]
 
 
@@ -88,12 +91,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/ask":
                 chat, _ = ensure_loaded(body.get("writer_model") if body.get("writer") else None)
                 t = time.time()
-                a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
+                with STATE["ask_lock"]:
+                    a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
                 return self._send(200, {"text": a.text, "kind": a.kind, "qtype": a.qtype, "title": a.title, "why": a.why,
                                         "evidence": a.evidence, "direction": a.direction, "trace": getattr(chat, "last_trace", []),
                                         "seconds": round(time.time() - t, 2)})
             if self.path == "/api/analyze":
-                return self._send(200, analyze_payload(body.get("text", ""), body.get("components"), body.get("upto")))
+                with STATE["ask_lock"]:
+                    return self._send(200, analyze_payload(body.get("text", ""), body.get("components"), body.get("upto")))
             if self.path == "/api/writer":
                 ensure_loaded(body.get("model"))
                 return self._send(200, {"writer": STATE["writer_name"]})
@@ -199,7 +204,7 @@ def main(argv=None):
     ensure_loaded(a.writer)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://127.0.0.1:{a.port}"
-    print(f"gramlab app → {url}   (data: {data_dir()})")
+    print(f"gramlab app -> {url}   (data: {data_dir()})", flush=True)
     if not a.no_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
