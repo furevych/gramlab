@@ -84,6 +84,10 @@ class Registry:
                 eid = max(cands, key=lambda e: self.last_seen.get(e, -1))
                 self.last_seen[eid] = si
                 return eid                                   # not cached: next time it may be someone else
+            same = [eid for eid, nt in self.name_tokens.items() if self.kind[eid] == "name" and nt == tset]
+            if same:                                         # "Walter" after "Sir Walter": same person, same entity
+                eid = same[0]; self.names[key] = eid; self.last_seen[eid] = si
+                return eid
             eid = self._new(text, "name", toks); self.names[key] = eid; self.last_seen[eid] = si
             return eid
         # multi-token: same token set → same entity; otherwise new (a fuller name absorbs an earlier single-token entity)

@@ -104,9 +104,10 @@ def render_skeleton(skeleton, limit=6):
 
 
 class Reader:
-    def __init__(self, models_dir="results", generate=None, resolver=None):
+    def __init__(self, models_dir="results", generate=None, resolver=None, strict=True):
         self.system = System.default(models_dir, resolver=resolver)
         self.generate = generate
+        self.strict = strict
 
     def check(self, summary_text, source_doc):
         """Run the summary through the same front end + linker; compare its records with the chapter's."""
@@ -127,14 +128,14 @@ class Reader:
                 verdict = "unsupported"
             verdicts.append({"record": f"{key[0]} → {v} → {key[2]}" + ("" if st == "asserted" else f" [{st}]"), "verdict": verdict})
         c = Counter(x["verdict"] for x in verdicts)
-        n = max(len(verdicts), 1)
         return {"records_in_summary": len(verdicts), "supported": c["supported"], "reversed": c["reversed"], "status_conflict": c["status_conflict"],
-                "unsupported": c["unsupported"], "supported_rate": round(c["supported"] / n, 3), "details": verdicts}
+                "unsupported": c["unsupported"], "supported_rate": round(c["supported"] / len(verdicts), 3) if verdicts else None, "details": verdicts}
 
-    def discipline(self, summary_text, source_doc):
+    def discipline(self, summary_text, source_doc, strict=True):
         """Sentence-level gate on the writer's output: keep a sentence only if every record it asserts is supported
-        by the chapter and it asserts at least one; a sentence with no record at all is kept only when it names an
-        entity of the chapter. The writer may phrase; it may not add."""
+        by the chapter and it asserts at least one. strict=False also keeps sentences that assert no record at all
+        but name an entity of the chapter (fluent, but unverifiable — run 25 v4 showed the writer slips invention
+        through exactly there: "She loved Russell despite their differences"). The writer may phrase; it may not add."""
         sents = [x for x in re.split(r"(?<=[.!?])\s+", summary_text.strip()) if x]
         an = source_doc.layers["analysis"]
         known = {w.lower() for lab in an.reg.label.values() for w in re.findall(r"[A-Za-z]+", lab) if len(w) > 2}
@@ -142,7 +143,7 @@ class Reader:
         for sent in sents:
             chk = self.check(sent, source_doc)
             if chk["records_in_summary"] == 0:
-                ok = any(w.lower() in known for w in re.findall(r"[A-Z][a-z]+", sent))
+                ok = (not strict) and any(w.lower() in known for w in re.findall(r"[A-Z][a-z]+", sent))
             else:
                 ok = chk["supported"] == chk["records_in_summary"]
             (kept if ok else dropped).append(sent)
@@ -161,7 +162,7 @@ class Reader:
             out["summary_raw"] = raw
             out["generation_seconds"] = round(time.time() - t, 1)
             out["faithfulness_raw"] = self.check(raw, doc)
-            kept, dropped = self.discipline(raw, doc)
+            kept, dropped = self.discipline(raw, doc, self.strict)
             out["dropped_sentences"] = dropped
             if len(re.findall(r"[.!?]", kept)) < 2:          # the writer added more than it kept: fall back to the skeleton
                 kept = render_skeleton(sk["records"]); out["fallback"] = True

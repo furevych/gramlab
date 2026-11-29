@@ -1133,3 +1133,24 @@ re-parsed; a sentence stays only if every record it asserts is supported by the 
 if it names a chapter entity). If fewer than two sentences survive, the chapter falls back to a deterministic rendering
 of the skeleton ("Anne persuaded father."), faithful by construction. Actions must be WordNet verbs (drops "quite" etc.).
 Local check on chapters 1–2: disciplined output 11/12 supported, 1 status conflict.
+
+## Run 25b — reader with writer discipline (Kaggle gramlab-reader V4, CPU, 25 min)
+
+| | supported | reversed | status conflict | unsupported | supported rate |
+|---|---|---|---|---|---|
+| writer as is (prompt now says "keep the verbs, one sentence per fact") | 26 | 0 | 4 | 93 | **0.211** (V3: 0.036) |
+| after the sentence gate (+ skeleton fallback in 6/24 chapters) | 46 | 0 | 6 | 2 | **0.852** |
+
+So the prompt alone took the 1.5B writer from 4% to 21% supported; the gate takes the output to 85%, and what remains
+is mostly status conflicts (asserted vs negated), which is the next thing the gate should treat as a drop, not a keep.
+
+The hole the run exposed: a sentence the parser gets no record from passes the gate if it names a chapter entity —
+and that is exactly where the writer's inventions survive ("She loved Russell despite their differences": pronoun
+subject, no record, kept). Chapters 5, 6, 7, 13, 14, 17, 23 show it: raw 0.0 → disciplined 0.0 with no fallback,
+because every kept sentence was unverifiable. Fixed (strict mode, default): a sentence with no record is dropped;
+rate is reported as none, not 0.0, when nothing was asserted. Expected effect in V5: more fallback chapters, no
+unverifiable prose.
+
+Also fixed from the same log: "Walter" and "Sir Walter" were two entities (honorific+name vs name) — merged.
+Still open: book-level aboutness ranks Shepherd/Elliot/Walter above Anne (she is "she" in most of her sentences;
+coreference at 0.549 is the limit here), and the skeleton carries linker noise ("Elizabeth closed London").
