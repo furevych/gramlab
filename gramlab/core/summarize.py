@@ -346,6 +346,7 @@ class Summarizer:
                 g = guess_gender(reg.label[e], " ".join(s.forms[max(0, i - 2):i + 2]))
                 if g:
                     gender[e] = g
+        reg.gender = gender
         # most recent name / acting name before each token, kept per gender so "she" can skip Sir Walter
         last_name_before, last_actor_before = {}, {}
         recent = {"m": None, "f": None, None: None}; recent_a = {"m": None, "f": None, None: None}

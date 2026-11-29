@@ -92,14 +92,49 @@ def clean_skeleton(skeleton):
     return out
 
 
-def render_skeleton(skeleton, limit=6):
-    """Deterministic prose from the skeleton records: faithful by construction, plain by design."""
+RELATIONAL = {"wife", "husband", "father", "mother", "daughter", "son", "sister", "brother", "mind", "character", "friend", "family",
+              "estate", "house", "life", "opinion", "feeling", "heart", "hand", "head", "eye", "voice", "temper", "manner", "fortune",
+              "income", "debt", "health", "spirit", "attention", "regard", "affection", "judgement", "judgment", "word", "promise",
+              "letter", "carriage", "home", "room", "seat", "place", "conduct", "duty", "consent", "approbation", "society", "company",
+              "acquaintance", "neighbour", "neighbor", "guest", "visitor", "tenant", "servant", "name", "age", "youth", "beauty", "pride"}
+MASS_OR_ABSTRACT = {"nothing", "anything", "something", "everything", "money", "time", "news", "advice", "information", "happiness",
+                    "pleasure", "pain", "comfort", "attention", "satisfaction", "difficulty", "trouble", "regret", "shame", "hope",
+                    "courage", "patience", "interest", "notice", "credit", "praise", "blame", "love", "respect", "esteem", "sense"}
+
+
+def _noun_phrase(label, kind, actor_gender):
+    """A readable noun phrase for a noun entity: his/her for relational nouns when the actor is a known person,
+    a/an for ordinary count nouns, bare for mass/abstract nouns and names."""
+    if kind != "noun":
+        return label
+    w = label.lower()
+    if w in RELATIONAL and actor_gender in ("m", "f"):
+        return ("his " if actor_gender == "m" else "her ") + label
+    if w in MASS_OR_ABSTRACT or w.endswith("s") and not w.endswith("ss"):
+        return label
+    return ("an " if w[:1] in "aeiou" else "a ") + label
+
+
+def render_skeleton(skeleton, limit=6, analysis=None):
+    """Deterministic prose from the skeleton records: faithful by construction, plain by design. With the analysis,
+    noun arguments get a determiner or a possessive ("found an occupation", "lost his wife")."""
+    kinds, gender = {}, {}
+    if analysis is not None:
+        reg = analysis.reg
+        for eid, lab in reg.label.items():
+            kinds[lab] = reg.kind.get(eid, "noun")
+            g = getattr(reg, "gender", {}).get(eid)
+            if g:
+                gender[lab] = g
     out = []
     for r in clean_skeleton(skeleton)[:limit]:
         m = re.match(r"(.+?) → (.+?) → (.+?)(?: \[(\w+)\])?$", r)
         a, v, p, st = m.groups()
         verb = past(v) if st != "negated" else "did not " + v
-        out.append(f"{a} {verb} {p}.")
+        subj = _noun_phrase(a, kinds.get(a, "name"), None)
+        subj = subj[:1].upper() + subj[1:]
+        obj = _noun_phrase(p, kinds.get(p, "name"), gender.get(a))
+        out.append(f"{subj} {verb} {obj}.")
     return " ".join(out)
 
 
@@ -165,11 +200,11 @@ class Reader:
             kept, dropped = self.discipline(raw, doc, self.strict)
             out["dropped_sentences"] = dropped
             if len(re.findall(r"[.!?]", kept)) < 2:          # the writer added more than it kept: fall back to the skeleton
-                kept = render_skeleton(sk["records"]); out["fallback"] = True
+                kept = render_skeleton(sk["records"], analysis=doc.layers["analysis"]); out["fallback"] = True
             out["summary"] = kept
             out["faithfulness"] = self.check(kept, doc)
         else:
-            out["summary"] = render_skeleton(sk["records"]); out["fallback"] = True
+            out["summary"] = render_skeleton(sk["records"], analysis=doc.layers["analysis"]); out["fallback"] = True
             out["faithfulness"] = self.check(out["summary"], doc)
         return out, doc
 
