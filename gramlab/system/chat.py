@@ -51,12 +51,29 @@ class Chat:
 
     # ------------------------------------------------------------------ retrieval
     def by_title(self, name):
-        i = self._title.get(name.lower().strip())
+        """The article titled exactly `name`; else, among articles whose title has exactly the name's content words
+        ("Gravity", "Gravity (Gryffin album)" both key to {gravity}), the shortest title — the thing itself, not a
+        namesake. Names are matched case-insensitively and without a trailing disambiguation."""
+        from ..retrieval import cut_words, clean_title
+        key = name.lower().strip()
+        i = self._title.get(key)
+        if i is None and hasattr(self.index, "title_matches"):
+            cands = self.index.title_matches(name)
+            if cands:
+                i = min(cands, key=lambda j: (clean_title(str(self.index.titles[j])).lower() != key, len(str(self.index.titles[j])), j))
         if i is None:
             return None
-        from ..retrieval import cut_words
         p = self.index.passage(i); p["text"] = cut_words(p["text"], self.max_words); p["score"] = 99.0; p["index"] = i
         return p
+
+    def _prefer_title(self, u, cands):
+        """Stable re-order of retrieval candidates: an article titled like the question's subject or patient first."""
+        names = {x.lower().strip() for x in (u.subject, u.patient) if x}
+        from ..retrieval import clean_title
+        def rank(p):
+            t = clean_title(str(p.get("title", ""))).lower()
+            return 0 if t in names else 1
+        return sorted(cands, key=rank)
 
     def retrieve(self, q, k):
         return self.index.retrieve(q, k=k, max_words=self.max_words) if self.index is not None else []
@@ -74,6 +91,7 @@ class Chat:
             cands = self.retrieve(qq, self.candidates) or self.retrieve(q, self.candidates)
         else:
             cands = self.retrieve(q, self.candidates)
+        cands = self._prefer_title(u, cands)
         if not o["shape_check"]:
             return u, (cands[0] if cands else None), "top-1 (shape check off)"
         p, ok, why = pick_by_shape(u, cands)
