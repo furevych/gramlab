@@ -44,7 +44,17 @@ SHAPES = {
     "manner": "passage with X and V",
     "list": "two or more records sharing X",
     "comparison": "two quantity lookups, then compare",
+    "distance": "passage with X, Y and a number followed by a length unit",
 }
+
+_ALIASES = {"us": "united states", "usa": "united states", "u.s.": "united states", "u.s.a.": "united states", "the us": "united states",
+            "uk": "united kingdom", "u.k.": "united kingdom", "nyc": "new york city", "la": "los angeles", "sf": "san francisco",
+            "dc": "washington, d.c.", "uae": "united arab emirates", "ussr": "soviet union", "eu": "european union", "un": "united nations"}
+
+
+def _alias(s):
+    s = s.strip().rstrip("?. ")
+    return _ALIASES.get(s.lower(), s)
 
 WH = r"(?:who|whom|what|which|when|where|why|how)"
 AUX = r"(?:did|does|do|was|were|is|are|has|have|had|can|could|will|would)"
@@ -80,6 +90,24 @@ def understand(text: str) -> Question:
     if re.search(r"\d", ql) and re.search(r"\b(have|had|has|gave|give|bought|buy|lost|lose|sold|sell|ate|eat|spent|spend|earned|earn|received|receive|left|remain|total|altogether|each|per)\b", ql) and re.search(r"\bhow (many|much)\b", ql):
         return Question("wordproblem", q, extra={})
     # ---- retrieval types
+    ATTR = r"(population|area|capital|height|length|size|elevation|altitude|depth|width|number of inhabitants|gdp|density|age|distance|speed|weight|temperature|currency|language|mayor|president|governor)"
+    m = re.match(r"(?:what(?: is|'s| was)?\s+)?(?:the\s+)?" + ATTR + r"\s+(?:of|in)\s+(?:the\s+)?(.+)$", ql)
+    attr, subj = (m.group(1), m.group(2)) if m else (None, None)
+    if not m:
+        m = re.match(r"(?:what(?: is|'s| was)?\s+)?(.+?)(?:'s)?\s+" + ATTR + r"$", ql)
+        if m:
+            attr, subj = m.group(2), m.group(1)
+    if not m:
+        m = re.match(r"how many (?:people|inhabitants|residents)\s+(?:live|are there|are)\s+in\s+(?:the\s+)?(.+)$", ql)
+        if m:
+            attr, subj = "population", m.group(1)
+    if m:
+        subj = _alias(subj)
+        kind = "place" if attr == "capital" else ("identity" if attr in ("mayor", "president", "governor") else "quantity")
+        return Question(kind, q, subject=subj, extra={"attribute": attr}, shape=SHAPES["quantity"] if kind == "quantity" else SHAPES[kind])
+    m = re.match(r"(?:how far(?: is it)?|(?:what is |what's )?(?:the )?distance)\s+(?:from|between)\s+(.+?)\s+(?:to|and)\s+(.+)$", ql)
+    if m:
+        return Question("distance", q, subject=_alias(m.group(1)), patient=_alias(m.group(2)), extra={"attribute": "distance"}, shape=SHAPES["distance"])
     m = re.match(r"(?:what|which|who)\s+(?:are|were)\s+the\s+(.+?)\s+of\s+(.+)$|(?:name|list)\s+(?:the\s+)?(.+?)\s+of\s+(.+)$", ql)
     if m:
         return Question("list", q, subject=m.group(2) or m.group(4), extra={"relation": m.group(1) or m.group(3)}, shape=SHAPES["list"])
@@ -87,7 +115,7 @@ def understand(text: str) -> Question:
     if m:
         return Question("identity", q, subject=m.group(1), shape=SHAPES["identity"])
     # a bare name or term ("Einstein?", "Marie Curie", "gravity") — up to 4 words, no verb-like function words
-    if 1 <= len(ql.split()) <= 4 and not re.search(r"\b(is|are|was|were|do|does|did|can|how|why|when|where|which|what|who|the|of|in|on|to)\b", ql) and re.fullmatch(r"[a-z0-9' .-]+\??", ql):
+    if 1 <= len(ql.split()) <= 4 and not re.search(r"\b(is|are|was|were|do|does|did|can|how|why|when|where|which|what|who|the|of|in|on|to|tell|about|describe|explain|define|me|us)\b", ql) and re.fullmatch(r"[a-z0-9' .-]+\??", ql):
         subj = ql.rstrip("? ").strip()
         return Question("identity" if q.strip()[:1].isupper() else "definition", q, subject=subj, shape=SHAPES["identity" if q.strip()[:1].isupper() else "definition"])
     # "tell (me) about X", "about X", "X?", "describe X", "explain X", "info on X": identity if X is capitalised in the
@@ -483,7 +511,13 @@ def shape_ok(u, title, text):
         ok = _has(words, u.subject) and bool(re.search(r"\b(?:in|at|near|from)\s+[A-Z][a-z]+", text))
         return ok, "subject + located place"
     if u.type == "quantity":
+        attr = (u.extra or {}).get("attribute")
+        if attr and not _has(words, attr):
+            return False, f"no '{attr}' in passage"
         return (_has(words, u.subject) and bool(NUMBER.search(text)), "subject + number")
+    if u.type == "distance":
+        ok = _has(words, u.subject) and _has(words, u.patient) and bool(re.search(r"\d[\d,.]*\s*(?:km|kilomet|mi\b|miles?)", tl))
+        return ok, "both places + a distance"
     if u.type == "reason":
         return (_has(words, u.subject) and any(c in tl for c in CAUSAL), "subject + causal cue")
     return _has(words, u.subject), "subject present"

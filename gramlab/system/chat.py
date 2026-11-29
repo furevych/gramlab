@@ -67,6 +67,57 @@ class Chat:
         p = self.index.passage(i); p["text"] = cut_words(p["text"], self.max_words); p["score"] = 99.0; p["index"] = i
         return p
 
+    def title_candidates(self, name, limit=40):
+        """Passage indices of articles that answer to `name`: titled exactly so, else titled with `name` plus a
+        disambiguator ("New York (state)"), else the longest word-prefix of `name` that is a title ("new york city" ->
+        "New York"). Shorter, more prominent titles first."""
+        from ..retrieval import analyze, clean_title
+        bm = self.bm25
+        words = name.lower().split()
+        for n in range(len(words), 0, -1):
+            key = " ".join(words[:n])
+            idx = []
+            if key in self._title:
+                idx.append(self._title[key])
+            if hasattr(bm, "title_coverage"):
+                terms = [t for t in analyze(key) if len(t) > 1]
+                if terms:
+                    cov = bm.title_coverage(terms)
+                    pref = [i for i, c in cov.items() if c >= 0.5 and str(bm.titles[i]).lower().startswith(key)]
+                    pref.sort(key=lambda i: (clean_title(str(bm.titles[i])).lower() != key, len(str(bm.titles[i])), i))
+                    idx += pref[:limit]
+            idx = list(dict.fromkeys(idx))
+            if idx:
+                return idx
+        return []
+
+    def attribute_passage(self, name, attr, per_title=40):
+        """Within the candidate articles for `name`, the first passage mentioning `attr` with a number in it."""
+        from ..retrieval import cut_words
+        from .questions import NUMBER, _has
+        bm = self.bm25
+        heads = self.title_candidates(name)
+        if not heads:
+            return None
+        seen_titles = []
+        for h in heads:
+            t = str(bm.titles[h])
+            if t in seen_titles:
+                continue
+            seen_titles.append(t)
+            # passages of one article are stored consecutively; walk forward while the title holds
+            j, n = h, 0
+            while j < len(bm.titles) and str(bm.titles[j]) == t and n < per_title:
+                p = self.index.passage(j); n += 1
+                words = re.findall(r"[a-z0-9]+", p["text"].lower())
+                if _has(words, attr) and NUMBER.search(p["text"]):
+                    p["text"] = cut_words(p["text"], self.max_words); p["score"] = 90.0; p["index"] = j
+                    return p
+                j += 1
+            if len(seen_titles) >= 6:
+                break
+        return None
+
     def _prefer_title(self, u, cands):
         """Stable re-order of retrieval candidates: an article titled like the question's subject or patient first."""
         names = {x.lower().strip() for x in (u.subject, u.patient) if x}
@@ -135,6 +186,18 @@ class Chat:
             hit = self.by_title(u.subject)
             if hit:
                 return u, hit, "title" if exact_i is not None else "namesake (no article titled exactly so)"
+        attr = (u.extra or {}).get("attribute")
+        if attr and u.subject and u.type != "distance":
+            # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
+            # "new york city" -> "New York" when the city article is absent), the passage that states the attribute
+            hit = self.attribute_passage(u.subject, attr)
+            if hit:
+                return u, hit, f"article '{hit['title']}' — passage stating {attr}"
+        if u.type == "distance":
+            qq = f"{u.subject} {u.patient} distance km miles"
+            cands = self._prefer_title(u, self.retrieve(qq, max(self.candidates, 12)))
+            p, ok, why = pick_by_shape(u, cands)
+            return u, p, (why if ok else "no fit: " + why)
         if u.type in ("agent", "patient", "yesno", "time", "place", "reason") and (u.patient or u.subject):
             qq = " ".join(x for x in (u.subject, u.action, u.patient) if x)
             cands = self.retrieve(qq, self.candidates) or self.retrieve(q, self.candidates)
@@ -193,7 +256,16 @@ class Chat:
 
     @staticmethod
     def _plain(u, p, ev, verdict):
-        first = re.split(r"(?<=[.!?])\s+", p["text"].strip())[0]
+        sents = re.split(r"(?<=[.!?])\s+", p["text"].strip())
+        first = sents[0]
+        attr = (u.extra or {}).get("attribute")
+        if attr:
+            # the sentence that states the attribute (with a number, or a length unit for distances), not the lead
+            from .questions import NUMBER, _has
+            pat = re.compile(r"\d[\d,.]*\s*(?:km|kilomet|mi\b|miles?)", re.I) if u.type == "distance" else NUMBER
+            for x in sents:
+                if (u.type == "distance" or _has(re.findall(r"[a-z0-9]+", x.lower()), attr)) and pat.search(x):
+                    return x if x == first else f"{x} — {p.get('title', '')}"
         if u.type == "yesno" and verdict:
             return {"supported": "Yes — ", "negated": "No — ", "reversed": "The other way round — "}[verdict] + first
         if ev and u.type in ("agent", "patient"):
