@@ -268,7 +268,7 @@ class BM25Index:
         """How many passages mention all the (rarest) words of this title — a cheap prior for which namesake a question
         means ("Albert Einstein" co-occurs in thousands of leads, "Dan Einstein" in a handful). Column intersection on the
         BM25 matrix; no extra index."""
-        terms = [t for t in analyze(clean_title(str(title))) if t in self.vocab]
+        terms = [t for t in analyze(str(title)) if t in self.vocab]        # disambiguator words count: "Kennedy (musician)" = kennedy ∩ musician
         if not terms:
             return 0
         cols = sorted({self.vocab[t] for t in terms}, key=lambda c: self.W.indptr[c + 1] - self.W.indptr[c])[:max_terms]

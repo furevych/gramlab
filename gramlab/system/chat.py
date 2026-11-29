@@ -79,7 +79,7 @@ class Chat:
     def retrieve(self, q, k):
         return self.index.retrieve(q, k=k, max_words=self.max_words) if self.index is not None else []
 
-    def by_name(self, name, limit=120):
+    def by_name(self, name, limit=80):
         """Articles whose title contains every word of `name` ("Churchill" -> Winston Churchill, Churchill (band),
         Churchill Downs ...), shortest titles first; the identity route picks the biographical one among them."""
         from ..retrieval import cut_words, analyze

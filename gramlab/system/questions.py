@@ -402,15 +402,24 @@ def _has(text_l, phrase):
 BIO = re.compile(r"\((?:born|c\.|\d{1,2} \w+ \d{3,4}|\d{3,4}\s*[–-]\s*\d{3,4}|\w+ \d{1,2}, \d{4})|\bborn\b|\b(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:politician|statesman|writer|author|poet|actor|actress|singer|musician|composer|painter|scientist|physicist|chemist|biologist|mathematician|engineer|inventor|philosopher|historian|economist|physician|surgeon|general|admiral|officer|soldier|king|queen|emperor|president|prime minister|minister|footballer|player|athlete|boxer|cyclist|driver|coach|manager|journalist|lawyer|judge|priest|bishop|pope|saint|monk|explorer|architect|designer|director|producer|comedian|model|businessman|businesswoman|entrepreneur|activist|revolutionary|leader|nobleman|noblewoman|aristocrat|duke|duchess|prince|princess|baron|count|countess|earl|knight|chief|chess player|rapper|guitarist|drummer|pianist|violinist|conductor|dancer|choreographer|photographer|sculptor|cartoonist|illustrator|novelist|playwright|screenwriter|essayist|critic|translator|linguist|scholar|professor|teacher|educator|nurse|psychologist|psychiatrist|sociologist|anthropologist|archaeologist|geologist|astronomer|botanist|zoologist|naturalist)\b", re.I)
 
 
-BIO_STRONG = re.compile(r"\bborn\b|\b(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:" + BIO.pattern.split("(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:", 1)[1], re.I)
+PROFESSIONS = BIO.pattern.split("(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:", 1)[1].rsplit(")", 1)[0]
+BIO_STRONG = re.compile(r"\bborn\b|\b(?:was|is) (?:an?|the) (?:[A-Za-z-]+[ ,]+){0,6}(?:" + PROFESSIONS + r")\b", re.I)
+NOT_A_PERSON = re.compile(r"\b(?:is|was|are|were) (?:an?|the) (?:[A-Za-z-]+ ){0,3}(?:surname|given name|family name|name|disambiguation|film|movie|song|single|album|band|group|"
+                          r"novel|book|play|poem|village|town|city|river|lake|mountain|genus|species|plant|dog|horse|cat|ship|brand|company|game|character|"
+                          r"television series|tv series|series|station|railway station|school|college|university|hospital|building|stadium|airport|road|street|"
+                          r"district|county|municipality|parish|crater|asteroid|comet|software|programming language|cocktail|beverage|drink|dish|food|snow cone)\b", re.I)
 
 
 def bio_score(text):
-    """0: not a biography; 1: has a date in brackets (people, but also dogs, ships, films); 2: 'born' or a profession."""
-    head = text[:400]
-    if BIO_STRONG.search(head):
+    """0: not a person; 1: a date in brackets in the first sentence (people, but also events and animals);
+    2: 'born' or a profession in the first sentence. Judged on the first sentence, so a surname page that lists
+    physicists does not count as a physicist."""
+    first = re.split(r"(?<=[.!?])\s+(?=[A-Z])", text.strip(), 1)[0][:400]
+    if NOT_A_PERSON.search(first):
+        return 0
+    if BIO_STRONG.search(first):
         return 2
-    return 1 if BIO.search(head) else 0
+    return 1 if BIO.search(first) else 0
 
 
 def looks_biographical(text):
