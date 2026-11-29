@@ -278,6 +278,7 @@ class Chat:
             except Exception:
                 pass
             res = syn.synthesize(q, components=self.opts["components"], subject=subject)
+            self.last_synthesis = res
             self.last_trace = getattr(self.system, "last_trace", [])
             n_ag, n_si = len(res["agreed"]), len(res["single"])
             ev = [(s.subject, s.action, s.obj, "negated" if s.status == "negated" else "asserted") for s in (res["agreed"] + res["single"])[:6]]

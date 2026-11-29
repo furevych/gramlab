@@ -105,6 +105,7 @@ class Fact:
 _END = r"(?=[.;]|$|,\s*(?:which|that|and (?:is|was|may|can)|but)\b)"
 P = {
     "is_a": re.compile(r"\b(?:is|was|are) (?:the )?(?:main |most |a |an |the )?((?:first-line |oral |prescription |antidiabetic |generic )*(?:medication|medicine|drug|agent|compound|treatment|therapy|condition|disease|hormone|enzyme|protein|biguanide|antibiotic|vaccine|procedure|syndrome|disorder|infection|substance|chemical|inhibitor|analgesic|antidepressant|vitamin|mineral|organ|cell|tissue)s?)\b", re.I),
+    "role": re.compile(r"\b(?:served as|serving as|became|was elected|was appointed|worked as|reigned as)\s+(?:the |a |an )?(?:\d+(?:st|nd|rd|th) )?([A-Za-z][\w\- ]{2,40}?)(?= of | from | in | until | between | for |[.;,]|$)", re.I),
     "class": re.compile(r"\b(?:in a class of (?:\w+ )?(?:drugs|medications|medicines) called|belongs? to (?:the |a )?(?:drug )?class(?: of)?|classified as (?:a |an )?|is (?:a |an )?member of the)\s+([A-Za-z][\w\- ]{2,40}?)" + _END, re.I),
     "treats": re.compile(r"\b(?:used (?:alone or with [^,.]+,? |together with [^,.]+? |with [^,.]+? |as (?:a |an )?(?:adjunct|treatment) [^,.]*?)?to (?:treat|control|manage|prevent|lower|reduce)|for the treatment of|indicated (?:for|as [^,.]*? to improve)|(?:medication|medicine|drug|treatment|therapy) (?:for|of)|(?:treats|controls|prevents))\s+([^.;]+?)" + _END, re.I),
     "mechanism": re.compile(r"\b(?:works? by|acts? by|functions? by|exerts? its effects? by)\s+([^.;]+?)" + _END, re.I),
@@ -244,8 +245,8 @@ def merge(facts: list[Fact]) -> list[Merged]:
     return groups
 
 
-ORDER = ["is_a", "class", "alias", "treats", "mechanism", "causes", "caution", "number"]
-LABEL = {"is_a": "is", "class": "class", "alias": "also sold as", "treats": "used for", "mechanism": "works by",
+ORDER = ["is_a", "role", "class", "alias", "treats", "mechanism", "causes", "caution", "number"]
+LABEL = {"is_a": "is", "role": "served as", "class": "class", "alias": "also sold as", "treats": "used for", "mechanism": "works by",
          "causes": "may cause", "caution": "caution", "number": "numbers"}
 
 
@@ -279,7 +280,7 @@ def render(groups: list[Merged], subject: str, min_support: int = 1, max_items: 
         for g in gs[:max_items]:
             tag = f"{g.support}" + ("" if g.polarity == "asserted" else f", {g.polarity}")
             hedge = "" if g.certainty >= 0.8 else (" (rare)" if g.certainty <= 0.35 else " (sometimes)")
-            parts.append(f"{g.written if rel in ('is_a', 'class', 'alias') else g.obj}{hedge} [{tag}]")
+            parts.append(f"{g.written if rel in ('is_a', 'role', 'class', 'alias') else g.obj}{hedge} [{tag}]")
         lines.append(f"{subject} {LABEL[rel]}: " + "; ".join(parts))
     return "\n".join(lines)
 

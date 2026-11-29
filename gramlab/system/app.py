@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import threading
@@ -114,6 +115,14 @@ class Handler(BaseHTTPRequestHandler):
                     out["by_name"] = [{"title": p["title"], "bio": bio_score(p["text"]), "head": p["text"][:160]} for p in pool]
                     out["exact_title"] = chat._title.get(u.subject.lower().strip())
                 return self._send(200, out)
+            if self.path == "/api/scan":
+                from .scan import run as scan_run, fmt as scan_fmt, QUERIES
+                chat, _ = ensure_loaded(None)
+                with STATE["ask_lock"]:
+                    card = scan_run(chat, queries=body.get("queries") or QUERIES, synth=not body.get("no_synth"),
+                                    log_path=os.path.join(str(STATE.get("data_dir") or os.path.expanduser("~/gramlab-data")), "scan_log.jsonl"))
+                card["text"] = scan_fmt(card)
+                return self._send(200, card)
             if self.path == "/api/writer":
                 ensure_loaded(body.get("model"))
                 return self._send(200, {"writer": STATE["writer_name"]})
