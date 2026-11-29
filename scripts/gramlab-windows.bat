@@ -133,7 +133,7 @@ if /i "!WITHINDEX!"=="skip" (
 ) else if /i "!WITHINDEX!"=="refresh" (
   echo Installing sentence-transformers for the dense rerank - one-time, about 1 GB with torch...
   "!PY!" -m pip install --quiet sentence-transformers >> "%LOG%" 2>&1
-  "!PY!" scripts\download_models.py --index --dense --refresh
+  "!PY!" scripts\download_models.py --index --dense --medical --refresh
 ) else if /i "!WITHINDEX!"=="y" (
   "!PY!" scripts\download_models.py --index
 ) else (

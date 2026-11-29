@@ -32,6 +32,7 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument("--index", action="store_true"); ap.add_argument("--shards", action="store_true")
     ap.add_argument("--dense", action="store_true", help="also fetch the MiniLM dense index (gramlab-dense-index output, ~2 GB)")
     ap.add_argument("--refresh", action="store_true", help="re-download the index even if present (after a rebuild)")
+    ap.add_argument("--medical", action="store_true", help="also fetch the full-text medical shard (gramlab-medwiki output) -> bm25_med/")
     a = ap.parse_args()
     D.mkdir(parents=True, exist_ok=True)
     # 1) models: shipped in the repo (models/*.pkl, 75 MB); the gramlab-corpus output has a newer about.pkl if reachable
@@ -59,6 +60,18 @@ def main():
         if src is None: sys.exit("no weights.npz in gramlab-fullwiki output")
         if (D / "bm25").exists(): shutil.rmtree(D / "bm25")
         shutil.move(str(src), str(D / "bm25")); shutil.rmtree(tmp3, ignore_errors=True)
+    if a.medical and (a.refresh or not (D / "bm25_med" / "weights.npz").exists()):
+        tmp5 = D / "_med"
+        try:
+            kaggle_output("gramlab-medwiki", tmp5)
+            src = next((p.parent for p in tmp5.rglob("weights.npz")), None)
+            if src is None: print("note: no weights.npz in gramlab-medwiki output yet (notebook not finished?)")
+            else:
+                if (D / "bm25_med").exists(): shutil.rmtree(D / "bm25_med")
+                shutil.move(str(src), str(D / "bm25_med"))
+        except SystemExit:
+            print("note: gramlab-medwiki output not available yet; skipping the medical shard")
+        shutil.rmtree(tmp5, ignore_errors=True)
     if a.dense:
         tmp4 = D / "_dense"; kaggle_output("gramlab-dense-index", tmp4)
         src = next((p.parent for p in tmp4.rglob("q.npy")), None)
