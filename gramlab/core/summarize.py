@@ -72,8 +72,8 @@ class Registry:
         if not key:
             return None
         toks = [t for t in key.split() if len(t) > 1 and t not in ("mr", "mrs", "miss", "ms", "dr", "sir", "lady", "lord", "captain", "admiral", "mr.", "mrs.")]
-        if not toks:
-            toks = key.split()
+        if not toks:                                      # a bare honorific ("Sir", "Mrs", "Captain") is not an entity
+            return None
         tset = set(toks)
         if key in self.names:
             eid = self.names[key]; self.last_seen[eid] = si

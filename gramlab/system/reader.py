@@ -36,10 +36,71 @@ def build_prompt(about, skeleton, sentences, max_facts=14):
     facts = "\n".join(f"- {r}" for r in skeleton[:max_facts])
     keys = "\n".join(f"- {s}" for s in sentences[:5])
     return ("You summarise a chapter of a book for a reader who has not read it. Write 4-6 plain sentences, past tense, "
-            "naming people by the names given. Use ONLY the facts listed; if the facts are thin, write less. "
-            "Do not invent events, motives or outcomes.\n\n"
+            "naming people by the names given and keeping the verbs of the facts. One sentence per fact, no more; "
+            "if the facts are thin, write less. Do not invent events, motives or outcomes.\n\n"
             f"Main people and places: {ents}\n\nFacts (who → did what → to whom; [negated] means it did not happen):\n{facts}\n\n"
             f"Sentences from the chapter:\n{keys}\n\nSummary:")
+
+
+IRREGULAR_PAST = {"be": "was", "have": "had", "do": "did", "go": "went", "say": "said", "make": "made", "take": "took", "come": "came",
+                  "see": "saw", "know": "knew", "get": "got", "give": "gave", "find": "found", "think": "thought", "tell": "told",
+                  "become": "became", "leave": "left", "feel": "felt", "bring": "brought", "begin": "began", "keep": "kept", "hold": "held",
+                  "write": "wrote", "stand": "stood", "hear": "heard", "let": "let", "mean": "meant", "set": "set", "meet": "met",
+                  "run": "ran", "pay": "paid", "sit": "sat", "speak": "spoke", "lie": "lay", "lead": "led", "read": "read", "grow": "grew",
+                  "lose": "lost", "fall": "fell", "send": "sent", "build": "built", "understand": "understood", "draw": "drew",
+                  "break": "broke", "spend": "spent", "cut": "cut", "rise": "rose", "drive": "drove", "buy": "bought", "wear": "wore",
+                  "choose": "chose", "seek": "sought", "throw": "threw", "catch": "caught", "deal": "dealt", "win": "won", "forget": "forgot",
+                  "put": "put", "show": "showed", "strike": "struck", "sell": "sold", "teach": "taught", "fight": "fought", "shake": "shook",
+                  "ride": "rode", "bear": "bore", "bid": "bade", "forbid": "forbade", "sing": "sang", "swear": "swore", "hide": "hid"}
+
+
+def past(verb):
+    v = verb.lower()
+    if v in IRREGULAR_PAST:
+        return IRREGULAR_PAST[v]
+    if v.endswith("e"):
+        return v + "d"
+    if v.endswith("y") and len(v) > 2 and v[-2] not in "aeiou":
+        return v[:-1] + "ied"
+    if len(v) <= 4 and v[-1] not in "aeiouwxy" and v[-2] in "aeiou" and v[-3] not in "aeiou" and v[-2:] not in ("en", "on", "er", "el", "et", "it"):
+        return v + v[-1] + "ed"
+    return v + "ed"
+
+
+_WN = None
+
+
+def is_verb(lemma):
+    """Layer-0 check for the writer: the action must be a verb WordNet knows (drops 'quite', 'twice' … that the
+    live linker sometimes takes for a verb)."""
+    global _WN
+    if _WN is None:
+        try:
+            from ..core.wordnet import WordNet
+            _WN = WordNet()
+        except Exception:
+            _WN = False
+    return True if _WN is False else bool(_WN.synsets(lemma, "v"))
+
+
+def clean_skeleton(skeleton):
+    out = []
+    for r in skeleton:
+        m = re.match(r"(.+?) → (.+?) → (.+?)(?: \[(\w+)\])?$", r)
+        if m and is_verb(m.group(2)):
+            out.append(r)
+    return out
+
+
+def render_skeleton(skeleton, limit=6):
+    """Deterministic prose from the skeleton records: faithful by construction, plain by design."""
+    out = []
+    for r in clean_skeleton(skeleton)[:limit]:
+        m = re.match(r"(.+?) → (.+?) → (.+?)(?: \[(\w+)\])?$", r)
+        a, v, p, st = m.groups()
+        verb = past(v) if st != "negated" else "did not " + v
+        out.append(f"{a} {verb} {p}.")
+    return " ".join(out)
 
 
 class Reader:
@@ -70,6 +131,23 @@ class Reader:
         return {"records_in_summary": len(verdicts), "supported": c["supported"], "reversed": c["reversed"], "status_conflict": c["status_conflict"],
                 "unsupported": c["unsupported"], "supported_rate": round(c["supported"] / n, 3), "details": verdicts}
 
+    def discipline(self, summary_text, source_doc):
+        """Sentence-level gate on the writer's output: keep a sentence only if every record it asserts is supported
+        by the chapter and it asserts at least one; a sentence with no record at all is kept only when it names an
+        entity of the chapter. The writer may phrase; it may not add."""
+        sents = [x for x in re.split(r"(?<=[.!?])\s+", summary_text.strip()) if x]
+        an = source_doc.layers["analysis"]
+        known = {w.lower() for lab in an.reg.label.values() for w in re.findall(r"[A-Za-z]+", lab) if len(w) > 2}
+        kept, dropped = [], []
+        for sent in sents:
+            chk = self.check(sent, source_doc)
+            if chk["records_in_summary"] == 0:
+                ok = any(w.lower() in known for w in re.findall(r"[A-Z][a-z]+", sent))
+            else:
+                ok = chk["supported"] == chk["records_in_summary"]
+            (kept if ok else dropped).append(sent)
+        return " ".join(kept), dropped
+
     def read_chapter(self, text, cid="ch"):
         doc = self.system.run(text, cid, upto="direction")
         about = doc.layers["about"]; sk = doc.layers["skeleton"]
@@ -78,32 +156,47 @@ class Reader:
                "direction": {k: v for k, v in doc.layers["direction"].items() if k != "records_checked"}}
         if self.generate is not None:
             t = time.time()
-            prompt = build_prompt(about, sk["records"], sk["sentences"])
-            summary = self.generate(prompt).strip()
-            out["summary"] = summary
+            prompt = build_prompt(about, clean_skeleton(sk["records"]), sk["sentences"])
+            raw = self.generate(prompt).strip()
+            out["summary_raw"] = raw
             out["generation_seconds"] = round(time.time() - t, 1)
-            out["faithfulness"] = self.check(summary, doc)
+            out["faithfulness_raw"] = self.check(raw, doc)
+            kept, dropped = self.discipline(raw, doc)
+            out["dropped_sentences"] = dropped
+            if len(re.findall(r"[.!?]", kept)) < 2:          # the writer added more than it kept: fall back to the skeleton
+                kept = render_skeleton(sk["records"]); out["fallback"] = True
+            out["summary"] = kept
+            out["faithfulness"] = self.check(kept, doc)
+        else:
+            out["summary"] = render_skeleton(sk["records"]); out["fallback"] = True
+            out["faithfulness"] = self.check(out["summary"], doc)
         return out, doc
 
     def read_book(self, text, max_chapters=None, log=print):
         chapters = split_chapters(text)
         if max_chapters:
             chapters = chapters[:max_chapters]
-        results, all_recs = [], Counter()
+        results, all_recs, all_raw = [], Counter(), Counter()
         t0 = time.time()
         for i, ch in enumerate(chapters):
             r, doc = self.read_chapter(ch, f"ch{i + 1}")
             results.append(r)
-            if "faithfulness" in r:
-                for k in ("supported", "reversed", "status_conflict", "unsupported"):
-                    all_recs[k] += r["faithfulness"][k]
-            log(f"chapter {i + 1}/{len(chapters)}: {r['sentences']} sents, {r['records']} records, about {r['about'][:4]}"
-                + (f", faithful {r['faithfulness']['supported_rate']}" if "faithfulness" in r else "") + f" ({time.time() - t0:.0f}s)")
+            for k in ("supported", "reversed", "status_conflict", "unsupported"):
+                all_recs[k] += r["faithfulness"][k]
+                if "faithfulness_raw" in r:
+                    all_raw[k] += r["faithfulness_raw"][k]
+            if r.get("fallback"):
+                all_recs["fallback_chapters"] += 1
+            log(f"chapter {i + 1}/{len(chapters)}: {r['sentences']} sents, {r['records']} records, about {r['about'][:4]}, "
+                f"faithful raw {r.get('faithfulness_raw', {}).get('supported_rate', '-')} -> disciplined {r['faithfulness']['supported_rate']}"
+                f"{' (fallback)' if r.get('fallback') else ''} ({time.time() - t0:.0f}s)")
         book_doc = self.system.run(" ".join(chapters), "book", upto="skeleton")
         book = {"about": [a[0] for a in book_doc.layers["about"][:12]], "skeleton": book_doc.layers["skeleton"]["records"],
                 "sentences": len(book_doc.layers["sentences"]), "records": len(book_doc.layers["analysis"].records)}
-        tot = sum(all_recs.values()) or 1
-        return {"chapters": results, "book": book, "faithfulness_total": {**all_recs, "supported_rate": round(all_recs["supported"] / tot, 3)} if sum(all_recs.values()) else None,
+        def total(c):
+            tot = sum(c[k] for k in ("supported", "reversed", "status_conflict", "unsupported")) or 1
+            return {**c, "supported_rate": round(c["supported"] / tot, 3)}
+        return {"chapters": results, "book": book, "faithfulness_total": total(all_recs), "faithfulness_raw_total": total(all_raw) if all_raw else None,
                 "seconds": round(time.time() - t0, 1)}
 
 
