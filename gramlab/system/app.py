@@ -100,6 +100,20 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/analyze":
                 with STATE["ask_lock"]:
                     return self._send(200, analyze_payload(body.get("text", ""), body.get("components"), body.get("upto")))
+            if self.path == "/api/debug":
+                # routing internals for one question: parse, bio scores, by_name pool — for diagnosing a wrong article
+                from .questions import understand, bio_score
+                chat, _ = ensure_loaded(None)
+                u = understand(body.get("question", ""))
+                out = {"parse": {"type": u.type, "subject": u.subject, "patient": u.patient, "extra": u.extra}}
+                if body.get("text"):
+                    out["bio_score"] = bio_score(body["text"])
+                if u.subject:
+                    with STATE["ask_lock"]:
+                        pool = chat.by_name(u.subject, limit=int(body.get("limit", 10)))
+                    out["by_name"] = [{"title": p["title"], "bio": bio_score(p["text"]), "head": p["text"][:160]} for p in pool]
+                    out["exact_title"] = chat._title.get(u.subject.lower().strip())
+                return self._send(200, out)
             if self.path == "/api/writer":
                 ensure_loaded(body.get("model"))
                 return self._send(200, {"writer": STATE["writer_name"]})
