@@ -71,6 +71,47 @@ def iter_pubmed(path, max_docs=None):
 WIKIBIO_PARQUET = "https://huggingface.co/datasets/wiki_bio/resolve/refs%2Fconvert%2Fparquet/default/train/0000.parquet"
 
 
+MONTHS = {"january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"}
+LOWER_FIELDS = {"position", "occupation", "years", "caps", "goals", "height", "weight", "number", "genre", "instrument", "profession",
+                "known_for", "fields", "title", "rank", "sport", "role", "religion", "currentclub"}
+DETOK = [(" -lrb- ", " ("), ("-lrb- ", "("), (" -rrb-", ")"), (" -lsb- ", " ["), (" -rsb-", "]"), (" ,", ","), (" .", "."), (" ;", ";"),
+         (" :", ":"), (" 's", "'s"), (" n't", "n't"), (" ''", '"'), ("`` ", '"'), (" ?", "?"), (" !", "!"), ("( ", "("), (" )", ")")]
+
+
+def truecase_wikibio(text, box, title=""):
+    """wiki_bio text is lowercased and tokenised ("walter extra is a german ... -lrb- born 1954 -rrb- ."): restore
+    parentheses and spacing, capitalise sentence starts, and capitalise every token that the infobox or the title
+    spells as a proper noun (names, places, clubs) — the tagger and the name detector both run on capitals."""
+    proper = set()
+    for k, v in box.items():
+        if k in LOWER_FIELDS or not isinstance(v, str):
+            continue
+        for w in re.findall(r"[a-z][a-z'\-]+", v):
+            if len(w) > 1:
+                proper.add(w)
+    for w in re.findall(r"[a-z][a-z'\-]+", title):
+        proper.add(w)
+    proper -= {"the", "of", "and", "in", "at", "de", "da", "van", "von", "for", "on", "to", "a", "an", "del", "la", "le", "du", "di"}
+    out = []
+    start = True
+    for tok in text.split():
+        low = tok.lower()
+        if low in ("-lrb-", "-rrb-", "-lsb-", "-rsb-") or not low[0].isalpha():
+            out.append(tok); start = start or low in ".!?"; continue
+        if start or low in proper or low in MONTHS or low == "i":
+            tok = tok[0].upper() + tok[1:]
+        out.append(tok)
+        start = low.endswith((".", "!", "?"))
+        if low in ".!?":
+            start = True
+    s = " ".join(out)
+    for a, b in DETOK:
+        s = s.replace(a, b)
+    s = re.sub(r"\s+", " ", s).strip()
+    s = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), s)
+    return s
+
+
 def iter_wikibio(path_or_url=WIKIBIO_PARQUET, max_docs=None):
     """Hugging Face wiki_bio, parquet export (the dataset script is no longer supported): target_text = first
     paragraph(s); input_text.table = infobox."""
@@ -84,7 +125,11 @@ def iter_wikibio(path_or_url=WIKIBIO_PARQUET, max_docs=None):
         box = d["input_text"]["table"] if isinstance(d["input_text"], dict) else {}
         headers = list(box.get("column_header", [])); content = list(box.get("content", []))
         name = next((v for k, v in zip(headers, content) if k == "name"), "")
-        yield {"id": f"wikibio:{n}", "source": "wikibio", "title": str(name), "text": text, "meta": {"infobox": dict(zip(headers[:12], content[:12]))}}
+        ctx = str(d["input_text"].get("context", "")).strip() if isinstance(d["input_text"], dict) else ""
+        title = str(name).strip() or ctx
+        title = " ".join(w[:1].upper() + w[1:] for w in title.split())
+        text = truecase_wikibio(text, dict(zip(headers, content)), title)
+        yield {"id": f"wikibio:{n}", "source": "wikibio", "title": title, "text": text, "meta": {"infobox": dict(zip(headers[:12], content[:12]))}}
         n += 1
         if max_docs and n >= max_docs:
             return
