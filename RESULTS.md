@@ -1115,5 +1115,21 @@ WikiBio: play, win, make, have, unite(d), represent, include, receive, serve, jo
 about∩title: on PubMed the aboutness head matches a title word in 37% of abstracts; on WikiBio only 14% — bio titles are person names while the aboutness scorer (trained on Wikipedia leads) prefers the role/club noun. The learned scorer needs biography examples in its training set.
 arXiv was skipped — dataset not attached to the notebook (needs the Cornell arXiv dataset added as input).
 
-## Run 25 — reader (Kaggle gramlab-reader V2): failed
-transformers API change: apply_chat_template(return_tensors="pt") now returns a BatchEncoding; fixed in 946296a (tokenize=False then tok()). V3 relaunched.
+## Run 25 — reader on *Persuasion* (Kaggle gramlab-reader V3, CPU, 24 min)
+V2 failed on a transformers API change (apply_chat_template now returns a BatchEncoding; fixed 946296a). V3: 24 chapters,
+2,900 sentences, 2,205 records; Qwen2.5-1.5B-Instruct writes 4–6 sentences per chapter from the skeleton (≈50 s/chapter).
+
+**Faithfulness of the writer as is: 4 / 110 asserted records supported (3.6%), 1 reversed, 105 unsupported.**
+Reading the summaries confirms it is invention, not paraphrase: chapter 4 has Anne lose her father, go abroad and
+"honor her late husband's memory" — none of it in the chapter or the facts given. A 1.5B model given 14 facts and
+told "use ONLY these" still writes a plausible novel of its own. This is the writer problem stated in COMPONENTS.md,
+now measured.
+
+Also visible: bare honorifics ("Sir", "Mrs", "Captain") were entities in their own right and ranked high in aboutness
+(book about: Sir, Shepherd, Elliot, Walter …; Anne absent from the top 10). Fixed in 85143a7: a bare honorific is not an entity.
+
+Response (85143a7, run 25 v4 launched): **writer discipline** — the generated summary is split into sentences and each is
+re-parsed; a sentence stays only if every record it asserts is supported by the chapter (a sentence with no record stays
+if it names a chapter entity). If fewer than two sentences survive, the chapter falls back to a deterministic rendering
+of the skeleton ("Anne persuaded father."), faithful by construction. Actions must be WordNet verbs (drops "quite" etc.).
+Local check on chapters 1–2: disciplined output 11/12 supported, 1 status conflict.
