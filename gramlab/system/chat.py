@@ -38,7 +38,8 @@ class Answer:
 
 class Chat:
     DEFAULTS = {"exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
-                "candidates": 6, "max_words": 90, "components": None}      # components: None = all
+                "candidates": 6, "max_words": 90, "components": None,      # components: None = all
+                "mode": "passage", "articles": 16}                         # mode: passage | synthesize
 
     def __init__(self, index=None, system=None, generate=None, wordnet=None, max_words=90, candidates=6):
         self.index, self.system, self.generate, self.wn = index, system, generate, wordnet
@@ -260,6 +261,15 @@ class Chat:
         local = answer_local(q, self.wn) if self.opts["exact"] else None
         if local is not None:
             return Answer(local, "exact", understand(q).type)
+        if self.opts.get("mode") == "synthesize" and self.index is not None and self.system is not None:
+            from .synth import Synthesizer
+            syn = Synthesizer(self.index, self.system, k_articles=int(self.opts.get("articles", 16)), per_article_words=max(self.opts["max_words"], 120))
+            res = syn.synthesize(q, components=self.opts["components"])
+            self.last_trace = getattr(self.system, "last_trace", [])
+            n_ag, n_si = len(res["agreed"]), len(res["single"])
+            ev = [(s.subject, s.action, s.obj, "negated" if s.status == "negated" else "asserted") for s in (res["agreed"] + res["single"])[:6]]
+            return Answer(syn.render(res), "synthesis", res["type"], f"{len(res['articles'])} articles",
+                          f"{n_ag} statements agreed across articles, {n_si} single-source" + (f", {len(res['disputed'])} disputed" if res["disputed"] else ""), ev)
         u, p, why = self.route(q)
         if p is None:
             return Answer("No passage found.", "none", u.type)

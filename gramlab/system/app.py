@@ -150,6 +150,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <div id="sys" class="mut" style="font-size:12px"></div>
  <h2>Components on the board</h2><div id="comps"></div>
  <h2>Chat functions</h2>
+ <label class="row"><input type="checkbox" id="o_synth"> synthesize across articles <small>records counted over many articles</small></label>
  <label class="row"><input type="checkbox" id="o_exact" checked> exact solvers <small>math · units · dates · WordNet</small></label>
  <label class="row"><input type="checkbox" id="o_title" checked> exact title first <small>what is X → article X</small></label>
  <label class="row"><input type="checkbox" id="o_shape" checked> answer-shape check <small>pick a passage that can answer</small></label>
@@ -179,7 +180,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
 const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 let COMPS=[];
 function opts(){const comps=COMPS.filter(c=>$('#c_'+c.name).checked).map(c=>c.name);
- return {exact:$('#o_exact').checked,title_first:$('#o_title').checked,shape_check:$('#o_shape').checked,evidence:$('#o_evid').checked,writer:$('#o_writer').checked,
+ return {mode:$('#o_synth').checked?'synthesize':'passage',exact:$('#o_exact').checked,title_first:$('#o_title').checked,shape_check:$('#o_shape').checked,evidence:$('#o_evid').checked,writer:$('#o_writer').checked,
   candidates:+$('#o_cand').value,max_words:+$('#o_words').value,components:comps.length===COMPS.length?null:comps}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on')});
 $('#o_cand').oninput=e=>$('#v_cand').textContent=e.target.value;$('#o_words').oninput=e=>$('#v_words').textContent=e.target.value;
