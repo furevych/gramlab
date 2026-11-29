@@ -1327,3 +1327,24 @@ Questions pasted from the laptop showed four distinct failures; three were routi
 
 `/api/debug` (POST question) returns the parse, the by-name pool with bio scores and lead sentences — what made the
 afternoon's diagnosis possible on the laptop without a shell.
+
+## Synthesis, facts, pathways and the scan loop (2026-11-29, afternoon)
+
+- **Facts** (`gramlab/system/facts.py`): typed relations read from descriptive prose — is_a, role, class, alias,
+  treats, mechanism, affects (verb kept, grouped: inhibits / activates / required for / cofactor for / found in …),
+  causes, deficiency/excess causes, caution, number — merged across sources by canonical object (spelling, synonyms,
+  containment), with support (distinct sources), polarity (disputed when sources disagree) and certainty from hedges.
+  Five-source metformin demo: class biguanide [2], used for type 2 diabetes [2], nausea/vomiting/lactic acidosis
+  (rare) [2 each], kidney disease caution [2], doses 500–2550 mg, half-life 6.2 h — every line traceable to a sentence.
+- **Synthesis mode** in the chat/app: facts + verb records over the subject's own article (all passages, across shards)
+  and passages that pass a relevance gate; namesake titles excluded; "stated by more than one article" before
+  "stated once".
+- **Pathway questions** ("how does magnesium affect the nervous system"): general facts → intermediates with their own
+  article → facts reaching the target. Toy corpus: Mg inhibits NMDA receptor → found in neurons / involved in synaptic
+  plasticity; Mg required for the Na/K pump → required for nerve impulse conduction.
+- **Scan loop** (`scan.py`, `/api/scan`): 12 questions, scorecard logged per revision; baseline on the lead-only index
+  fact recall 0.17 — 5 rows are data gaps (missing articles), the medical rows fail because leads do not contain side
+  effects or mechanisms. Hence the **medical full-text shard** (kaggle_medwiki: `--domain medical`, whole articles in
+  100-word passages, loaded as `bm25_med/` beside the general index through `MultiIndex`). Running on Kaggle.
+- Coreference: he/she never resolve to a place or organisation; the most recent *person* beats the most recent name
+  ("Lincoln … the United States. He led" → Lincoln). "United" inside "United States" is no longer a verb.

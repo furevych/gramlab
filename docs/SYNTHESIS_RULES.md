@@ -117,3 +117,30 @@ score = support × tier × informativeness × aboutness, where
 3. Source tier and recency fields in the passage store (3.2, 3.6) — needs the ingester to write them.
 4. ContextEstimator score per passage exposed to the synthesizer (1.1, 4.2) — currently graph salience.
 5. Evaluation set: 30 subjects × (expected statements with sources) to measure precision and support recall.
+
+## 8. Pathway questions — "how does X affect Y"
+
+The procedure, each step a fact with a source (implemented in `gramlab/system/synth.py`, `Pathfinder`):
+
+1. **General knowledge of X**: facts from X's own article (all indexed passages) and from passages about X —
+   `is_a`, `class`, `affects` (regulates / inhibits / required for / cofactor for / found in …, verb kept and
+   grouped into classes), `causes`, `deficiency causes`.
+2. **Related systems**: the objects of X's `affects` / `mechanism` / `causes` facts that have an article of their own
+   (NMDA receptor, sodium-potassium pump, calcium channel …) — at most 8, by support.
+3. **Specific path**: for each intermediate Z, facts about Z whose object or sentence names the target Y (Y expanded
+   by a small body-system vocabulary: nervous → neuron, synaptic, nerve, brain …). A path is `X —r1→ Z —r2→ Y`.
+4. **Answer**: direct statements X→Y first (rare), then paths ranked by the weaker hop's support, each hop with its
+   source; then what was read and which intermediates were tried, so a missing path is visibly a data gap.
+
+Rules that keep it honest: a clause split off a sentence inherits that sentence's subject (never the default);
+facts about an intermediate count only from its own article or sentences that name it; generic words (system,
+body, human) never match a target; "X deficiency causes" is filed under the deficiency, not under X.
+
+## 9. The scan loop
+
+`gramlab/system/scan.py` (also `POST /api/scan`): 12 fixed questions with checkable expectations (exact article
+title, `relation:object` facts, forbidden objects, minimum support). Each run appends a scorecard line to
+`gramlab-data/scan_log.jsonl` with the git revision. A row that fails because the article is absent from the index is
+marked `DATA` and goes to the data queue (full-text shard, Wikidata, PubMed); a row that fails with the article present
+is a rules problem. A change is accepted when no untargeted row gets worse. Baseline 2026-11-29 14:52 (lead-only
+index): article-right 0.82 (substring; 0.6 on the exact-title check), fact recall 0.17, junk 2, 60 s.
