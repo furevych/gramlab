@@ -142,8 +142,11 @@ class Lemmatizer:
         return self
 
     def _pick(self, cands, default):
+        known = getattr(self, "known", None)          # older pickles (before the vocabulary check) have no `known`
+        if not known:
+            return default
         for cnd in cands:
-            if cnd in self.known:
+            if cnd in known:
                 return cnd
         return default
 
