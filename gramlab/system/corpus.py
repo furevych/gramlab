@@ -68,18 +68,23 @@ def iter_pubmed(path, max_docs=None):
                 return
 
 
-def iter_wikibio(max_docs=None, split="train"):
-    """Hugging Face wiki_bio: target_text = first paragraph(s); input_text.table = infobox."""
-    from datasets import load_dataset
-    ds = load_dataset("wiki_bio", split=split, streaming=True)
+WIKIBIO_PARQUET = "https://huggingface.co/datasets/wiki_bio/resolve/refs%2Fconvert%2Fparquet/default/train/0000.parquet"
+
+
+def iter_wikibio(path_or_url=WIKIBIO_PARQUET, max_docs=None):
+    """Hugging Face wiki_bio, parquet export (the dataset script is no longer supported): target_text = first
+    paragraph(s); input_text.table = infobox."""
+    import pandas as pd
+    df = pd.read_parquet(path_or_url)
     n = 0
-    for d in ds:
-        text = d["target_text"].strip()
+    for _, d in df.iterrows():
+        text = str(d["target_text"]).strip()
         if len(text) < 200:
             continue
-        box = d["input_text"]["table"]
-        name = next((v for k, v in zip(box["column_header"], box["content"]) if k == "name"), "")
-        yield {"id": f"wikibio:{n}", "source": "wikibio", "title": name, "text": text, "meta": {"infobox": dict(zip(box["column_header"][:12], box["content"][:12]))}}
+        box = d["input_text"]["table"] if isinstance(d["input_text"], dict) else {}
+        headers = list(box.get("column_header", [])); content = list(box.get("content", []))
+        name = next((v for k, v in zip(headers, content) if k == "name"), "")
+        yield {"id": f"wikibio:{n}", "source": "wikibio", "title": str(name), "text": text, "meta": {"infobox": dict(zip(headers[:12], content[:12]))}}
         n += 1
         if max_docs and n >= max_docs:
             return
