@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import threading
 import time
 import webbrowser
@@ -97,7 +98,9 @@ class Handler(BaseHTTPRequestHandler):
                 ensure_loaded(body.get("model"))
                 return self._send(200, {"writer": STATE["writer_name"]})
         except Exception as e:
-            return self._send(500, {"error": f"{type(e).__name__}: {e}"})
+            import traceback
+            tb = traceback.format_exc().strip().splitlines()
+            return self._send(500, {"error": f"{type(e).__name__}: {e}", "where": tb[-6:-1]})
         return self._send(404, {"error": "not found"})
 
 
