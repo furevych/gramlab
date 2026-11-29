@@ -431,7 +431,7 @@ BIO = re.compile(r"\((?:born|c\.|\d{1,2} \w+ \d{3,4}|\d{3,4}\s*[–-]\s*\d{3,4}|
 
 
 PROFESSIONS = BIO.pattern.split("(?:was|is) an? (?:[A-Za-z-]+ ){0,4}(?:", 1)[1].rsplit(")", 1)[0]
-PROFESSION_SET = set(PROFESSIONS.split("|")) | {"man", "woman", "person", "figure", "member", "founder", "owner", "head", "chairman", "chairwoman",
+PROFESSION_SET = set(PROFESSIONS.split("|")) | {"man", "woman", "person", "figure", "member", "founder", "owner", "chairman", "chairwoman",
                                                  "ceo", "executive", "official", "diplomat", "ambassador", "governor", "mayor", "senator", "congressman",
                                                  "congresswoman", "representative", "chancellor", "secretary", "commander", "captain", "lieutenant",
                                                  "colonel", "major", "sergeant", "pilot", "astronaut", "sailor", "nun", "rabbi", "imam", "cardinal",
@@ -461,7 +461,7 @@ NOT_A_PERSON_NOUNS = {"surname", "name", "disambiguation", "film", "movie", "son
                       "committee", "commission", "board", "court", "tribunal", "institute", "academy", "society", "association", "union", "federation",
                       "alliance", "coalition", "movement", "campaign", "project", "programme", "scheme", "plan", "policy", "strategy", "doctrine"}
 HEAD = re.compile(r"\b(?:is|was|are|were) (?:an?|the) ((?:[A-Za-z0-9][A-Za-z0-9'-]*[ ,]+){0,7}?)([A-Za-z](?:[A-Za-z'-]*[A-Za-z])?)(?=\s*(?:[,.;:(]|(?:who|that|which|from|in|at|for|and|known|best|born|serving|based|of|with|whose|by|about|under|on|to|as|"
-                  r"between|during|after|before|since|until|into|over|owned|named|located|founded|written|directed|produced|released|designed|built|made|used|played|hosted|published|held|established|formed|created)\b|$))", re.I)
+                  r"between|during|after|before|since|until|into|over|owned|named|located|founded|written|directed|produced|released|designed|built|made|used|played|hosted|published|held|established|formed|created|following|starring|featuring|chronicling|depicting|describing|covering|listing|documenting|set|telling)\b|$))", re.I)
 
 
 def bio_score(text):
@@ -469,13 +469,18 @@ def bio_score(text):
     2: the first sentence's 'X is a/an … <head>' has a person head noun (statesman, physicist, actor …) or says 'born'.
     Judged on the first sentence, so a surname page that lists physicists does not count as a physicist."""
     first = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])", text.strip(), maxsplit=1)[0][:260]
+    if re.match(r"(?:The|A|An|This|These|Here)\b", first) and not re.match(r"The (?:Rt\.?|Right|Most|Very|Reverend|Honourable|Hon\.?)\b", first):
+        return 0                                              # "The president of Mexico is…", "This is a list of…": not a biography
     m = HEAD.search(first)
     if m:
         head = m.group(2).lower().rstrip("s") if m.group(2).lower() not in PROFESSION_SET else m.group(2).lower()
         head2 = m.group(2).lower()
         if head2 in NOT_A_PERSON_NOUNS or head in NOT_A_PERSON_NOUNS:
             return 0
-        if head2 in PROFESSION_SET or head in PROFESSION_SET or head2.endswith(("ist", "ian", "woman", "men", "ess")):
+        # "is a documentary film following American heiress Paris Hilton": the phrase is about the film, not the heiress
+        if any(w.lower().rstrip("s") in NOT_A_PERSON_NOUNS or w.lower() in NOT_A_PERSON_NOUNS for w in re.findall(r"[A-Za-z]+", m.group(1))):
+            return 0
+        if head2 in PROFESSION_SET or head in PROFESSION_SET or (len(head2) >= 6 and head2.endswith(("ist", "ian", "woman", "men", "ess")) and head2 not in ("list", "process", "progress", "access", "success", "business", "address", "witness", "fortress", "princess", "wilderness", "christian", "italian", "canadian")):
             # a company can also be "a producer and distributor": the title-ish subject before the verb must not name one
             subj = first[:m.start()]
             if re.search(r"\b(Films?|Media|Records|Studios?|Pictures|Entertainment|Productions?|Company|Corporation|Inc\.?|Ltd\.?|Group|Band|Orchestra|Label|Television|Network|Publishing|Press|Brothers|Limited|LLC|GmbH|Industries|Motors|Airlines|Bank)\b", subj):
