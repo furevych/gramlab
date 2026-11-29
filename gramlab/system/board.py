@@ -99,8 +99,8 @@ class Entities(Component):
 
 class ContextEstimator(Component):
     """analysis -> what the text is about: ranked entities. Learned scorer where a model is given, else roles."""
-    name, version, reads, writes = "context", "centering-learned", ("analysis",), "about"
-    benchmark_name, benchmark_value, benchmark_date = "title test top-1 (bio/news/voyage/how-to), vs counting", "0.74/0.54/0.74/0.54 vs 0.64/0.51/0.61/0.49", "2026-11-28"
+    name, version, reads, writes = "context", "centering-learned-scalefree", ("analysis",), "about"
+    benchmark_name, benchmark_value, benchmark_date = "title test top-1 (bio/news/voyage/how-to); Persuasion book top-1", "0.78/0.47/0.72/0.40; Anne", "2026-11-29"
 
     def __init__(self, model_path=None, k=10):
         self.model = pickle.load(open(model_path, "rb")) if model_path and Path(model_path).exists() else None

@@ -1196,3 +1196,16 @@ level-5 vital articles missing). Every retrieval number since run 7, and every c
 
 Fix: `fetch_wikipedia.py --fill_from 20220301` streams the 2023 dump, then the complete 2022-03 snapshot, adding every
 title the first lacks. `gramlab-fullwiki` V2 (run 27) launched; the dense index (run 26) will be rebuilt on it.
+
+## Aboutness on a whole book — scale-free features (2026-11-29, local)
+
+Diagnosis of "Anne missing from the book's top-10": she is the most-mentioned entity by far (1,653 mentions, 865 as
+actor; Sir Walter 1,292), but the learned scorer's features were raw counts (mentions in the first n/10 sentences,
+role counts), trained on 50-sentence AMALGUM documents. On a 2,900-sentence book the "early" count of a name from
+chapter 1 ("Elliot", 78) outweighed everything — a length-scale artefact, not a coreference failure.
+Features are now fractions of the entity's own mentions (+ spread, share, log total). Retrained on AMALGUM:
+title test bio 0.78 / news 0.47 / voyage 0.72 / how-to 0.40 (was 0.74/0.54/0.74/0.54; ±5 is split noise on 100 docs);
+**Persuasion, whole book: Anne, Sir Walter Elliot, Mr Wentworth, Russell, Charles Musgrove, Elliot, Mary, Elizabeth** —
+the cast, in order. Shipped as models/about.pkl; the corpus notebook retrains it with biographies on its next run.
+Also at the source: records whose "action" is a capitalised token inside a name (Manchester United → unite) or not
+a WordNet verb (quite, twice) are no longer created.

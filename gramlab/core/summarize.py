@@ -194,9 +194,13 @@ class Analysis:
         out = {}
         tot = max(len(self.mentions), 1)
         for eid, c in f.items():
-            out[eid] = {"actor": c["actor"], "patient": c["patient"], "other": c["other"], "source": c["source"], "first": c["first"],
-                        "early": c["early"], "late": c["late"], "spread": len(seen[eid]) / max(n, 1), "share": sum(c[r] for r in ROLE_W) / tot,
-                        "is_name": float(self.reg.kind[eid] == "name"), "log_total": float(np.log1p(sum(c[r] for r in ROLE_W)))}
+            m = max(sum(c[r] for r in ROLE_W), 1)
+            # scale-free: role and position features are fractions of the entity's own mentions, so a scorer trained on
+            # 50-sentence documents transfers to a 3,000-sentence book (raw counts made "Elliot" outrank Anne on Persuasion)
+            out[eid] = {"actor": c["actor"] / m, "patient": c["patient"] / m, "other": c["other"] / m, "source": c["source"] / m,
+                        "first": float(c["first"] > 0), "early": c["early"] / m, "late": c["late"] / m,
+                        "spread": len(seen[eid]) / max(n, 1), "share": m / tot,
+                        "is_name": float(self.reg.kind[eid] == "name"), "log_total": float(np.log1p(m))}
         return out
 
     def about(self, method="graph", k=5, model=None):
