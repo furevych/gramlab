@@ -33,16 +33,45 @@ def main():
     ap.add_argument("--lead_only", type=int, default=0, help="keep only the first paragraph, cut to this many words (index-only dumps)")
     ap.add_argument("--stream", action="store_true", help="stream even without --max_articles (no 20 GB cache)")
     ap.add_argument("--min_words", type=int, default=60)
+    ap.add_argument("--fill_from", default="", help="second snapshot (e.g. 20220301) streamed after the first; adds titles the first lacks. "
+                    "The 20231101 dump on the Hub is missing thousands of major articles (Roman Empire, Paris, Gravity ...).")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     from datasets import load_dataset
     name = f"{args.snapshot}.{args.lang}"
-    stream = bool(args.max_articles or args.skip or args.stream)
+    stream = bool(args.max_articles or args.skip or args.stream or args.fill_from)
     print(f"[fetch] wikimedia/wikipedia {name} (streaming={stream}) ...", flush=True)
     ds = load_dataset("wikimedia/wikipedia", name, split="train", streaming=stream)
     t0 = time.time(); n = kept = words = skipped = 0
+    seen_titles = set()
+
+    def sources():
+        yield ds
+        if args.fill_from:
+            fname = f"{args.fill_from}.{args.lang}"
+            print(f"[fetch] filling gaps from {fname} ({kept:,} titles so far) ...", flush=True)
+            for repo in ("wikimedia/wikipedia", "legacy-datasets/wikipedia", "wikipedia"):
+                try:
+                    d2 = load_dataset(repo, fname, split="train", streaming=True)
+                    it = iter(d2); first = next(it)                 # fail here, not mid-stream
+                except Exception as e:
+                    print(f"[fetch] {repo} {fname}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+                    continue
+                import itertools
+                yield itertools.chain([first], it)
+                return
+
+    def rows():
+        for src in sources():
+            for r in src:
+                yield r
+
     with open(args.out, "w", encoding="utf-8") as fh:
-        for r in ds:
+        for r in rows():
+            if args.fill_from:
+                if r["title"] in seen_titles:
+                    continue
+                seen_titles.add(r["title"])
             n += 1
             text = clean(r["text"])
             if keep(r["title"], text, args.min_words):
