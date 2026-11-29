@@ -1,0 +1,98 @@
+"""Your own material: add an article (pasted text, a text/markdown file, or a Wikipedia title/URL) to a personal shard
+that the app searches beside the general index and the domain shards. No retraining: the tagger, linker and typer
+are trained on treebanks, not on the corpus; new text only needs indexing, and facts/records are read at question
+time.
+
+    python -m gramlab.system.local add --title "Magnesium" --wiki            # fetch the Wikipedia article
+    python -m gramlab.system.local add --title "My notes" --file notes.txt
+    python -m gramlab.system.local add --url https://en.wikipedia.org/wiki/Potassium
+    POST /api/add  {"title": ..., "text": ...}  |  {"wiki": "Magnesium"}  |  {"url": ...}
+
+Documents live in <data>/user/docs.jsonl (one line per document: title, text, source, added); the shard
+<data>/bm25_user/ is rebuilt from them (seconds for hundreds of articles) and reloaded without a restart. Removing a
+document: `local forget --title X` deletes its line and rebuilds. Full text is kept — the 100-word cut applies only to
+the general index.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.parse
+import urllib.request
+
+
+def user_dir(d):
+    p = d / "user"; p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def docs_path(d):
+    return user_dir(d) / "docs.jsonl"
+
+
+def read_docs(d):
+    p = docs_path(d)
+    if not p.exists():
+        return []
+    return [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+
+
+def write_docs(d, docs):
+    with open(docs_path(d), "w", encoding="utf-8") as f:
+        for r in docs:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def fetch_wikipedia(title_or_url: str, lang="en"):
+    """Plain-text extract of one Wikipedia article through the public API (CC BY-SA; the source URL is kept)."""
+    m = re.match(r"https?://(\w+)\.wikipedia\.org/wiki/(.+)$", title_or_url.strip())
+    if m:
+        lang, title = m.group(1), urllib.parse.unquote(m.group(2)).replace("_", " ")
+    else:
+        title = title_or_url.strip()
+    q = urllib.parse.urlencode({"action": "query", "prop": "extracts", "explaintext": 1, "redirects": 1, "format": "json", "titles": title})
+    req = urllib.request.Request(f"https://{lang}.wikipedia.org/w/api.php?{q}", headers={"User-Agent": "gramlab/0.1 (personal research tool)"})
+    data = json.load(urllib.request.urlopen(req, timeout=30))
+    pages = data.get("query", {}).get("pages", {})
+    for pid, page in pages.items():
+        if pid == "-1" or not page.get("extract"):
+            raise ValueError(f"no Wikipedia article titled '{title}'")
+        text = re.sub(r"\n==+ (?:See also|References|External links|Further reading|Notes|Bibliography|Sources)[^\n]*\n.*$", "", page["extract"], flags=re.S)
+        text = re.sub(r"\n==+ ([^=\n]+?) ==+\n", r"\n\1.\n", text)          # section headings become short lines
+        return page["title"], text.strip(), f"https://{lang}.wikipedia.org/wiki/{urllib.parse.quote(page['title'].replace(' ', '_'))}"
+    raise ValueError(f"no Wikipedia article titled '{title}'")
+
+
+def add_document(d, title: str, text: str, source: str = "", replace=True):
+    docs = read_docs(d)
+    if replace:
+        docs = [r for r in docs if r["title"] != title]
+    docs.append({"title": title, "text": text, "source": source, "added": time.strftime("%Y-%m-%d %H:%M"), "words": len(text.split())})
+    write_docs(d, docs)
+    return rebuild(d, docs)
+
+
+def forget(d, title: str):
+    docs = [r for r in read_docs(d) if r["title"] != title]
+    write_docs(d, docs)
+    return rebuild(d, docs)
+
+
+def rebuild(d, docs=None):
+    """Rebuild the personal shard from docs.jsonl: full text, ~100-word passages, consecutive per article."""
+    from ..retrieval import BM25Index, split_passages
+    docs = read_docs(d) if docs is None else docs
+    out = d / "bm25_user"
+    if not docs:
+        for f in out.glob("*") if out.exists() else []:
+            f.unlink()
+        return {"documents": 0, "passages": 0}
+    pairs = []
+    for r in docs:
+        pairs += [(r["title"], p) for p in split_passages(r["text"], max_words=100, min_words=10) if len(p.split()) >= 5]
+    import contextlib, io
+    with contextlib.redirect_stdout(io.StringIO()):
+        BM25Index.build(pairs, str(out), log_every=10 ** 9)
+    return {"documents": len(docs), "passages": len(pairs), "shard": str(out)}

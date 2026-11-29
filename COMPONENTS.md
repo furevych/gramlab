@@ -50,3 +50,12 @@ negated sentence 1. Latency ≈ 1.3 s for the first call (model load), milliseco
 - **linker precision** is the ceiling for the skeleton and the writer (live 0.854 F1; passives 0.78).
 - **entities**: nominal → name linking ("the bank" → Northfield Bank), status on refused/failed events.
 - **memory**: HRR scratchpad per context for partial probes (run 22), behind the key index.
+
+## Your own material (`gramlab/system/library.py`)
+
+`python -m gramlab.system.local add --title "Magnesium" --wiki` · `add --url https://en.wikipedia.org/wiki/Potassium` ·
+`add --title "Notes" --file notes.txt` · `library` · `forget --title X`; in the app: the **My material** tab
+(fetch by Wikipedia title/URL, or paste text). Documents are kept in full in `<data>/user/docs.jsonl`; the personal
+shard `bm25_user/` (sentence-aligned ~100-word passages) is rebuilt in seconds and reloaded on the next question, and
+is searched beside the general index and the domain shards with a slight preference. No retraining: the tagger,
+linker and typer are treebank-trained; facts and records are read from the new text at question time.

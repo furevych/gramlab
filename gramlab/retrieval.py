@@ -60,17 +60,47 @@ def cut_words(text: str, max_words: int) -> str:
     return " ".join(head) + " ..."
 
 
+_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
+
+
+def split_passages(text, max_words=100, min_words=20):
+    """Consecutive sentence-aligned windows of about max_words over the whole text — nothing is dropped. A paragraph
+    longer than the budget becomes several passages; short paragraphs are merged with the next until min_words."""
+    buf, n = [], 0
+    for para in text.split("\n"):
+        para = para.strip()
+        if not para:
+            continue
+        for sent in _SENT_SPLIT.split(para):
+            w = len(sent.split())
+            if n and n + w > max_words:
+                yield " ".join(buf); buf, n = [], 0
+            buf.append(sent); n += w
+            if w > max_words:                                   # one very long sentence: hard cut
+                yield cut_words(" ".join(buf), max_words); buf, n = [], 0
+    if buf and (n >= min_words or True):
+        yield " ".join(buf)
+
+
 def iter_wiki_passages(path, max_words=100, per_doc=1, min_words=20):
-    """{"title","text"} per line (scripts/fetch_wikipedia.py output) -> (title, passage) pairs."""
+    """{"title","text"} per line (scripts/fetch_wikipedia.py output) -> (title, passage) pairs. per_doc=1 keeps the lead
+    paragraph cut to max_words (the general index); per_doc>1 walks the whole text in sentence-aligned windows."""
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             r = json.loads(line)
+            if per_doc <= 1:
+                for para in r["text"].split("\n"):
+                    para = para.strip()
+                    if len(para.split()) < min_words:
+                        continue
+                    yield r["title"], cut_words(para, max_words)
+                    break
+                continue
             n = 0
-            for para in r["text"].split("\n"):
-                para = para.strip()
-                if len(para.split()) < min_words:
+            for passage in split_passages(r["text"], max_words, min_words):
+                if len(passage.split()) < min(min_words, 10):
                     continue
-                yield r["title"], cut_words(para, max_words)
+                yield r["title"], passage
                 n += 1
                 if n >= per_doc:
                     break

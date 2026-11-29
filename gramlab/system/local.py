@@ -55,7 +55,7 @@ def load(models=True, index=True, writer=None):
         for sd in sorted(d.glob("bm25_*")):
             if (sd / "weights.npz").exists():
                 try:
-                    shards.append((sd.name[5:], _B.load(str(sd)), 1.15))
+                    shards.append((sd.name[5:], _B.load(str(sd)), 1.3 if sd.name == "bm25_user" else 1.15))
                 except Exception as e:
                     print(f"note: shard {sd.name} not loaded ({type(e).__name__}: {e})", file=sys.stderr)
         if shards:
@@ -80,9 +80,33 @@ def main(argv=None):
     c = sub.add_parser("chat"); c.add_argument("--writer", default=None)
     r = sub.add_parser("read"); r.add_argument("path"); r.add_argument("--writer", default=None); r.add_argument("--chapters", type=int, default=None)
     sub.add_parser("status")
+    ad = sub.add_parser("add", help="add your own material to the personal shard (no retraining needed)")
+    ad.add_argument("--title", default=None); ad.add_argument("--file", default=None); ad.add_argument("--wiki", action="store_true", help="fetch the Wikipedia article titled --title")
+    ad.add_argument("--url", default=None, help="a Wikipedia URL")
+    fg = sub.add_parser("forget", help="remove a document from the personal shard"); fg.add_argument("--title", required=True)
+    sub.add_parser("library", help="list the documents in the personal shard")
     e = sub.add_parser("eval", help="fixed end-to-end question set: title hit and answer hit"); e.add_argument("--file", default=None); e.add_argument("--writer", default=None)
     args = ap.parse_args(argv)
 
+    if args.cmd in ("add", "forget", "library"):
+        from . import library as lib
+        d = data_dir()
+        if args.cmd == "library":
+            for r in lib.read_docs(d):
+                print(f"  {r['title']}  ({r['words']} words, {r['added']}, {r.get('source') or 'pasted'})")
+            return
+        if args.cmd == "forget":
+            print(lib.forget(d, args.title)); return
+        if args.url or args.wiki:
+            title, text, src = lib.fetch_wikipedia(args.url or args.title)
+        elif args.file:
+            title = args.title or Path(args.file).stem
+            text = Path(args.file).read_text(encoding="utf-8", errors="replace"); src = str(Path(args.file).resolve())
+        else:
+            sys.exit("give --file, --wiki (with --title) or --url")
+        print(f"adding '{title}' ({len(text.split())} words) from {src}")
+        print(lib.add_document(d, title, text, src))
+        return
     if args.cmd == "eval":
         import re
         from ..retrieval import clean_title

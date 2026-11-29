@@ -132,6 +132,32 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE["ask_lock"]:
                     d = inspect(chat, fr, body.get("subject", ""))
                 return self._send(200, {"text": d.render(), "slots": {k: [list(x) for x in v] for k, v in d.slots.items()}, "missing": d.missing, "read": d.read})
+            if self.path == "/api/add":
+                # your own material: paste text, or a Wikipedia title/URL; indexed into bm25_user and reloaded at once
+                from . import library as lib
+                d = data_dir()
+                try:
+                    if body.get("wiki") or body.get("url"):
+                        title, text, src = lib.fetch_wikipedia(body.get("url") or body.get("wiki"))
+                    else:
+                        title, text, src = (body.get("title") or "").strip(), (body.get("text") or "").strip(), body.get("source", "pasted")
+                        if not title or len(text.split()) < 5:
+                            return self._send(400, {"error": "need a title and some text"})
+                    info = lib.add_document(d, title, text, src)
+                except Exception as e:
+                    return self._send(400, {"error": f"{type(e).__name__}: {e}"})
+                with STATE["lock"]:
+                    STATE["chat"] = None                       # reload with the new shard on the next question
+                return self._send(200, {"added": title, "words": len(text.split()), "source": src, **info})
+            if self.path == "/api/library":
+                from . import library as lib
+                return self._send(200, {"documents": lib.read_docs(data_dir())})
+            if self.path == "/api/forget":
+                from . import library as lib
+                info = lib.forget(data_dir(), body.get("title", ""))
+                with STATE["lock"]:
+                    STATE["chat"] = None
+                return self._send(200, info)
             if self.path == "/api/writer":
                 ensure_loaded(body.get("model"))
                 return self._send(200, {"writer": STATE["writer_name"]})
@@ -182,10 +208,18 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <select id="o_upto"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select>
 </aside>
 <main>
- <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button></nav>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button></nav>
  <section id="chat" class="on">
   <div id="log"></div>
   <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
+ </section>
+ <section id="library">
+  <p class="mut">Add your own articles. They go into a personal shard searched beside Wikipedia and the domain shards — full text, no retraining. Fetch a Wikipedia article by title or URL, or paste any text.</p>
+  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title or URL, e.g. Magnesium or https://en.wikipedia.org/wiki/Potassium"><button id="lib_fetch">Fetch & add</button></div>
+  <input type="text" id="lib_title" placeholder="title for pasted text" style="width:100%;margin:6px 0">
+  <textarea id="lib_text" rows="8" style="width:100%" placeholder="paste text here"></textarea>
+  <div><button id="lib_add">Add pasted text</button></div>
+  <h2>In the library</h2><div id="lib_list" class="mut">…</div>
  </section>
  <section id="analyze">
   <textarea id="txt" rows="8" placeholder="paste a paragraph, an abstract, a chapter…"></textarea>
@@ -207,6 +241,11 @@ async function status(){const s=await (await fetch('/api/status')).json();COMPS=
  $('#comps').innerHTML=s.components.map(c=>`<label class="row"><input type="checkbox" id="c_${c.name}" ${c.name==='writer'?'':'checked'}> ${c.name}<small title="${esc(c.benchmark)}">${esc(c.value??'')}</small></label>`).join('');
  $('#board_out').innerHTML=`<table><tr><th>component</th><th>version</th><th>reads → writes</th><th>benchmark</th><th>value</th><th>date</th></tr>`+s.components.map(c=>`<tr><td>${c.name}</td><td>${esc(c.version)}</td><td>${esc(c.reads.join(','))||'-'} → ${esc(c.writes)}</td><td>${esc(c.benchmark)}</td><td>${esc(c.value??'')}</td><td>${esc(c.date)}</td></tr>`).join('')+'</table>'}
 function add(cls,html){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
+async function post(u,b){return await (await fetch(u,{method:'POST',body:JSON.stringify(b||{})})).json()}
+async function libList(){try{const r=await post('/api/library',{});$('#lib_list').innerHTML=(r.documents||[]).map(d=>`<div>${esc(d.title)} <small>(${d.words} words · ${esc(d.added)} · ${esc(d.source||'pasted')})</small> <button data-f="${esc(d.title)}">remove</button></div>`).join('')||'nothing yet';
+ $('#lib_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/forget',{title:b.dataset.f});libList();});}catch(e){$('#lib_list').textContent=String(e);}}
+async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
+document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();});
 async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
  const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
  if(r.error){w.innerHTML=`<span class="dir-reversed">${esc(r.error)}</span>`;return}
