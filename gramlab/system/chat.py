@@ -79,7 +79,7 @@ class Chat:
     def retrieve(self, q, k):
         return self.index.retrieve(q, k=k, max_words=self.max_words) if self.index is not None else []
 
-    def by_name(self, name, limit=80, scan=600):
+    def by_name(self, name, limit=80, scan=2500):
         """Articles whose title contains every word of `name` ("Churchill" -> Winston Churchill, Churchill (band),
         Churchill Downs ...), the most prominent first. Prominence = passages mentioning the full title; computed for up
         to `scan` titles (exact-key and short titles first, then BM25's favourites), no passage reads until the top
