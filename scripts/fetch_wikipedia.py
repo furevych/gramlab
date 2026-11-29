@@ -45,21 +45,39 @@ def main():
     t0 = time.time(); n = kept = words = skipped = 0
     seen_titles = set()
 
+    def parquet_source(repo, prefix):
+        """Stream a snapshot stored as parquet files in a Hub repo (the script-based 'wikipedia' dataset can no longer be
+        loaded, but legacy-datasets/wikipedia keeps data/20220301.en/*.parquet)."""
+        from huggingface_hub import list_repo_files
+        files = [f for f in list_repo_files(repo, repo_type="dataset") if f.startswith(prefix) and f.endswith(".parquet")]
+        if not files:
+            raise FileNotFoundError(f"no parquet under {prefix} in {repo}")
+        urls = [f"https://huggingface.co/datasets/{repo}/resolve/main/{f}" for f in sorted(files)]
+        print(f"[fetch] {repo}: {len(urls)} parquet files under {prefix}", flush=True)
+        return load_dataset("parquet", data_files=urls, split="train", streaming=True)
+
     def sources():
         yield ds
         if args.fill_from:
             fname = f"{args.fill_from}.{args.lang}"
             print(f"[fetch] filling gaps from {fname} ({kept:,} titles so far) ...", flush=True)
-            for repo in ("wikimedia/wikipedia", "legacy-datasets/wikipedia", "wikipedia"):
+            attempts = [
+                ("legacy-datasets/wikipedia (parquet)", lambda: parquet_source("legacy-datasets/wikipedia", f"data/{fname}/")),
+                ("wikipedia (parquet)", lambda: parquet_source("wikipedia", f"data/{fname}/")),
+                ("wikimedia/wikipedia", lambda: load_dataset("wikimedia/wikipedia", fname, split="train", streaming=True)),
+                ("graelo/wikipedia 20230601", lambda: load_dataset("graelo/wikipedia", f"20230601.{args.lang}", split="train", streaming=True)),
+            ]
+            for label, make in attempts:
                 try:
-                    d2 = load_dataset(repo, fname, split="train", streaming=True)
-                    it = iter(d2); first = next(it)                 # fail here, not mid-stream
+                    d2 = make(); it = iter(d2); first = next(it)                 # fail here, not mid-stream
                 except Exception as e:
-                    print(f"[fetch] {repo} {fname}: {type(e).__name__}: {str(e)[:120]}", flush=True)
+                    print(f"[fetch] {label}: {type(e).__name__}: {str(e)[:140]}", flush=True)
                     continue
                 import itertools
+                print(f"[fetch] filling from {label}", flush=True)
                 yield itertools.chain([first], it)
                 return
+            print("[fetch] WARNING: no fill source could be opened", flush=True)
 
     def rows():
         for src in sources():
