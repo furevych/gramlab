@@ -291,6 +291,14 @@ class LearnedLinker:
         return m
 
 
+_BARRIER = {":", ";", '"', "“", "”", "(", ")", "—", "--", "«", "»"}
+
+
+def _barrier(s, v, c):
+    lo, hi = (v, c) if v < c else (c, v)
+    return any(f in _BARRIER for f in s.forms[lo + 1:hi])
+
+
 class BackfillLinker:
     """Composite occupant: the learned linker's roles at its threshold; when exactly one role is
     asserted with confidence ≥ `confident`, the other role is filled from the model's own best
@@ -319,6 +327,12 @@ class BackfillLinker:
                     A = a
                 if A is not None and A == Pt:
                     A, Pt = (A, None) if pa >= pp else (None, Pt)
+                # a role does not cross a colon, semicolon, quote mark, bracket or dash between it and the verb
+                # ("the volume always opened: 'ELLIOT OF KELLYNCH HALL'" has no patient). GUM test: +0.4 precision.
+                if A is not None and _barrier(s, v, A):
+                    A = None
+                if Pt is not None and _barrier(s, v, Pt):
+                    Pt = None
                 evs.append(make_event(s, v, voice, A, Pt))
             out.append(evs)
         return out

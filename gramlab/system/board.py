@@ -67,8 +67,8 @@ class FrontEnd(Component):
 
 class Linker(Component):
     """sentences -> events per sentence (verb, actor span, patient span, voice, status). Failure: a slot is None."""
-    name, version, reads, writes = "linker", "hashed-logistic-backfill", ("sentences",), "events"
-    benchmark_name, benchmark_value, benchmark_date = "link F1, GUM test gold tags / live", "0.887 / 0.854", "2026-11-26"
+    name, version, reads, writes = "linker", "hashed-logistic-backfill+barrier", ("sentences",), "events"
+    benchmark_name, benchmark_value, benchmark_date = "link F1, GUM test gold tags / live", "0.885 / 0.854 (precision 0.894)", "2026-11-29"
 
     def __init__(self, path):
         from ..core.linker import BackfillLinker, LearnedLinker
