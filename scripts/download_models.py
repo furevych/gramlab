@@ -72,6 +72,17 @@ def main():
         except SystemExit:
             print("note: gramlab-medwiki output not available yet; skipping the medical shard")
         shutil.rmtree(tmp5, ignore_errors=True)
+    if a.medical and (a.refresh or not (D / "bm25_it" / "weights.npz").exists()):
+        tmp6 = D / "_dom"
+        try:
+            kaggle_output("gramlab-domains", tmp6)
+            for w in tmp6.rglob("weights.npz"):
+                name = w.parent.name                          # bm25_chemfood / bm25_finance / bm25_it
+                if (D / name).exists(): shutil.rmtree(D / name)
+                shutil.move(str(w.parent), str(D / name)); print("  ", name)
+        except SystemExit:
+            print("note: gramlab-domains output not available yet; skipping the domain shards")
+        shutil.rmtree(tmp6, ignore_errors=True)
     if a.dense:
         tmp4 = D / "_dense"; kaggle_output("gramlab-dense-index", tmp4)
         src = next((p.parent for p in tmp4.rglob("q.npy")), None)

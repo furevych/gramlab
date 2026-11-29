@@ -17,18 +17,34 @@ def clean(text: str) -> str:
 
 
 DOMAINS = {
+    "chemfood": re.compile(r"\b(?:is|was|are) (?:an? |the )?(?:[\w\-,]+ ){0,6}?(?:chemical elements?|elements?|chemical compounds?|compounds?|molecules?|ions?|alkaloids?|acids?|salts?|esters?|alcohols?|polymers?|minerals?|metals?|gas(?:es)?|isotopes?|reagents?|solvents?|catalysts?|reactions?|oxides?|hydrocarbons?|amino acids?|fatty acids?|carbohydrates?|sugars?|lipids?|steroids?|peptides?|nutrients?|vitamins?|dietary minerals?|foods?|foodstuffs?|fruits?|vegetables?|dish(?:es)?|beverages?|drinks?|spices?|herbs?|grains?|cereals?|legumes?|nuts?|seeds?|dairy products?|meats?|fish(?:es)?|oils?|diets?|cuisines?)\b", re.I),
+    "finance": re.compile(r"^(?:In (?:economics|finance|accounting|banking|macroeconomics|microeconomics|business|investing|taxation)\b)|\b(?:is|was|are) (?:an? |the )?(?:[\w\-,]+ ){0,6}?(?:compan(?:y|ies)|corporations?|banks?|insurers?|investment (?:firms?|banks?)|hedge funds?|asset managers?|stock exchanges?|exchanges?|currenc(?:y|ies)|cryptocurrenc(?:y|ies)|stock market index(?:es)?|indices|financial (?:instruments?|institutions?|markets?|crises|crisis|services?)|securit(?:y|ies)|bonds?|derivatives?|loans?|mortgages?|tax(?:es)?|tariffs?|subsid(?:y|ies)|economic (?:theor(?:y|ies)|concepts?|indicators?|polic(?:y|ies)|crises|crisis)|recessions?|depressions?|inflation|monetary polic(?:y|ies)|fiscal polic(?:y|ies)|central banks?|regulators?|accounting (?:standards?|principles?)|pension funds?|conglomerates?|retailers?|manufacturers?|airlines?|automakers?|brokerages?)\b", re.I),
+    "it": re.compile(r"^(?:In (?:computer science|computing|mathematics|statistics|machine learning|information theory|software engineering|cryptography|computational complexity theory)\b)|\b(?:is|was|are) (?:an? |the )?(?:[\w\-,]+ ){0,6}?(?:programming languages?|scripting languages?|markup languages?|query languages?|algorithms?|data structures?|protocols?|software|operating systems?|libraries|library|frameworks?|compilers?|interpreters?|databases?|database management systems?|file formats?|computer (?:architectures?|networks?|viruses|programs?)|web browsers?|search engines?|machine learning (?:models?|methods?|algorithms?|techniques?)|neural networks?|statistical (?:methods?|tests?|models?)|cryptographic (?:hash functions?|algorithms?|protocols?)|encryption (?:standards?|algorithms?)|network protocols?|standards?|specifications?|APIs?|microprocessors?|processors?|instruction set architectures?|version control systems?|cloud computing (?:platforms?|services?)|distributed (?:systems?|databases?)|integrated development environments?|text editors?|package managers?|build (?:systems?|tools?))\b", re.I),
     "medical": re.compile(r"\b(?:is|was|are) (?:an? |the )?(?:[\w\-,]+ ){0,6}?(?:medications?|medicines?|drugs?|pharmaceuticals?|antibiotics?|vaccines?|analgesics?|antidepressants?|antipsychotics?|anticoagulants?|steroids?|hormones?|enzymes?|neurotransmitters?|diseases?|disorders?|syndromes?|infections?|conditions?|illness(?:es)?|cancers?|tumou?rs?|carcinomas?|lymphomas?|leuk(?:a)?emias?|viruses?|bacteri(?:um|a)|pathogens?|parasites?|symptoms?|injur(?:y|ies)|fractures?|surger(?:y|ies)|procedures?|therap(?:y|ies)|treatments?|diagnos(?:is|tic)|vitamins?|nutrients?|organs?|glands?|bones?|muscles?|arteries|veins?|nerves?|tissues?|cells?|proteins?|genes?|receptors?|inhibitors?|agonists?|antagonists?|allerg(?:y|ies|ens?)|deficienc(?:y|ies)|poisoning|toxins?|anesthetics?|sedatives?|stimulants?|opioids?|supplements?)\b", re.I),
 }
 
 
-def in_domain(title: str, text: str, domain: str) -> bool:
-    """The lead paragraph says what the thing is; the domain decides on that sentence, never on the body."""
-    if not domain:
-        return True
-    rx = DOMAINS[domain]
+TITLE_HINT = {"medical": r"\((?:medication|drug|medicine|disease|disorder|syndrome|protein|gene|enzyme|anatomy|symptom)\)$",
+              "chemfood": r"\((?:chemistry|chemical|element|compound|food|fruit|dish|drink)\)$",
+              "finance": r"\((?:company|bank|economics|finance|currency|business)\)$",
+              "it": r"\((?:software|programming language|computing|computer science|protocol|algorithm|file format|database)\)$"}
+
+
+def domains_of(title: str, text: str, domains) -> list:
+    """Which of the requested domains the article belongs to; the lead's first two sentences decide, never the body."""
+    if not domains:
+        return [""]
     lead = next((p for p in text.split("\n") if len(p.split()) >= 20), text[:600])
-    first = re.split(r"(?<=[.!?])\s+(?=[A-Z])", lead, maxsplit=2)[:2]
-    return bool(rx.search(" ".join(first)[:400])) or bool(re.search(r"\((?:medication|drug|medicine|disease|disorder|syndrome|protein|gene|enzyme|anatomy|symptom)\)$", title))
+    first = " ".join(re.split(r"(?<=[.!?])\s+(?=[A-Z])", lead, maxsplit=2)[:2])[:400]
+    out = []
+    for d in domains:
+        if DOMAINS[d].search(first) or re.search(TITLE_HINT.get(d, r"$^"), title):
+            out.append(d)
+    return out
+
+
+def in_domain(title: str, text: str, domain: str) -> bool:
+    return bool(domains_of(title, text, [domain] if domain else []))
 
 
 def keep(title: str, text: str, min_words: int) -> bool:
@@ -50,7 +66,8 @@ def main():
     ap.add_argument("--min_words", type=int, default=60)
     ap.add_argument("--fill_from", default="", help="second snapshot (e.g. 20220301) streamed after the first; adds titles the first lacks. "
                     "The 20231101 dump on the Hub is missing thousands of major articles (Roman Empire, Paris, Gravity ...).")
-    ap.add_argument("--domain", default="", help="keep only articles whose lead says the thing is of this domain: medical")
+    ap.add_argument("--domain", default="", help="keep only articles whose lead says the thing is of this domain: medical | chemfood | finance | it; "
+                                                "a comma list writes one file per domain: --out data/wiki.jsonl -> data/wiki.medical.jsonl ...")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     from datasets import load_dataset
@@ -100,6 +117,12 @@ def main():
             for r in src:
                 yield r
 
+    domains = [d for d in args.domain.split(",") if d]
+    outs = {}
+    if len(domains) > 1:
+        base = args.out[:-6] if args.out.endswith(".jsonl") else args.out
+        outs = {d: open(f"{base}.{d}.jsonl", "w", encoding="utf-8") for d in domains}
+        per = {d: 0 for d in domains}
     with open(args.out, "w", encoding="utf-8") as fh:
         for r in rows():
             if args.fill_from:
@@ -108,7 +131,8 @@ def main():
                 seen_titles.add(r["title"])
             n += 1
             text = clean(r["text"])
-            if keep(r["title"], text, args.min_words) and in_domain(r["title"], text, args.domain):
+            hits = domains_of(r["title"], text, domains) if keep(r["title"], text, args.min_words) else []
+            if hits:
                 if skipped < args.skip:
                     skipped += 1
                     if skipped % 20000 == 0:
@@ -119,12 +143,18 @@ def main():
                     if not lead:
                         continue
                     text = " ".join(lead.split()[:args.lead_only])
-                fh.write(json.dumps({"title": r["title"], "text": text}, ensure_ascii=False) + "\n")
+                line = json.dumps({"title": r["title"], "text": text}, ensure_ascii=False) + "\n"
+                fh.write(line)
+                for d in hits:
+                    if d in outs:
+                        outs[d].write(line); per[d] += 1
                 kept += 1; words += len(text.split())
             if kept and kept % 20000 == 0:
                 print(f"[fetch] {kept:,} articles kept / {n:,} seen, {words/1e6:.1f}M words, {time.time()-t0:.0f}s", flush=True)
             if args.max_articles and kept >= args.max_articles:
                 break
+    for d, f in outs.items():
+        f.close(); print(f"[fetch] {d}: {per[d]:,} articles -> {f.name}")
     print(f"[fetch] done: {kept:,} articles, {words/1e6:.1f}M words -> {args.out} ({time.time()-t0:.0f}s)")
 
 
