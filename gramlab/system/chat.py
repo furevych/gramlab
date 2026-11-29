@@ -79,34 +79,29 @@ class Chat:
     def retrieve(self, q, k):
         return self.index.retrieve(q, k=k, max_words=self.max_words) if self.index is not None else []
 
-    def by_name(self, name, limit=80):
+    def by_name(self, name, limit=80, scan=600):
         """Articles whose title contains every word of `name` ("Churchill" -> Winston Churchill, Churchill (band),
-        Churchill Downs ...). Candidates come from two pools: the BM25 search for the name (leads that use the name
-        most — Abraham Lincoln's does, Lincoln Lewis's less) and the shortest titles containing it; the identity route
-        then keeps the biographical ones and ranks them by prominence."""
+        Churchill Downs ...), the most prominent first. Prominence = passages mentioning the full title; computed for up
+        to `scan` titles (exact-key and short titles first, then BM25's favourites), no passage reads until the top
+        `limit`. The identity route then keeps the biographical ones."""
         from ..retrieval import cut_words, analyze, clean_title
         bm = self.bm25
         if not hasattr(bm, "title_coverage"):
             return []
-        terms = analyze(name)
+        terms = [t for t in analyze(name) if len(t) > 1]
         if not terms:
             return []
-        want = set(terms)
-        ids = []
-        for score, i in bm.search(name, k=limit * 3):
-            if want <= set(analyze(clean_title(str(bm.titles[i])))):
-                ids.append(i)
         cov = bm.title_coverage(terms)
-        short = [i for i, c in sorted(cov.items(), key=lambda x: (-x[1], len(str(bm.titles[x[0]])), x[0])) if c >= 0.5][:limit]
-        seen = set(); out = []
-        for i in ids + short:
-            if i in seen:
-                continue
-            seen.add(i)
+        pool = [i for i, c in sorted(cov.items(), key=lambda x: (-x[1], len(str(bm.titles[x[0]]).split()), x[0])) if c >= 0.5]
+        if len(pool) > scan:                                      # keep BM25's favourites in the scanned set
+            fav = [i for _, i in bm.search(name, k=200) if i in cov and cov[i] >= 0.5]
+            pool = list(dict.fromkeys(fav + pool))[:scan]
+        prom = getattr(bm, "prominence", lambda t: 0)
+        ranked = sorted(pool, key=lambda i: -prom(bm.titles[i]))[:limit]
+        out = []
+        for i in ranked:
             p = self.index.passage(i); p["text"] = cut_words(p["text"], self.max_words); p["score"] = 50.0; p["index"] = i
             out.append(p)
-            if len(out) >= limit * 2:
-                break
         return out
 
     def route(self, q):
