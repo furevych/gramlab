@@ -42,6 +42,14 @@ class DenseIndex:
     def build(cls, bm25_dir, out_dir, device="cpu", batch=512, max_words=90, limit=None, log=print):
         from ..retrieval import cut_words
         enc = _encoder(device)
+        enc._gramlab_pool = None
+        try:
+            import torch
+            if device.startswith("cuda") and torch.cuda.device_count() > 1:
+                enc._gramlab_pool = enc.start_multi_process_pool([f"cuda:{i}" for i in range(torch.cuda.device_count())])
+                log(f"encoding on {torch.cuda.device_count()} GPUs")
+        except Exception as e:
+            log(f"single-device encode ({type(e).__name__}: {e})")
         os.makedirs(out_dir, exist_ok=True)
         titles = json.load(open(os.path.join(bm25_dir, "titles.json"), encoding="utf-8"))
         N = len(titles) if not limit else min(limit, len(titles))
@@ -55,14 +63,19 @@ class DenseIndex:
                     break
                 p = json.loads(line)
                 buf.append(p["title"] + ". " + cut_words(p["text"], max_words)); idx.append(i)
-                if len(buf) >= batch * 8:
+                if len(buf) >= batch * 32:
                     cls._flush(enc, buf, idx, q, scale, batch); buf, idx = [], []
                     done = i + 1
-                    if done % 102400 == 0:
+                    if done % 131072 == 0:
                         log(f"  {done:,}/{N:,} encoded, {done / (time.time() - t0):.0f}/s", flush=True) if log is print else log(f"  {done:,}/{N:,} encoded")
         if buf:
             cls._flush(enc, buf, idx, q, scale, batch)
         q.flush(); np.save(os.path.join(out_dir, "scale.npy"), scale)
+        if getattr(enc, "_gramlab_pool", None) is not None:
+            try:
+                enc.stop_multi_process_pool(enc._gramlab_pool)
+            except Exception:
+                pass
         meta = {"model": MODEL, "n": N, "dim": d, "max_words": max_words, "seconds": round(time.time() - t0, 1)}
         json.dump(meta, open(os.path.join(out_dir, "meta.json"), "w"))
         log(f"dense index: {N:,} × {d} int8 in {meta['seconds']}s -> {out_dir}")
@@ -70,7 +83,11 @@ class DenseIndex:
 
     @staticmethod
     def _flush(enc, buf, idx, q, scale, batch):
-        E = enc.encode(buf, batch_size=batch, convert_to_numpy=True, normalize_embeddings=True, show_progress_bar=False).astype(np.float32)
+        pool = getattr(enc, "_gramlab_pool", None)
+        if pool is not None:                                   # several GPUs: sentence-transformers multi-process encode
+            E = enc.encode_multi_process(buf, pool, batch_size=batch, normalize_embeddings=True).astype(np.float32)
+        else:
+            E = enc.encode(buf, batch_size=batch, convert_to_numpy=True, normalize_embeddings=True, show_progress_bar=False).astype(np.float32)
         s = np.abs(E).max(axis=1) / 127.0 + 1e-12
         q[idx[0]: idx[-1] + 1] = np.round(E / s[:, None]).astype(np.int8)
         scale[idx[0]: idx[-1] + 1] = s
