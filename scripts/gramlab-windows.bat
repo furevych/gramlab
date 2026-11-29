@@ -4,8 +4,11 @@ if not "%~1"=="inner" (
   exit /b
 )
 setlocal EnableDelayedExpansion
-set LOG=%USERPROFILE%\gramlab-data\gramlab.log
 if not exist "%USERPROFILE%\gramlab-data" mkdir "%USERPROFILE%\gramlab-data"
+REM stop a previous server first (it holds the log file and port 8765)
+for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":8765 " ^| findstr LISTENING') do taskkill /f /pid %%p >nul 2>&1
+set LOG=%USERPROFILE%\gramlab-data\gramlab.log
+(echo ===== gramlab local setup %DATE% %TIME% =====) > "%LOG%" 2>nul || set LOG=%USERPROFILE%\gramlab-data\gramlab-%RANDOM%.log
 echo ===== gramlab local setup %DATE% %TIME% ===== > "%LOG%"
 echo ===== gramlab local setup =====
 echo (log: %LOG%)
