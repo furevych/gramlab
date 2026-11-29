@@ -144,5 +144,9 @@ echo models ok >> "%LOG%"
 REM ---------- 7. Run ----------
 echo.
 echo Starting the gramlab app at http://127.0.0.1:8765  (close this window to stop it)
+for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":8765 " ^| findstr LISTENING') do (
+  echo stopping previous server pid %%p >> "%LOG%"
+  taskkill /f /pid %%p >nul 2>&1
+)
 echo app start >> "%LOG%"
 "!PY!" -m gramlab.system.app 2>> "%LOG%"
