@@ -84,9 +84,14 @@ class Entities(Component):
     name, version, reads, writes = "entities", "names-by-recency+nearest-name", ("sentences", "events"), "analysis"
     benchmark_name, benchmark_value, benchmark_date = "coreference, GUM test (ranker)", 0.549, "2026-11-26"
 
-    def __init__(self, linker: Linker, resolver=None):
+    def __init__(self, linker: Linker, resolver=None, typer_path=None):
         from ..core.summarize import Summarizer
-        self.S = Summarizer(linker.lk, None, resolver)
+        typer = None
+        if typer_path and Path(typer_path).exists():
+            from ..core.registry import GeneralIndex
+            from ..core.typer import EntityTyper
+            typer = EntityTyper.load(typer_path, general=GeneralIndex())
+        self.S = Summarizer(linker.lk, None, resolver, typer)
 
     def apply(self, doc):
         return self.S.analyse(doc.layers["sentences"])
@@ -178,7 +183,7 @@ class System:
     def default(cls, models_dir="results", resolver=None, generate=None):
         m = Path(models_dir)
         fe = FrontEnd(str(m / "frontend.pkl")); lk = Linker(str(m / "linker.pkl"))
-        comps = [fe, lk, Entities(lk, resolver), ContextEstimator(str(m / "about.pkl")), Skeleton(), DirectionVerifier(), Writer(generate)]
+        comps = [fe, lk, Entities(lk, resolver, str(m / "typer.pkl")), ContextEstimator(str(m / "about.pkl")), Skeleton(), DirectionVerifier(), Writer(generate)]
         return cls(comps)
 
     def run(self, text, doc_id="doc", upto=None):

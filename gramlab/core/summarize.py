@@ -209,8 +209,8 @@ class Analysis:
 
 
 class Summarizer:
-    def __init__(self, linker, front_end=None, resolver=None):
-        self.linker, self.fe, self.resolver = linker, front_end, resolver
+    def __init__(self, linker, front_end=None, resolver=None, typer=None):
+        self.linker, self.fe, self.resolver, self.typer = linker, front_end, resolver, typer
 
     @classmethod
     def live(cls, frontend_path, linker_path, resolver=None):
@@ -255,20 +255,41 @@ class Summarizer:
                 ante = self.resolver.antecedents(sents, [(si, i) for si, i, _, _ in pron_items])
             except Exception:
                 ante = {}
-        last_name_before = {}
-        cur = None
+        # he/she/him/her → the most recent *name that has acted* (persons act; "Chemistry" and "Paris" do not);
+        # it/they → the most recent name of any kind
+        actors = {ent_of[(si, e.actor.head)] for si, evs in enumerate(ev_by_sent) for e in evs
+                  if e.actor and (si, e.actor.head) in ent_of and e.action not in SPEECH}
+        if self.typer is not None:                             # persons by the entity typer: he/she only resolve to these
+            persons = set()
+            for si, s in enumerate(sents):
+                if any(u == "PROPN" for u in s.upos) and not any(s.ents):
+                    try:
+                        self.typer.annotate(s)
+                    except Exception:
+                        pass
+                for i in range(len(s)):
+                    if (si, i) in ent_of and reg.kind[ent_of[(si, i)]] == "name" and s.ents[i] == "person":
+                        persons.add(ent_of[(si, i)])
+            if persons:
+                actors = {e for e in actors if e in persons} or actors
+        last_name_before, last_actor_before = {}, {}
+        cur = cur_a = None
         for si, s in enumerate(sents):
             for i in range(len(s)):
                 if (si, i) in ent_of and reg.kind[ent_of[(si, i)]] == "name":
                     cur = ent_of[(si, i)]
-                last_name_before[(si, i)] = cur
+                    if cur in actors:
+                        cur_a = cur
+                last_name_before[(si, i)] = cur; last_actor_before[(si, i)] = cur_a
+        PERSON_PRON = {"he", "she", "him", "her", "his", "hers", "himself", "herself"}
         for si, i, role, status in pron_items:
             eid = None
             a = ante.get((si, i))
             if a and a in ent_of:
                 eid = ent_of[a]
             if eid is None:
-                eid = last_name_before.get((si, i))
+                w = sents[si].forms[i].lower()
+                eid = (last_actor_before.get((si, i)) or last_name_before.get((si, i))) if w in PERSON_PRON else last_name_before.get((si, i))
             if eid is None:
                 continue
             ent_of[(si, i)] = eid
