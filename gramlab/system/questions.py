@@ -61,6 +61,9 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:what is|what's|calculate|compute|evaluate|solve)\s+(.+)$", ql)
     if m and re.search(r"\d", m.group(1)) and (re.search(r"[\+\-\*/×x÷\^%√]|percent|squared|cubed|square root|times|plus|minus|divided|multiplied", m.group(1))):
         return Question("arithmetic", q, extra={"expr": m.group(1)})
+    if re.search(r"\d", ql) and re.search(r"percent|squared|cubed|square root|cube root|times|plus|minus|divided|multiplied|% of", ql) \
+            and not re.search(r"\b(who|when|where|why|how many|how much|had|have|bought|gave|sold)\b", ql) and arithmetic(ql) is not None:
+        return Question("arithmetic", q, extra={"expr": ql})
     m = re.match(r"(?:what is|what's|convert|how many|how much)?\s*(-?[\d\.,]+)\s*([a-z°/]+)\s+(?:in|to|into)\s+([a-z°/]+)$", ql)
     if m:
         return Question("conversion", q, extra={"value": m.group(1), "from": m.group(2), "to": m.group(3)})

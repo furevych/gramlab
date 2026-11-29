@@ -167,3 +167,18 @@ kaggle_continue.ipynb   stage-2 unattended run (continues from Kaggle Version 1)
 RESULTS.md              findings per run and the decisions they caused
 data/wiki_qa.jsonl      1,624 generated dialogues (included)
 ```
+
+## Run the system on your own computer (CPU, no GPU needed)
+```bash
+git clone https://github.com/furevych/gramlab.git && cd gramlab
+pip install numpy scipy scikit-learn kaggle          # + torch transformers only if you want the writer
+# put your Kaggle API token in ~/.kaggle/kaggle.json (kaggle.com → Settings → API)
+python scripts/download_models.py --index             # models + WordNet (~100 MB); --index adds BM25 over Wikipedia (~4 GB)
+python -m gramlab.system.local status                 # the component board
+python -m gramlab.system.local ask "what is gravity"
+python -m gramlab.system.local ask "who discovered penicillin"
+python -m gramlab.system.local chat                   # interactive; add --writer Qwen/Qwen2.5-0.5B-Instruct for prose
+python -m gramlab.system.local read book.txt          # chapter summaries with a faithfulness check
+```
+Data lives in `~/gramlab-data` (or `$GRAMLAB_DATA`): `models/`, `bm25/`, `wordnet/`, `shards/`. ~1 GB without the
+Wikipedia index, ~5 GB with it; 2–8 GB RAM. Tested on Linux; Windows 11 with Python 3.11+ is the target.

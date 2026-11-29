@@ -1,0 +1,94 @@
+"""Run the system on your own computer.
+
+Data folder (default ~/gramlab-data, or $GRAMLAB_DATA):
+    models/     frontend.pkl linker.pkl typer.pkl about.pkl      (gramlab-core / gramlab-corpus output)
+    bm25/       weights.npz vocab.json titles.json offsets.npy meta.json passages.jsonl   (gramlab-fullwiki or gramlab output)
+    wordnet/    WordNet 3.0 dict files (index.noun, data.noun, ...) — scripts/download_models.py fetches them
+    shards/     *.jsonl from gramlab-corpus (optional)
+
+    python -m gramlab.system.local ask "what is gravity"
+    python -m gramlab.system.local ask "who discovered penicillin" --writer Qwen/Qwen2.5-0.5B-Instruct
+    python -m gramlab.system.local chat                    # interactive
+    python -m gramlab.system.local read book.txt           # chapters -> structured summary + faithfulness
+    python -m gramlab.system.local status                  # component board
+Needs: numpy, scipy, scikit-learn. Writer (optional): torch, transformers.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+
+def data_dir():
+    return Path(os.environ.get("GRAMLAB_DATA", Path.home() / "gramlab-data"))
+
+
+def load(models=True, index=True, writer=None):
+    d = data_dir()
+    if (d / "wordnet" / "index.noun").exists():
+        os.environ.setdefault("WORDNET_DIR", str(d / "wordnet"))
+    from .board import System
+    from .chat import Chat
+    system = System.default(str(d / "models")) if models and (d / "models" / "linker.pkl").exists() else None
+    idx = None
+    if index and (d / "bm25" / "weights.npz").exists():
+        from ..retrieval import BM25Index
+        idx = BM25Index.load(str(d / "bm25"))
+    wn = None
+    try:
+        from ..core.wordnet import WordNet
+        wn = WordNet()
+    except Exception:
+        pass
+    gen = None
+    if writer:
+        from .reader import hf_generator
+        gen = hf_generator(writer, max_new_tokens=120)
+    return Chat(index=idx, system=system, generate=gen, wordnet=wn), system
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="gramlab", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("ask"); a.add_argument("question", nargs="+"); a.add_argument("--writer", default=None)
+    c = sub.add_parser("chat"); c.add_argument("--writer", default=None)
+    r = sub.add_parser("read"); r.add_argument("path"); r.add_argument("--writer", default=None); r.add_argument("--chapters", type=int, default=None)
+    sub.add_parser("status")
+    args = ap.parse_args(argv)
+
+    if args.cmd == "status":
+        _, system = load(index=False)
+        print(system.status() if system else f"no models in {data_dir() / 'models'} — run scripts/download_models.py")
+        return
+    if args.cmd == "read":
+        from .reader import Reader, hf_generator
+        gen = hf_generator(args.writer, max_new_tokens=180) if args.writer else None
+        R = Reader(str(data_dir() / "models"), generate=gen)
+        out = R.read_book(Path(args.path).read_text(encoding="utf-8", errors="ignore"), max_chapters=args.chapters)
+        print("book about:", out["book"]["about"]); print("faithfulness:", out["faithfulness_total"])
+        for ch in out["chapters"]:
+            print(f"\n== {ch['id']} about {ch['about'][:5]}\n{ch['summary']}")
+        Path(args.path).with_suffix(".gramlab.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+        return
+    chat, system = load(writer=args.writer)
+    if chat.index is None:
+        print(f"note: no BM25 index in {data_dir() / 'bm25'} — only exact local answers work", file=sys.stderr)
+    if args.cmd == "ask":
+        print(chat.ask(" ".join(args.question)))
+        return
+    print("gramlab chat — empty line to quit")
+    while True:
+        try:
+            q = input("you> ").strip()
+        except EOFError:
+            break
+        if not q:
+            break
+        print("model>", chat.ask(q), "\n")
+
+
+if __name__ == "__main__":
+    main()

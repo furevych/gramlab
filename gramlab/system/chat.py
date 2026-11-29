@@ -1,0 +1,121 @@
+"""Question in, answer out — the chat logic shared by the Kaggle notebook and the local launcher.
+
+    from gramlab.system.chat import Chat
+    chat = Chat(index=BM25Index.load(d), system=System.default(models_dir), generate=None)
+    chat.ask("what is gravity")            -> Answer(text, kind, passage, why)
+
+Order of business for a question:
+  1. understand it (gramlab.system.questions): type + slots;
+  2. exact local answer where one exists (arithmetic, conversion, date, counting, dictionary, word problem);
+  3. retrieval: exact article title for definitions/identities, participants+action for event questions,
+     several candidates, the first whose answer shape fits the type;
+  4. the passage's records (through the board) are the evidence; the direction verifier flags a reversal
+     between the question's (X, V, Y) and what the passage says;
+  5. prose: a writer if one is given, else the verified record or the lead sentence.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from .questions import understand, answer_local, pick_by_shape
+
+
+@dataclass
+class Answer:
+    text: str
+    kind: str                       # "exact" | "passage" | "none"
+    qtype: str = ""
+    title: str = ""
+    why: str = ""
+    evidence: list = field(default_factory=list)   # records from the passage that touch the question
+    direction: str = ""             # "" | "supported" | "reversed" | "negated"
+
+    def __str__(self):
+        tag = f"[{self.kind}: {self.qtype}" + (f" · read: {self.title} · {self.why}" if self.title else "") + "]"
+        return f"{tag}\n{self.text}"
+
+
+class Chat:
+    def __init__(self, index=None, system=None, generate=None, wordnet=None, max_words=90, candidates=6):
+        self.index, self.system, self.generate, self.wn = index, system, generate, wordnet
+        self.max_words, self.candidates = max_words, candidates
+        self._title = {}
+        if index is not None:
+            for i, t in enumerate(index.titles):
+                self._title.setdefault(str(t).lower(), i)
+
+    # ------------------------------------------------------------------ retrieval
+    def by_title(self, name):
+        i = self._title.get(name.lower().strip())
+        if i is None:
+            return None
+        from ..retrieval import cut_words
+        p = self.index.passage(i); p["text"] = cut_words(p["text"], self.max_words); p["score"] = 99.0; p["index"] = i
+        return p
+
+    def retrieve(self, q, k):
+        return self.index.retrieve(q, k=k, max_words=self.max_words) if self.index is not None else []
+
+    def route(self, q):
+        u = understand(q)
+        if u.type in ("definition", "identity") and u.subject:
+            hit = self.by_title(u.subject)
+            if hit:
+                return u, hit, "title"
+        if u.type in ("agent", "patient", "yesno", "time", "place", "reason") and (u.patient or u.subject):
+            qq = " ".join(x for x in (u.subject, u.action, u.patient) if x)
+            cands = self.retrieve(qq, self.candidates) or self.retrieve(q, self.candidates)
+        else:
+            cands = self.retrieve(q, self.candidates)
+        p, ok, why = pick_by_shape(u, cands)
+        return u, p, (why if ok else "no fit: " + why)
+
+    # ------------------------------------------------------------------ evidence
+    def evidence(self, u, passage):
+        """Records of the passage that mention the question's participants; direction verdict for (X, V, Y)."""
+        if self.system is None or passage is None:
+            return [], ""
+        doc = self.system.run(passage["text"], "passage", upto="entities")
+        an = doc.layers["analysis"]; lab = an.reg.label
+        recs = [(lab[a], v, lab[p], st) for a, v, p, st, si in an.records]
+        want = {w.lower() for x in (u.subject, u.patient) for w in re.findall(r"[A-Za-z]+", x or "") if len(w) > 2}
+        hits = [r for r in recs if want & {w.lower() for w in re.findall(r"[A-Za-z]+", r[0] + " " + r[2])}]
+        verdict = ""
+        if u.action and u.subject and u.patient:
+            sx = {w.lower() for w in re.findall(r"[A-Za-z]+", u.subject)}; sy = {w.lower() for w in re.findall(r"[A-Za-z]+", u.patient)}
+            for a, v, p, st in recs:
+                if v != u.action.lower():
+                    continue
+                A = {w.lower() for w in re.findall(r"[A-Za-z]+", a)}; P = {w.lower() for w in re.findall(r"[A-Za-z]+", p)}
+                if sx & A and sy & P:
+                    verdict = "negated" if st == "negated" else "supported"; break
+                if sx & P and sy & A:
+                    verdict = "reversed"
+        return hits[:6], verdict
+
+    # ------------------------------------------------------------------ answer
+    def ask(self, q):
+        local = answer_local(q, self.wn)
+        if local is not None:
+            return Answer(local, "exact", understand(q).type)
+        u, p, why = self.route(q)
+        if p is None:
+            return Answer("No passage found.", "none", u.type)
+        ev, verdict = self.evidence(u, p)
+        if self.generate is not None:
+            from ..retrieval import format_rag_user
+            text = self.generate(format_rag_user([p], q)).strip()
+        else:
+            text = self._plain(u, p, ev, verdict)
+        return Answer(text, "passage", u.type, p.get("title", ""), why, ev, verdict)
+
+    @staticmethod
+    def _plain(u, p, ev, verdict):
+        first = re.split(r"(?<=[.!?])\s+", p["text"].strip())[0]
+        if u.type == "yesno" and verdict:
+            return {"supported": "Yes — ", "negated": "No — ", "reversed": "The other way round — "}[verdict] + first
+        if ev and u.type in ("agent", "patient"):
+            a, v, pt, st = ev[0]
+            return f"{a} {v} {pt}" + (" (negated)" if st == "negated" else "") + f". — {first}"
+        return first

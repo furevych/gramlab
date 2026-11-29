@@ -1,0 +1,64 @@
+"""Pull the trained models, the retrieval index and WordNet into ~/gramlab-data (or $GRAMLAB_DATA).
+
+Prerequisite: the Kaggle CLI with YOUR token — `pip install kaggle`, then put kaggle.json (from kaggle.com → Settings →
+API → Create New Token) in ~/.kaggle/ (Windows: C:\\Users\\<you>\\.kaggle\\kaggle.json). The token stays on your machine.
+
+    python scripts/download_models.py                 # models + WordNet (~100 MB)
+    python scripts/download_models.py --index         # + BM25 over full Wikipedia (~4 GB)
+    python scripts/download_models.py --shards        # + corpus shards (PubMed/WikiBio/arXiv, ~1.5 GB)
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+USER = "tarasfur"
+D = Path(os.environ.get("GRAMLAB_DATA", Path.home() / "gramlab-data"))
+
+
+def kaggle_output(kernel, dest):
+    dest.mkdir(parents=True, exist_ok=True)
+    print(f"→ kaggle kernels output {USER}/{kernel} -p {dest}")
+    r = subprocess.run([sys.executable, "-m", "kaggle", "kernels", "output", f"{USER}/{kernel}", "-p", str(dest)])
+    if r.returncode:
+        sys.exit(f"kaggle CLI failed for {kernel}; is ~/.kaggle/kaggle.json in place?")
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument("--index", action="store_true"); ap.add_argument("--shards", action="store_true")
+    a = ap.parse_args()
+    D.mkdir(parents=True, exist_ok=True)
+    # 1) models
+    tmp = D / "_core"; kaggle_output("gramlab-core", tmp)
+    m = D / "models"; m.mkdir(exist_ok=True)
+    for f in ("frontend.pkl", "linker.pkl", "typer.pkl"):
+        src = next(tmp.rglob(f), None)
+        if src: shutil.copy(src, m / f); print("  ", f)
+    tmp2 = D / "_corpus"; kaggle_output("gramlab-corpus", tmp2)
+    src = next(tmp2.rglob("about.pkl"), None)
+    if src: shutil.copy(src, m / "about.pkl"); print("   about.pkl")
+    if a.shards:
+        (D / "shards").mkdir(exist_ok=True)
+        for p in tmp2.rglob("*.jsonl"): shutil.copy(p, D / "shards" / p.name); print("  ", p.name)
+    shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(tmp2, ignore_errors=True)
+    # 2) WordNet 3.0 (nltk_data mirror)
+    if not (D / "wordnet" / "index.noun").exists():
+        z = D / "wordnet.zip"
+        print("→ WordNet"); urllib.request.urlretrieve("https://raw.githubusercontent.com/nltk/nltk_data/gh-pages/packages/corpora/wordnet.zip", z)
+        zipfile.ZipFile(z).extractall(D); z.unlink()
+    # 3) BM25 index
+    if a.index:
+        tmp3 = D / "_wiki"; kaggle_output("gramlab-fullwiki", tmp3)
+        src = next((p.parent for p in tmp3.rglob("weights.npz")), None)
+        if src is None: sys.exit("no weights.npz in gramlab-fullwiki output")
+        if (D / "bm25").exists(): shutil.rmtree(D / "bm25")
+        shutil.move(str(src), str(D / "bm25")); shutil.rmtree(tmp3, ignore_errors=True)
+    print(f"\ndone → {D}\n  python -m gramlab.system.local status\n  python -m gramlab.system.local ask \"what is gravity\"")
+
+
+if __name__ == "__main__":
+    main()
