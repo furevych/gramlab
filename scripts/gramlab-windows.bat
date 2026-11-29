@@ -126,6 +126,8 @@ echo index choice: !WITHINDEX! >> "%LOG%"
 if /i "!WITHINDEX!"=="skip" (
   copy /y models\*.pkl "%USERPROFILE%\gramlab-data\models\" >nul
 ) else if /i "!WITHINDEX!"=="refresh" (
+  echo Installing sentence-transformers for the dense rerank (one-time, ~1 GB with torch)...
+  "!PY!" -m pip install --quiet sentence-transformers >> "%LOG%" 2>&1
   "!PY!" scripts\download_models.py --index --dense --refresh
 ) else if /i "!WITHINDEX!"=="y" (
   "!PY!" scripts\download_models.py --index
