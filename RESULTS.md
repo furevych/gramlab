@@ -1371,3 +1371,23 @@ domain shards (run 27b: medical 513k passages, chemfood 566k, finance 986k, IT 5
 Decision: the general index stays lead-based; depth comes from shards. To do: the same test with "answer contained in
 the retrieved passages" as the metric, so both halves of the trade-off are on record. Note: the fetch progress line
 printed once per row after the 200k cap (millions of log lines) — fixed in the next commit.
+
+## Scan, evening of 2026-11-29 — new index (run 27) + medical shard on the laptop
+
+| | 14:52, old index (leads only) | 23:24, run-27 index + bm25_med |
+|---|---|---|
+| article right (exact title) | 0.6 | **1.0** (12/12) |
+| fact recall | 0.17 | **0.57** |
+| data gaps (article absent) | 5 | 0 |
+| junk | 2 | 1 |
+| time, 12 questions × 2 modes | 60 s | 105 s |
+
+Misses that remain, each now a rule or a shard-V2 item: Marie Curie "discovered polonium and radium" (linker
+coordination, one record only); "biguanide" class and "lactic acidosis" (the V1 medical shard truncated long
+paragraphs); "politician"/"holiday" is_a phrasing on the Kennedy and Christmas leads. Synthesis on the metformin
+article (full text) now lists class, indications, mechanism (GDF15, hepatic glucose production, insulin
+sensitivity), adverse effects with support counts and sources. Added the same evening from the user's live testing:
+multi-sense answers (Amazon → basin, river, Prime; the company article is absent from both dumps), acronym expansion
+(LLM → Large language model), instances of a class (websites for jobseekers → Indeed, LinkedIn, Monster.com),
+key facts under who/what answers, stuck/misspelt question words. Chemistry/finance/IT shards and the dense index
+are downloaded on the next refresh (the first attempt was interrupted).
