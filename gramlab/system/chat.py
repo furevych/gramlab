@@ -62,7 +62,19 @@ class Chat:
         if i is None and hasattr(self.bm25, "title_matches"):
             cands = self.bm25.title_matches(name)
             if cands:
-                i = min(cands, key=lambda j: (clean_title(str(self.index.titles[j])).lower() != key, len(str(self.index.titles[j])), j))
+                # among namesakes ("Amazon (company)", "Amazon River", "Amazon (yacht)") the most mentioned one wins,
+                # not the shortest; an exact clean title still comes first
+                prom = getattr(self.bm25, "prominence", None)
+                seen, firsts = set(), []
+                for j in cands:
+                    t = str(self.index.titles[j])
+                    if t not in seen:
+                        seen.add(t); firsts.append(j)
+                scored = []
+                for j in firsts[:60]:
+                    t = str(self.index.titles[j])
+                    scored.append((clean_title(t).lower() != key, -(prom(t) if prom else 0), len(t), j))
+                i = min(scored)[3]
         if i is None:
             return None
         p = self.index.passage(i); p["text"] = cut_words(p["text"], self.max_words); p["score"] = 99.0; p["index"] = i
@@ -173,6 +185,30 @@ class Chat:
             return self.route_subject(u)
         return self._route_rest(u, q)
 
+    def by_acronym(self, acr):
+        """LLM → Large language model: the article whose lead introduces the acronym in brackets, most mentioned first."""
+        from ..retrieval import cut_words
+        a = acr.upper().strip()
+        if not (2 <= len(a) <= 6 and a.isalpha()):
+            return None
+        pat = re.compile(r"\(\s*(?:the\s+)?" + re.escape(a) + r"s?\s*[;,)]")
+        prom = getattr(self.bm25, "prominence", lambda t: 0)
+        hits = []
+        for sc, j in self.bm25.search(a, k=80):
+            p = self.index.passage(j)
+            t = str(p["title"])
+            words = re.findall(r"[A-Za-z][\w'-]*", t)
+            if any(w.upper() == a for w in words):            # "LLM Lettering": a namesake, not the expansion
+                continue
+            initials = "".join(w[0] for w in words if w.lower() not in ("of", "the", "and", "for", "in", "on", "a", "an", "de", "la")).upper()
+            if pat.search(p["text"][:400]):
+                hits.append((initials != a, -(prom(t) if prom else 0), -sc, j, p))
+        if not hits:
+            return None
+        hits.sort(key=lambda x: x[:4])
+        p = hits[0][4]; p["text"] = cut_words(p["text"], self.max_words); p["score"] = 98.0; p["index"] = hits[0][3]
+        return p
+
     def route_subject(self, u):
         """who/what is X, tell me about X: exact title → prominent biography → namesake, with honest labels."""
         o = self.opts
@@ -203,10 +239,14 @@ class Chat:
                 bios.sort(key=lambda p: (-bio_score(p["text"]), -math.log1p(prom(p["title"])), len(str(p["title"]))))
                 others = "; ".join(f"{b['title']} (bio {bio_score(b['text'])}, {prom(b['title']):,})" for b in bios[1:4])
                 return u, bios[0], f"most prominent biography titled with the name ({prom(bios[0]['title']):,} mentions; bio score {bio_score(bios[0]['text'])})" + (f" — next: {others}" if others else "")
+            if exact_i is None and 2 <= len(u.subject.strip()) <= 6 and u.subject.strip().isalpha():
+                hit = self.by_acronym(u.subject)
+                if hit:
+                    return u, hit, f"acronym — '{hit['title']}' introduces ({u.subject.upper()}) in its lead"
             hit = self.by_title(u.subject)
             if hit:
                 t = clean_title(str(hit["title"])).lower()
-                why = "title" if exact_i is not None else (f"namesake — no article titled '{u.subject}' in this index" if t != u.subject.lower().strip() else "title (disambiguated)")
+                why = "title" if exact_i is not None else (f"namesake — no article titled '{u.subject}' in this index" if t != u.subject.lower().strip() else "title (disambiguated, most mentioned)")
                 return u, hit, why
         return self._route_rest(u, u.text)
 
