@@ -144,3 +144,17 @@ title, `relation:object` facts, forbidden objects, minimum support). Each run ap
 marked `DATA` and goes to the data queue (full-text shard, Wikidata, PubMed); a row that fails with the article present
 is a rules problem. A change is accepted when no untargeted row gets worse. Baseline 2026-11-29 14:52 (lead-only
 index): article-right 0.82 (substring; 0.6 on the exact-title check), fact recall 0.17, junk 2, 60 s.
+
+## 10. Learning from chat (gramlab/system/learn.py)
+Three things a conversation may change, each behind a gate; nothing is retrained and nothing changes silently.
+- **Relevance.** 👍 or "this one" stores *question → article* (`user/query_memory.json`); the same question is then
+  answered from that article, labelled "learned: …". Two different questions about the same subject agreeing promote
+  a *subject → article* rule ("kennedy" → John F. Kennedy) that generalises across question forms. 👎 on a learned
+  answer unlearns it. No wider generalisation happens automatically.
+- **Facts.** A sentence typed in chat enters the shard `bm25_chat` (tier 3; tier 2 when a passage in the index
+  supports it or a source URL is given) only if it is one declarative sentence that names its subject, carries a
+  known relation verb or a number with unit/year, has no first-person hedge, and does not contradict an accepted
+  fact about the same subject and relation unless it is later-dated (then it supersedes; the old line is kept,
+  marked). Accepted facts appear in synthesis and frames with their tier and date like any other source.
+- **Rules.** A question shape the parser missed is a rule candidate for a person; it becomes code only after the
+  12-question scan agrees. The append-only `user/feedback.jsonl` is the record and, later, the reranker's training set.

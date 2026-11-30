@@ -1391,3 +1391,14 @@ multi-sense answers (Amazon → basin, river, Prime; the company article is abse
 (LLM → Large language model), instances of a class (websites for jobseekers → Indeed, LinkedIn, Monster.com),
 key facts under who/what answers, stuck/misspelt question words. Chemistry/finance/IT shards and the dense index
 are loaded locally on the next refresh.
+
+## Learning from chat, 2026-11-30 (learn.py; rules §10)
+Routing fixes from live questions: "what countries border with X" → aspect(border) inside X's article (was: the film
+*Border*); "X who is" → who is X; "mayor of new york" → the office article *Mayor of New York City* (was: synthesis
+over 31 "New York" articles). New: feedback under every answer (👍 / 👎 / "this one" / teach a fact), `/api/feedback`,
+CLI `teach` / `pick` / `learned`, query memory with subject rules, the gated chat shard `bm25_chat` (tier 3, weight
+1.1). Toy test: "Zohran Mamdani became mayor of New York City in 2026." rejected without support or source, accepted
+as *sourced* with a URL; "I think Canada is big." rejected (hedge, no relation); "Canada borders the United States."
+accepted as *supported*; later-dated statements supersede, older kept. First external module received
+(drug-monographs: 283 DailyMed records, 62 drugs, validator 0 errors, 816 passages); notes files beside record files
+are no longer indexed as documents.

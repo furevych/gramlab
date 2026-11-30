@@ -74,6 +74,9 @@ def understand(text: str) -> Question:
     if m0 and not re.match(r"^(?:is|are)(?:land|lands|sue|sues|otope|otopes|rael|raeli|lam|lamic|olat|aiah|chia|chemia|obar|omer|a\b|ea\b|eal|ena|ert)", m0.group(2) + m0.group(3)):
         ql = f"{m0.group(1)} {m0.group(2)} {m0.group(3)}{m0.group(4)}"
     ql = re.sub(r"^(?:hey|hi|hello|ok|so|please|pls|plz|info|information)[,!]?\s+", "", ql)
+    m0 = re.match(r"^(.+?)[\s,]+(who|what)\s+(is|are|was)\s*\??$", ql)                 # "zohran mamdani who is" -> "who is zohran mamdani"
+    if m0:
+        ql = f"{m0.group(2)} {m0.group(3)} {m0.group(1)}"
     ql = re.sub(r"\s+(?:please|pls|plz|thanks|thx)\W*$", "", ql)
     q = ql if ql != q.lower() else q
     # ---- exact / local types first
@@ -119,6 +122,11 @@ def understand(text: str) -> Question:
         attr = re.search(r"side[- ]effects?|adverse effects?|risks?|benefits?|uses?|symptoms?|causes?|mechanism|dosage|dose|treatment|indications?|contraindications?", ql).group(0)
         attr = {"side effect": "side effects", "side-effects": "side effects", "adverse effect": "side effects", "adverse effects": "side effects", "use": "used", "uses": "used"}.get(attr, attr)
         return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": attr}, shape=SHAPES["quantity"])
+    m = re.match(r"(?:what|which)\s+(?:countries|states|nations|provinces|regions|cities|seas|oceans)\s+(?:border|borders|bordering|neighbou?rs?|are adjacent to|are next to|surround|touch)\s+(?:with\s+|on\s+|to\s+)?(?:the\s+)?(.+?)\??$", ql) \
+        or re.match(r"(?:what|which|who)\s+(?:does|do|did)\s+(?:the\s+)?(.+?)\s+(?:border|neighbou?r)(?:\s+(?:with|on))?\??$", ql) \
+        or re.match(r"(?:what (?:is|are)\s+)?(?:the\s+)?(?:borders?|neighbou?rs?|neighbou?ring countries)\s+of\s+(?:the\s+)?(.+?)\??$", ql)
+    if m:
+        return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": "border"}, shape="passage in the article about X that states what it borders")
     m = re.match(r"(?:what (?:is|are)\s+)(.+?)\s+(?:used for|for|good for|prescribed for|taken for)$", ql)
     if m:
         return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": "used"}, shape=SHAPES["quantity"])

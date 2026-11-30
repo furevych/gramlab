@@ -77,11 +77,14 @@ def read_documents(folder: Path, max_depth=4):
             dirs[:] = []; continue
         if Path(root) != folder and (Path(root) / "module.json").exists():
             dirs[:] = []; continue                              # a nested module is its own module
+        has_records = any(f.lower().endswith((".jsonl", ".csv")) for f in files)
         for fn in sorted(files):
             p = Path(root) / fn
             ext = p.suffix.lower()
             if ext not in TEXT_EXT or fn.startswith("."):
                 continue
+            if has_records and ext in (".md", ".txt", ".markdown", ".html", ".htm"):
+                continue                                        # README / coverage notes beside record files are not data
             try:
                 raw = p.read_text(encoding="utf-8", errors="replace")
             except Exception:

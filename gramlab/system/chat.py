@@ -37,7 +37,7 @@ class Answer:
 
 
 class Chat:
-    DEFAULTS = {"exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
+    DEFAULTS = {"learned": True, "exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
                 "candidates": 6, "max_words": 90, "components": None,      # components: None = all
                 "mode": "passage", "articles": 16,                         # mode: passage | synthesize
                 "senses": True, "enrich": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
@@ -182,6 +182,24 @@ class Chat:
         u = understand(q)
         o = self.opts
         self.max_words, self.candidates = o["max_words"], o["candidates"]
+        # learned relevance (gramlab.system.learn): a question or subject the user has already corrected
+        mem = getattr(self, "memory", None)
+        if mem is not None and o.get("learned", True):
+            got = mem.lookup(q, u.subject or "")
+            if got:
+                hit = self.by_title(got[0])
+                if hit:
+                    return u, hit, got[1]
+        # "mayor of new york", "president of france": the office article first ("Mayor of New York City"), whose lead
+        # names the holder; the attribute passage inside the place article is the fallback
+        attr = (u.extra or {}).get("attribute")
+        if attr in ("mayor", "president", "governor") and u.subject:
+            for t in (f"{attr} of {u.subject}", f"{attr} of {u.subject} city", f"{attr} of the {u.subject}", f"{attr}s of {u.subject}"):
+                if self._title.get(t) is not None:
+                    hit = self.by_title(t)
+                    if hit:
+                        u.subject = t
+                        return u, hit, f"office article '{hit['title']}' — its lead names the current holder (as of the index date)"
         if o["title_first"] and u.type in ("identity", "definition") and u.subject:
             return self.route_subject(u)
         return self._route_rest(u, q)

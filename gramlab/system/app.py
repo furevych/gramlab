@@ -170,6 +170,43 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"modules": mod.load_registry(d)})
                 except Exception as e:
                     return self._send(400, {"error": f"{type(e).__name__}: {e}", "modules": mod.load_registry(d)})
+            if self.path == "/api/feedback":
+                # learning from chat (learn.py): up / down / pick (this article was right) / fact (teach a sentence)
+                from . import learn
+                from .questions import understand
+                d = data_dir(); kind = body.get("kind"); q = body.get("question", "")
+                chat, _ = ensure_loaded(None)
+                subj = understand(q).subject or "" if q else ""
+                if kind == "pick" and body.get("title"):
+                    r = chat.memory.remember(q, body["title"], subj) if getattr(chat, "memory", None) else {}
+                    learn.log(d, {"kind": "pick", "question": q, "title": body["title"], "subject": subj})
+                    return self._send(200, {"learned": r})
+                if kind == "down":
+                    learn.log(d, {"kind": "down", "question": q, "title": body.get("title", ""), "why": body.get("why", "")})
+                    if getattr(chat, "memory", None) and str(body.get("why", "")).startswith("learned"):
+                        chat.memory.forget(question=q)             # a learned answer that was wrong is unlearned
+                    return self._send(200, {"logged": True})
+                if kind == "up":
+                    learn.log(d, {"kind": "up", "question": q, "title": body.get("title", "")})
+                    if body.get("title") and getattr(chat, "memory", None):
+                        chat.memory.remember(q, body["title"], subj)
+                    return self._send(200, {"logged": True})
+                if kind == "fact":
+                    with STATE["ask_lock"]:
+                        j = learn.teach(d, body.get("text", ""), body.get("subject", ""), body.get("source", ""), bool(body.get("confirm")), index=chat.index)
+                    if j.get("ok"):
+                        with STATE["lock"]:
+                            STATE["chat"] = None                 # remount with the chat shard
+                    return self._send(200, j)
+                if kind == "list":
+                    qm = getattr(chat, "memory", None)
+                    return self._send(200, {"facts": learn.read_facts(d), "queries": qm.data["queries"] if qm else {}, "subjects": qm.data["subjects"] if qm else {}, "feedback": learn.read_log(d, 30)})
+                if kind == "forget_fact":
+                    info = learn.forget_fact(d, body.get("text", ""))
+                    with STATE["lock"]:
+                        STATE["chat"] = None
+                    return self._send(200, info)
+                return self._send(400, {"error": "kind: up | down | pick | fact | list | forget_fact"})
             if self.path == "/api/library":
                 from . import library as lib
                 return self._send(200, {"documents": lib.read_docs(data_dir())})
@@ -209,6 +246,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}.card h3{margin:0 0 8px;font-size:13px}
 .pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#0b0d12;border:1px solid var(--line);margin:1px}.pill.on{border-color:var(--ok);color:var(--ok)}.pill.off{color:var(--mut)}
 .mut{color:var(--mut)}code{background:#0b0d12;padding:1px 4px;border-radius:4px}
+.fb button{margin-right:4px}.fb input{margin:0 4px;font-size:12px}
 </style></head><body>
 <aside>
  <h1>gramlab <span class="mut" style="font-weight:400">· local</span></h1>
@@ -241,6 +279,8 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <textarea id="lib_text" rows="8" style="width:100%" placeholder="paste text here"></textarea>
   <div><button id="lib_add">Add pasted text</button></div>
   <h2>In the library</h2><div id="lib_list" class="mut">…</div>
+  <h2>Learned from chat</h2><p class="mut">Facts you taught (gate: one sentence, subject named, relation or number with unit/year, supported by a passage or sourced or confirmed) live in the shard <code>bm25_chat</code>, tier 3, and show up in synthesis with their date. Corrections ("this one") are remembered per question; two questions agreeing make a subject rule.</p>
+  <div id="learned" class="mut">…</div>
  </section>
  <section id="modules">
   <p class="mut">External data modules: a folder (flash drive, share, project) with documents — .txt/.md (one per file), .jsonl ({"title","text"}), .csv (title,text), .html — and an optional <code>module.json</code> with its options. Scan registers and indexes it into its own shard; switch modules on/off and set how they are read and trusted. The drive can be unplugged afterwards.</p>
@@ -283,8 +323,13 @@ async function modList(reg){try{const r=reg||await post('/api/modules',{action:'
 document.addEventListener('DOMContentLoaded',()=>{$('#mod_scan').onclick=async()=>{$('#mod_list').textContent='scanning and indexing…';const rr=await post('/api/modules',{action:'scan',path:$('#mod_path').value.trim()});if(rr.error)alert(rr.error);modList(rr);};modList();});
 async function libList(){try{const r=await post('/api/library',{});$('#lib_list').innerHTML=(r.documents||[]).map(d=>`<div>${esc(d.title)} <small>(${d.words} words · ${esc(d.added)} · ${esc(d.source||'pasted')})</small> <button data-f="${esc(d.title)}">remove</button></div>`).join('')||'nothing yet';
  $('#lib_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/forget',{title:b.dataset.f});libList();});}catch(e){$('#lib_list').textContent=String(e);}}
+async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'});let h='';
+ h+=(r.facts||[]).map(f=>`<div>${f.superseded?'<s>':''}${esc(f.text)}${f.superseded?'</s>':''} <small>(${esc(f.status)}, tier ${f.tier}${f.year?', '+f.year:''}${f.source?', <a href="'+esc(f.source)+'">source</a>':''})</small> <button data-x="${esc(f.text)}">forget</button></div>`).join('')||'<div>no facts yet</div>';
+ const Q=r.queries||{};h+=Object.keys(Q).map(k=>`<div>“${esc(k)}” → ${esc(Q[k].title)} <small>(${Q[k].n}×)</small></div>`).join('');
+ const S=r.subjects||{};h+=Object.keys(S).filter(k=>S[k].n>=2).map(k=>`<div><b>${esc(k)}</b> means ${esc(S[k].title)} <small>(${S[k].n} questions)</small></div>`).join('');
+ $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});learnedList();});}catch(e){$('#learned').textContent=String(e);}}
 async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
-document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();});
+document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();learnedList();});
 async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
  const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
  if(r.error){w.innerHTML=`<span class="dir-reversed">${esc(r.error)}</span>`;return}
@@ -292,7 +337,14 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  if(r.direction)h+=`<div class="ev">direction: <span class="dir-${r.direction}">${r.direction}</span></div>`;
  if(r.evidence&&r.evidence.length)h+=`<div class="ev">evidence: ${r.evidence.map(e=>`<span>${esc(e[0])} → ${esc(e[1])} → ${esc(e[2])}${e[3]!=='asserted'?' ['+esc(e[3])+']':''}</span>`).join('')}</div>`;
  if(r.trace&&r.trace.length)h+=`<div class="ev">ran: ${r.trace.map(t=>`<span class="pill ${String(t[1]).startsWith('skipped')?'off':'on'}">${esc(t[0])} ${t[2]?t[2]+'s':''}</span>`).join('')}</div>`;
- w.innerHTML=h}
+ h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Zohran Mamdani became mayor of New York City in 2026.'"><input type="text" class="fbs" placeholder="source URL (optional)" size="18"><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
+ w.innerHTML=h;
+ w.querySelectorAll('.fb button').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;const body={kind:k,question:q,title:r.title,why:r.why};
+  if(k==='pick'){body.title=w.querySelector('.fbt').value.trim();if(!body.title)return;}
+  if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();if(!body.text)return;}
+  let rr=await post('/api/feedback',body);const out=w.querySelector('.fbr');
+  if(k==='fact'&&rr.ok===false&&rr.reasons&&rr.reasons.some(x=>x.includes('confirm'))&&confirm('Not supported by any indexed passage. Save it as a fact you state yourself (tier 3)?\n'+rr.reasons.join('\n'))){body.confirm=true;rr=await post('/api/feedback',body);}
+  out.textContent=rr.error?rr.error:(k==='fact'?(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; ')):(k==='pick'?`will answer this question from “${body.title}”`+(rr.learned&&rr.learned.subject_rule?` — and “${rr.learned.subject_rule[0]}” now means it everywhere`:''):'noted'));});}
 $('#send').onclick=ask;$('#q').onkeydown=e=>{if(e.key==='Enter')ask()};
 $('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
  const r=await (await fetch('/api/analyze',{method:'POST',body:JSON.stringify({text:$('#txt').value,components:o.components,upto:$('#o_upto').value})})).json();

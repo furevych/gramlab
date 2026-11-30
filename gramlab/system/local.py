@@ -55,10 +55,10 @@ def load(models=True, index=True, writer=None):
         for sd in sorted(d.glob("bm25_*")):
             if (sd / "weights.npz").exists():
                 try:
-                    shards.append((sd.name[5:], _B.load(str(sd)), 1.3 if sd.name == "bm25_user" else 1.15))
+                    shards.append((sd.name[5:], _B.load(str(sd)), 1.3 if sd.name == "bm25_user" else (1.1 if sd.name == "bm25_chat" else 1.15)))
                 except Exception as e:
                     print(f"note: shard {sd.name} not loaded ({type(e).__name__}: {e})", file=sys.stderr)
-        tiers = {"general": 2, "med": 2, "chemfood": 2, "finance": 2, "it": 2, "user": 1}
+        tiers = {"general": 2, "med": 2, "chemfood": 2, "finance": 2, "it": 2, "user": 1, "chat": 3}
         try:
             from .modules import enabled_shards
             for name, path, weight, tier, domain in enabled_shards(d):
@@ -80,7 +80,13 @@ def load(models=True, index=True, writer=None):
     if writer:
         from .reader import hf_generator
         gen = hf_generator(writer, max_new_tokens=120)
-    return Chat(index=idx, system=system, generate=gen, wordnet=wn), system
+    chat = Chat(index=idx, system=system, generate=gen, wordnet=wn)
+    try:
+        from .learn import QueryMemory
+        chat.memory = QueryMemory(d)                              # learned relevance (chat corrections), see learn.py
+    except Exception:
+        chat.memory = None
+    return chat, system
 
 
 def main(argv=None):
@@ -95,6 +101,10 @@ def main(argv=None):
     ad.add_argument("--url", default=None, help="a Wikipedia URL")
     fg = sub.add_parser("forget", help="remove a document from the personal shard"); fg.add_argument("--title", required=True)
     sub.add_parser("library", help="list the documents in the personal shard")
+    te = sub.add_parser("teach", help="state one fact; it enters the chat shard if it passes the gate (learn.py)")
+    te.add_argument("text", nargs="+"); te.add_argument("--subject", default=""); te.add_argument("--source", default=""); te.add_argument("--confirm", action="store_true")
+    pk = sub.add_parser("pick", help="teach relevance: this question should be answered from this article"); pk.add_argument("question"); pk.add_argument("title")
+    sub.add_parser("learned", help="what has been learned from chat: facts, query memory, feedback tail")
     mo = sub.add_parser("modules", help="external data modules: scan <path> | list | set <name> [--enabled 0/1 --tier N --weight W --domain D --chunk_words N] | build <name> | remove <name>")
     mo.add_argument("action", choices=["scan", "list", "set", "build", "remove"]); mo.add_argument("target", nargs="?")
     mo.add_argument("--enabled", default=None); mo.add_argument("--tier", default=None); mo.add_argument("--weight", default=None)
@@ -102,6 +112,18 @@ def main(argv=None):
     e = sub.add_parser("eval", help="fixed end-to-end question set: title hit and answer hit"); e.add_argument("--file", default=None); e.add_argument("--writer", default=None)
     args = ap.parse_args(argv)
 
+    if args.cmd in ("teach", "pick", "learned"):
+        from . import learn
+        d = data_dir()
+        if args.cmd == "teach":
+            chat, _ = load(models=False)
+            j = learn.teach(d, " ".join(args.text), args.subject, args.source, args.confirm, index=chat.index)
+            print(json.dumps(j, ensure_ascii=False, indent=1)); return
+        if args.cmd == "pick":
+            from .questions import understand
+            print(learn.QueryMemory(d).remember(args.question, args.title, understand(args.question).subject or "")); return
+        qm = learn.QueryMemory(d)
+        print(json.dumps({"facts": learn.read_facts(d), "queries": qm.data["queries"], "subjects": qm.data["subjects"], "feedback": learn.read_log(d, 20)}, ensure_ascii=False, indent=1)); return
     if args.cmd == "modules":
         from . import modules as mod
         d = data_dir()
