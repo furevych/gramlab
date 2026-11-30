@@ -118,7 +118,31 @@ P = {
 }
 NUMBER = re.compile(r"((?:US\$|\$|€|£|¥)?\s?\d[\d,.]*(?:\s*(?:to|–|-)\s*\d[\d,.]*)?(?:\s*(?:billion|million|trillion|bn))?)\s*(mg|g|mcg|µg|ml|hours?|hrs?|days?|weeks?|years?|%|percent|times (?:a|per) day|litres?|liters?|L\b|kg|employees|people|units|shares)?", re.I)
 ATTR_WORDS = re.compile(r"\b(dose|doses|dosage|half-life|bioavailability|volume|incidence|patients|absorption|duration|age|weight|price|cost|revenue|revenues|sales|net income|profit|loss|debt|cash|market capitalization|market cap|valuation|market share|share|employees|dividend|earnings|eps|assets|liabilities|equity|interest rate|inflation|gdp|population|area|budget|funding|backlog|guidance|margin|growth)\b", re.I)
-SENT = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
+_SENT_RAW = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
+_ABBR = re.compile(r"\b(?:Inc|Ltd|Co|Corp|St|Dr|Mr|Mrs|Ms|No|vs|Jr|Sr|Mt|Ft|Lt|Gen|Prof|Rev|Hon|approx|est|ca|U\.S|e\.g|i\.e)\.$")
+
+
+class _Splitter:
+    """Sentence splitter that does not break after common abbreviations ('Amazon.com, Inc. is …')."""
+
+    def split(self, text, maxsplit=0):
+        parts = _SENT_RAW.split(text)
+        out = []
+        for p in parts:
+            if out and _ABBR.search(out[-1]):
+                out[-1] = out[-1] + " " + p
+            else:
+                out.append(p)
+        if maxsplit and len(out) > maxsplit + 1:
+            out = out[:maxsplit] + [" ".join(out[maxsplit:])]
+        return out
+
+
+SENT = _Splitter()
+
+
+def first_sentence(text: str, limit: int = 260) -> str:
+    return SENT.split(text.strip(), maxsplit=1)[0][:limit]
 
 
 CLAUSE = re.compile(r"\s+(?:and|but|;)\s+(?=(?:also\s+)?(?:acts?|serves?|functions?|regulates?|activates?|inhibits?|blocks?|binds?|relaxes?|contracts?|lowers?|raises?|increases?|decreases?|reduces?|stimulates?|suppresses?|promotes?|maintains?|supports?|stabilizes?|modulates?|is|was|are|has|have|works?|helps?|causes?|may|can|does not|is not)\b)", re.I)

@@ -39,7 +39,8 @@ class Answer:
 class Chat:
     DEFAULTS = {"exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
                 "candidates": 6, "max_words": 90, "components": None,      # components: None = all
-                "mode": "passage", "articles": 16}                         # mode: passage | synthesize
+                "mode": "passage", "articles": 16,                         # mode: passage | synthesize
+                "senses": True, "enrich": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
 
     def __init__(self, index=None, system=None, generate=None, wordnet=None, max_words=90, candidates=6):
         self.index, self.system, self.generate, self.wn = index, system, generate, wordnet
@@ -362,17 +363,133 @@ class Chat:
         u, p, why = self.route(q)
         if p is None:
             return Answer("No passage found.", "none", u.type)
+        if self.opts.get("senses") and u.type in ("identity", "definition") and u.subject:
+            senses = self.senses(u.subject, p)
+            if len(senses) >= 2:
+                lines = [f"'{u.subject}' has several prominent senses:"]
+                for t, first, n in senses:
+                    lines.append(f"  • {t} — {first}  [{n:,} mentions]")
+                top = senses[0][0]
+                extra = self.key_facts(top) if self.opts.get("enrich") else ""
+                if extra:
+                    lines.append(f"Key facts, {top}: {extra}")
+                return Answer("\n".join(lines), "senses", u.type, top, f"{len(senses)} senses by prominence; say which one for more")
         ev, verdict = self.evidence(u, p)
         if self.generate is not None and self.opts["writer"]:
             from ..retrieval import format_rag_user
             text = self.generate(format_rag_user([p], q)).strip()
         else:
             text = self._plain(u, p, ev, verdict)
+        if self.opts.get("enrich") and u.type in ("identity", "definition") and p.get("title"):
+            extra = self.key_facts(str(p["title"]))
+            if extra:
+                text = f"{text}\nKey facts: {extra}"
         return Answer(text, "passage", u.type, p.get("title", ""), why, ev, verdict)
+
+    # ------------------------------------------------------------------ senses and key facts
+    def senses(self, name, chosen, max_senses=3, floor=0.25):
+        """Distinct articles that answer to `name` (exact key or disambiguated), by prominence; returned only when at
+        least two are within `floor` of the most prominent, i.e. the name is genuinely ambiguous."""
+        from ..retrieval import clean_title
+        if not hasattr(self.bm25, "title_matches"):
+            return []
+        prom = getattr(self.bm25, "prominence", None)
+        if prom is None:
+            return []
+        from .facts import first_sentence
+        key = name.lower().strip()
+        seen, out = set(), []
+        cands = list(self.bm25.title_matches(name)[:200])
+        if hasattr(self.bm25, "title_coverage"):
+            from ..retrieval import analyze
+            terms = [t for t in analyze(key) if len(t) > 1]
+            if terms:
+                cov = self.bm25.title_coverage(terms)
+                more = [i for i, c in cov.items() if c >= 0.4 and str(self.index.titles[i]).lower().startswith(key + " ")]
+                more.sort(key=lambda i: (len(str(self.index.titles[i])), i))
+                cands += more[:80]
+        for j in cands:
+            t = str(self.index.titles[j])
+            if t in seen:
+                continue
+            seen.add(t)
+            first = first_sentence(self.index.passage(j)["text"], 220)
+            if re.search(r"\b(?:may refer to|may also refer to|is a surname|is a given name|disambiguation)\b", first, re.I):
+                continue
+            out.append((t, first, prom(t)))
+            if len(seen) >= 120:
+                break
+        if not out:
+            return []
+        out.sort(key=lambda x: -x[2])
+        top = out[0][2] or 1
+        kept = [x for x in out if x[2] >= floor * top][:max_senses]
+        return kept if len(kept) >= 2 else []
+
+    def key_facts(self, title, max_items=6):
+        """Three or four facts from the article's own passages (all shards): what it is, class, founded/role, numbers."""
+        try:
+            from .synth import Synthesizer
+            from .facts import extract, merge, verb_class, LABEL
+            syn = Synthesizer(self.index, self.system, k_articles=1, per_article_words=160, title_map=self._title)
+            pas = [p for p in syn.passages(title, title) if str(p.get("title", "")) == title][:12]
+            facts = []
+            for p in pas:
+                facts += extract(p["text"], title, title)
+            base = title.lower().split(" (")[0]
+            allg = merge(facts)
+            groups = [g for g in allg if g.facts and g.facts[0].subject.lower().strip() in (title.lower(), base)]
+            others = [g for g in allg if g.relation in ("founded", "role") and g.facts and g.facts[0].subject.lower().strip() not in (title.lower(), base)
+                      and base in g.obj.lower()]
+            order = {"is_a": 0, "class": 1, "role": 2, "founded": 3, "alias": 4, "treats": 5, "affects": 6, "number": 7, "causes": 8}
+            groups.sort(key=lambda g: (order.get(g.relation, 9), -g.support))
+            parts, seen = [], set()
+            for g in others[:2]:
+                f = g.facts[0]
+                yr = re.search(r"\b(?:19|20)\d{2}\b", f.sentence)
+                txt = f"{f.value if g.relation == 'founded' else 'led'} by {f.subject}" + (f" ({yr.group(0)})" if yr else "")
+                seen.add(txt); parts.append(txt)
+            # verb records from the lead: "developed theory of relativity", "received Nobel Prize"
+            try:
+                for p in pas[:2]:
+                    recs, _ = syn.records(p)
+                    for a, v, o, st, sent in recs:
+                        if base in str(a).lower() or str(a).lower() in base or (len(base.split()) > 1 and str(a).lower() == base.split()[-1]):
+                            if v.lower() in ("be", "have", "report", "employ", "include", "use", "make", "say", "call", "see", "take", "give", "get") or st == "negated":
+                                continue
+                            from .reader import past
+                            txt = f"{past(v)} {o}"
+                            if txt not in seen:
+                                seen.add(txt); parts.append(txt)
+                        if len(parts) >= 3:
+                            break
+            except Exception:
+                pass
+            for g in groups:
+                if g.relation == "number":
+                    vals = g.values
+                    if not vals:
+                        continue
+                    txt = f"{g.obj} {vals[0][0]}"
+                elif g.relation.endswith("affects"):
+                    txt = f"{verb_class(g.facts[0].value)} {g.obj}"
+                elif g.relation == "founded":
+                    txt = f"{g.facts[0].value} {g.written}"
+                else:
+                    txt = f"{LABEL.get(g.relation, g.relation)} {g.written if g.relation in ('is_a', 'class', 'alias', 'role') else g.obj}"
+                if txt in seen:
+                    continue
+                seen.add(txt); parts.append(txt)
+                if len(parts) >= max_items:
+                    break
+            return "; ".join(parts)
+        except Exception:
+            return ""
 
     @staticmethod
     def _plain(u, p, ev, verdict):
-        sents = re.split(r"(?<=[.!?])\s+", p["text"].strip())
+        from .facts import SENT as _SENT
+        sents = _SENT.split(p["text"].strip())
         first = sents[0]
         attr = (u.extra or {}).get("attribute")
         if attr:
