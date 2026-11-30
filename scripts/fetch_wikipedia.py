@@ -158,8 +158,10 @@ def main():
                     if d in outs:
                         outs[d].write(line); per[d] += 1
                 kept += 1; words += len(text.split())
-            if kept and kept % 20000 == 0:
+            if kept and kept % 20000 == 0 and hits:
                 print(f"[fetch] {kept:,} articles kept / {n:,} seen, {words/1e6:.1f}M words, {time.time()-t0:.0f}s", flush=True)
+            elif n % 500000 == 0:
+                print(f"[fetch] scanning: {n:,} seen, {kept:,} kept, {len(must)} must-keep titles still to find, {time.time()-t0:.0f}s", flush=True)
             if args.max_articles and kept >= args.max_articles and not must:
                 break
             if must and forced:

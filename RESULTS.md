@@ -1348,3 +1348,26 @@ afternoon's diagnosis possible on the laptop without a shell.
   100-word passages, loaded as `bm25_med/` beside the general index through `MultiIndex`). Running on Kaggle.
 - Coreference: he/she never resolve to a place or organisation; the most recent *person* beats the most recent name
   ("Lincoln … the United States. He led" → Lincoln). "United" inside "United States" is no longer a verb.
+
+## Run 28 — which words represent an article? lead vs content-selected passages (Kaggle gramlab-select, CPU, 84 min)
+
+200,216 articles (first 200k of the 2023 dump, full text) + the SQuAD v1.1 articles present among them (256 of 490);
+6,000 SQuAD questions sampled, 3,323 with their article in the sample, 2,946 of them "detail" questions (answer text
+not in the lead@100 passage). One passage per article, BM25 over the sample, article recall@1/@5.
+
+| passage | words avg | all r@1 | r@5 | detail r@1 | r@5 |
+|---|---|---|---|---|---|
+| lead@100 (the general index today) | 56 | **0.105** | **0.206** | **0.103** | **0.208** |
+| select@100 (first sentence + top-scored sentences) | 97 | 0.090 | 0.189 | 0.091 | 0.196 |
+| select@200 | 189 | 0.091 | 0.177 | 0.092 | 0.182 |
+| select@300 | 264 | 0.097 | 0.189 | 0.098 | 0.194 |
+| select@100 + title prefix | 99 | 0.099 | 0.198 | 0.100 | 0.206 |
+
+Reading: for *locating* the article the opening sentences are the best single passage; more words — even chosen by
+idf/number/subject score — add terms that match other questions and dilute the defining ones. Position beat content.
+The detail split moves with the overall numbers because SQuAD questions rarely name their subject. What a lead-only
+index cannot do is *answer* a detail question — that needs many passages per article, which is what the full-text
+domain shards (run 27b: medical 513k passages, chemfood 566k, finance 986k, IT 522k) provide beside the lead index.
+Decision: the general index stays lead-based; depth comes from shards. To do: the same test with "answer contained in
+the retrieved passages" as the metric, so both halves of the trade-off are on record. Note: the fetch progress line
+printed once per row after the 200k cap (millions of log lines) — fixed in the next commit.
