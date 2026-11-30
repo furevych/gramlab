@@ -1,6 +1,6 @@
 @echo off
 if not "%~1"=="inner" (
-  start "gramlab setup" cmd /k ""%~f0" inner %~1"
+  start "gramlab setup" cmd /k ""%~f0" inner %~1 %~2"
   exit /b
 )
 setlocal EnableDelayedExpansion
@@ -133,7 +133,12 @@ if /i "!WITHINDEX!"=="skip" (
 ) else if /i "!WITHINDEX!"=="refresh" (
   echo Installing sentence-transformers for the dense rerank - one-time, about 1 GB with torch...
   "!PY!" -m pip install --quiet sentence-transformers >> "%LOG%" 2>&1
-  "!PY!" scripts\download_models.py --index --dense --medical --refresh
+  REM "refresh" fetches only what is missing (index, dense, shards); "refresh all" re-downloads everything
+  if /i "%~3"=="all" (
+    "!PY!" scripts\download_models.py --index --dense --medical --refresh
+  ) else (
+    "!PY!" scripts\download_models.py --index --dense --medical
+  )
 ) else if /i "!WITHINDEX!"=="y" (
   "!PY!" scripts\download_models.py --index
 ) else (

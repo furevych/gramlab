@@ -61,7 +61,7 @@ def main():
         if (D / "bm25").exists(): shutil.rmtree(D / "bm25")
         shutil.move(str(src), str(D / "bm25")); shutil.rmtree(tmp3, ignore_errors=True)
     if a.medical and (a.refresh or not (D / "bm25_med" / "weights.npz").exists()):
-        tmp5 = D / "_med"
+        tmp5 = D / "_med"; shutil.rmtree(tmp5, ignore_errors=True)
         try:
             kaggle_output("gramlab-medwiki", tmp5)
             src = next((p.parent for p in tmp5.rglob("weights.npz")), None)
@@ -73,7 +73,7 @@ def main():
             print("note: gramlab-medwiki output not available yet; skipping the medical shard")
         shutil.rmtree(tmp5, ignore_errors=True)
     if a.medical and (a.refresh or not (D / "bm25_it" / "weights.npz").exists()):
-        tmp6 = D / "_dom"
+        tmp6 = D / "_dom"; shutil.rmtree(tmp6, ignore_errors=True)
         try:
             kaggle_output("gramlab-domains", tmp6)
             for w in tmp6.rglob("weights.npz"):
@@ -83,8 +83,8 @@ def main():
         except SystemExit:
             print("note: gramlab-domains output not available yet; skipping the domain shards")
         shutil.rmtree(tmp6, ignore_errors=True)
-    if a.dense:
-        tmp4 = D / "_dense"; kaggle_output("gramlab-dense-index", tmp4)
+    if a.dense and (a.refresh or not (D / "dense" / "q.npy").exists()):
+        tmp4 = D / "_dense"; shutil.rmtree(tmp4, ignore_errors=True); kaggle_output("gramlab-dense-index", tmp4)
         src = next((p.parent for p in tmp4.rglob("q.npy")), None)
         if src is None: sys.exit("no q.npy in gramlab-dense-index output")
         if (D / "dense").exists(): shutil.rmtree(D / "dense")
