@@ -116,8 +116,13 @@ def scan(d, path) -> list:
     """Find modules under `path` (a folder with module.json, or any folder with documents) and register them.
     Returns the registered module records (not yet built)."""
     base = Path(path).expanduser()
+    if not str(path).strip() or str(path).strip() in (".", "./", ".\\"):
+        raise ValueError("give the full path of the data folder (e.g. E:\\research\\drug-monographs), not '.'")
     if not base.exists():
         raise FileNotFoundError(f"{base} does not exist (drive unplugged?)")
+    base = base.resolve()
+    if (base / ".git").exists() or (base / "gramlab" / "__init__.py").exists() or base == Path.home():
+        raise ValueError(f"{base} looks like a code repository or the home folder, not a data module")
     found = []
     manifests = sorted(base.rglob("module.json")) if base.is_dir() else []
     if not manifests and base.is_dir():

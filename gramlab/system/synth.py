@@ -86,14 +86,16 @@ class Synthesizer:
             # other shards: their own runs of the title (title_matches lists every passage index with that title key)
             tm = getattr(getattr(self.index, "bm25", self.index), "title_matches", None)
             if tm is not None and titles is not None:
+                from ..retrieval import clean_title as _ct
+                same = lambda i: _ct(str(titles[i])).lower() == subj_l        # 'Metformin — Warnings' counts as Metformin
                 for i in tm(subject):
-                    if str(titles[i]).lower() == subj_l and (i == 0 or str(titles[i - 1]).lower() != subj_l) and i not in starts:
+                    if same(i) and (i == 0 or not same(i - 1)) and i not in starts:
                         starts.append(i)
             if titles is not None:
                 n = len(titles)
                 for i in sorted(starts):
                     j = i
-                    while j < n and str(titles[j]).lower() == subj_l and j - i < 40:
+                    while j < n and same(j) and j - i < 60:
                         if j not in used:
                             p = self.index.passage(j); p["text"] = cut_words(p["text"], self.words); p["index"] = j
                             out.append(p); used.add(j)

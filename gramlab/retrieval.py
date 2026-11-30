@@ -107,7 +107,10 @@ def iter_wiki_passages(path, max_words=100, per_doc=1, min_words=20):
 
 
 def clean_title(title: str) -> str:
-    return re.sub(r"\s*\([^)]*\)\s*$", "", title).strip()
+    """'Gravity (software)' -> 'Gravity'; module records 'Metformin — Adverse effects' -> 'Metformin' (the part before
+    the em dash is the subject, the rest a section name)."""
+    t = re.sub(r"\s*\([^)]*\)\s*$", "", title).strip()
+    return re.sub(r"\s+[—–]\s+.*$", "", t).strip()
 
 
 EVAL_TEMPLATES = ["Tell me about {t}.", "What is {t}?", "What do you know about {t}?", "{t}"]
@@ -234,6 +237,21 @@ class BM25Index:
         offsets = np.load(os.path.join(d, "offsets.npy"))
         meta = json.load(open(os.path.join(d, "meta.json")))
         return cls(W, {t: i for i, t in enumerate(terms)}, titles, offsets, os.path.join(d, "passages.jsonl"), meta)
+
+    def query_norm(self, terms):
+        """Sum over the query's known terms of that term's largest weight in this shard — the score a passage would
+        get if it were the best possible match for every term. Dividing by it makes scores comparable across shards
+        of very different size (a 2-passage module vs 5M leads), which raw BM25 sums are not."""
+        cm = getattr(self, "_colmax", None)
+        if cm is None:
+            W = self.W.tocsc() if not sp.isspmatrix_csc(self.W) else self.W
+            cm = np.zeros(W.shape[1], dtype=np.float32)
+            ptr, dat = W.indptr, W.data
+            nz = np.diff(ptr) > 0
+            cm[nz] = np.maximum.reduceat(dat, ptr[:-1][nz]) if dat.size else 0
+            self._colmax = cm
+        ids = [self.vocab[t] for t in terms if t in self.vocab]
+        return float(cm[ids].sum()) if ids else 0.0
 
     # ---------------------------------------------------------------- query
     def _title_key(self, title):
@@ -409,10 +427,22 @@ class MultiIndex:
             getattr(ix, "bm25", ix).warm(log)
 
     def search(self, query, k=5, exclude=()):
+        """Each shard's scores are divided by that shard's best-possible score for the query (query_norm) before the
+        shard weight is applied, so a small module can win on the terms it actually has."""
         out = []
+        terms = analyze(query)
         for (name, ix, w), off in zip(self.shards, self.offsets):
+            lex = getattr(ix, "bm25", ix)
+            if not hasattr(lex, "query_norm"):
+                continue
+            tt = [lex.correct(t) if hasattr(lex, "correct") else t for t in terms]
+            known = sum(1 for t in tt if t in lex.vocab)
+            norm = lex.query_norm(tt)
+            if norm <= 0 or not tt:
+                continue
+            cover = known / len(tt)                           # a shard that knows one word of three cannot win on it
             for sc, j in ix.search(query, k):
-                out.append((sc * w, j + off))
+                out.append((sc / norm * cover * w, j + off))
         out.sort(key=lambda x: -x[0])
         return out[:k]
 
@@ -442,6 +472,7 @@ class MultiIndex:
     def tier_of_title(self, title):
         """The best (lowest) tier among shards that hold an article with this title; 2 (encyclopaedia) by default."""
         best = None
+        title = clean_title(str(title))
         for name, ix, _ in self.shards:
             lex = getattr(ix, "bm25", ix)
             try:

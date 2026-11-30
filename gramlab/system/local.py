@@ -53,6 +53,8 @@ def load(models=True, index=True, writer=None):
         from ..retrieval import BM25Index as _B, MultiIndex
         shards = []
         for sd in sorted(d.glob("bm25_*")):
+            if sd.name.startswith("bm25_mod_"):
+                continue                                          # module shards are mounted below, by the registry (enabled / tier / weight)
             if (sd / "weights.npz").exists():
                 try:
                     shards.append((sd.name[5:], _B.load(str(sd)), 1.3 if sd.name == "bm25_user" else (1.1 if sd.name == "bm25_chat" else 1.15)))
