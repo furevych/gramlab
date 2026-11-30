@@ -40,7 +40,11 @@ def _alias_of(label_c: str, subject_c: str) -> bool:
     sw = subject_c.split()
     if len(sw) > 1 and label_c == sw[-1]:
         return True
-    return f" {subject_c} " in f" {label_c} "
+    if label_c.rstrip("s") == subject_c.rstrip("s"):
+        return True
+    # a one-word subject inside a longer label is a different thing ("magnesium transporter", "magnesium oxide");
+    # a multi-word name inside a longer label is the same person/thing with more names ("marie curie" in "marie skłodowska curie")
+    return len(sw) > 1 and f" {subject_c} " in f" {label_c} "
 
 
 @dataclass
@@ -323,7 +327,8 @@ class Pathfinder:
         words = [w for w in subj_c.split() if len(w) > 2]
         own = lambda f: f.source.lower() == subject.lower() or all(w in f.sentence.lower() for w in words)
         same = lambda a, b: a == b or a.rstrip("s") == b.rstrip("s")
-        facts = [f for f in facts if (same(canon(f.subject), subj_c) or _alias_of(canon(f.subject), subj_c) or canon(f.subject).startswith(subj_c + " ")) and own(f)]
+        # "Magnesium oxide is an inorganic compound" is about the oxide, not magnesium: compounds/derivatives are not the subject
+        facts = [f for f in facts if (same(canon(f.subject), subj_c) or _alias_of(canon(f.subject), subj_c)) and own(f)]
         return merge(facts), list(dict.fromkeys(str(p.get("title", "")) for p in pas))
 
     def has_article(self, name):
