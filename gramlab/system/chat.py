@@ -376,7 +376,7 @@ class Chat:
         if u.type == "instances" and getattr(self, "_instances_text", ""):
             txt, self._instances_text = self._instances_text, ""
             return Answer(txt, "instances", u.type, p.get("title", ""), why)
-        if self.opts.get("senses") and u.type in ("identity", "definition") and u.subject:
+        if self.opts.get("senses") and u.type in ("identity", "definition") and u.subject and not str(why).startswith("acronym"):
             senses = self.senses(u.subject, p)
             if len(senses) >= 2:
                 lines = [f"'{u.subject}' has several prominent senses:"]
@@ -477,6 +477,10 @@ class Chat:
             if t in seen:
                 continue
             seen.add(t)
+            tl = t.lower()
+            # a sense is the thing itself: "Amazon", "Amazon (company)", "Amazon River", "Amazon, Texas" — not "Amazons", ".amazon", "Amazons!"
+            if not (tl == key or tl.startswith(key + " (") or tl.startswith(key + ", ") or tl.startswith(key + " ")):
+                continue
             first = first_sentence(self.index.passage(j)["text"], 220)
             if re.search(r"\b(?:may refer to|may also refer to|is a surname|is a given name|disambiguation)\b", first, re.I):
                 continue
@@ -485,7 +489,9 @@ class Chat:
                 break
         if not out:
             return []
-        out.sort(key=lambda x: -x[2])
+        # prominence of a bare title counts every passage with the word; measure each sense by its own full title
+        # (disambiguator included) so "Amazon (company)" and "Amazon River" are compared on amazon∩company / amazon∩river
+        out.sort(key=lambda x: (-x[2], len(x[0])))
         top = out[0][2] or 1
         kept = [x for x in out if x[2] >= floor * top][:max_senses]
         return kept if len(kept) >= 2 else []
