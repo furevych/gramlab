@@ -244,6 +244,13 @@ class Chat:
                 hit = self.by_acronym(u.subject)
                 if hit:
                     return u, hit, f"acronym — '{hit['title']}' introduces ({u.subject.upper()}) in its lead"
+            if exact_i is None and hasattr(self.bm25, "correct") and not getattr(u, "_corrected", False):
+                words = u.subject.lower().split()
+                fixed = [self.bm25.correct(w) if len(w) >= 4 else w for w in words]
+                if fixed != words and (self._title.get(" ".join(fixed)) is not None or self.by_name(" ".join(fixed), limit=1)):
+                    u2 = Question(u.type, u.text, subject=" ".join(fixed)); u2.extra = dict(u.extra or {}); u2._corrected = True
+                    uu, hit, why = self.route_subject(u2)
+                    return uu, hit, f"spelling: '{u.subject}' → '{' '.join(fixed)}'; " + why
             hit = self.by_title(u.subject)
             if hit:
                 t = clean_title(str(hit["title"])).lower()

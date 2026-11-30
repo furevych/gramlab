@@ -67,6 +67,9 @@ def understand(text: str) -> Question:
     ql = re.sub(r"^(?:tel{1,2}|tele)\s*(?:me|us)?\s*(?:more)?\s*(?:ab?o?u?t|abou+t|bout|abt)\s+", "tell me about ", ql)
     if re.match(r"^(?:abot|abut|aboout|abt)\s", ql):
         ql = re.sub(r"^\S+\s+", "about ", ql)
+    # stuck question words: "what isamazon", "whois kennedy", "whatsgravity"
+    ql = re.sub(r"^(what|who|where|when|how|why)\s*(is|are|was|were|s)\b\s*", lambda m: f"{m.group(1)} {'is' if m.group(2) == 's' else m.group(2)} ", ql)
+    ql = re.sub(r"^(what|who)\s*'?s\s+", r"\1 is ", ql)
     ql = re.sub(r"^(?:hey|hi|hello|ok|so|please|pls|plz|info|information)[,!]?\s+", "", ql)
     ql = re.sub(r"\s+(?:please|pls|plz|thanks|thx)\W*$", "", ql)
     q = ql if ql != q.lower() else q
