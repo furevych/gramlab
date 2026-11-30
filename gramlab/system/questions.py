@@ -97,6 +97,12 @@ def understand(text: str) -> Question:
     if re.search(r"\d", ql) and re.search(r"\b(have|had|has|gave|give|bought|buy|lost|lose|sold|sell|ate|eat|spent|spend|earned|earn|received|receive|left|remain|total|altogether|each|per)\b", ql) and re.search(r"\bhow (many|much)\b", ql):
         return Question("wordproblem", q, extra={})
     # ---- retrieval types
+    # instances of a class: "websites for jobseekers", "examples of antibiotics", "what are some sorting algorithms", "list of X"
+    m = re.match(r"(?:(?:what are|name|give me|show me|list)\s+(?:some|a few|the main|the most popular|examples? of|a list of)?\s*|examples? of\s+|(?:a )?list of\s+|(?:which|what)\s+)?(.+?s|.+?(?:website|service|site|tool|platform|app|drug|medication|language|algorithm|compan(?:y|ies))s?)\s+(?:for|used for|to)\s+(.+)$", ql) \
+        or re.match(r"(?:what are(?: some| the)?|name(?: some)?|give me(?: some)?|list(?: of)?|examples? of|some)\s+(.+?s)$", ql)
+    if m and not re.search(r"\b(?:is|was|does|did|who|how|why|when|where|population|capital)\b", ql):
+        cls = m.group(1).strip(); purpose = m.group(2).strip() if m.lastindex and m.lastindex >= 2 and m.group(2) else ""
+        return Question("instances", q, subject=cls, patient=purpose, shape="articles whose lead says the thing is a <class> (for <purpose>)")
     m = re.match(r"(?:how (?:does|do|would|can|might)\s+(.+?)\s+(?:affect|influence|impact|act on|interact with|work in|regulate)\s+(?:the\s+)?(.+)|(?:what (?:is|are)\s+)?(?:the\s+)?(?:effects?|role|influence|impact|function) of\s+(.+?)\s+(?:on|in|upon)\s+(?:the\s+)?(.+)|what does\s+(.+?)\s+do (?:to|in|for)\s+(?:the\s+)?(.+))$", ql)
     if m:
         g = [x for x in m.groups() if x]

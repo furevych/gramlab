@@ -272,6 +272,15 @@ class Chat:
             cands = sorted(cands, key=both)
             p, ok, why = pick_by_shape(u, cands)
             return u, p, (why if ok else "no fit: " + why)
+        if u.type == "instances" and u.subject:
+            found = self.instances(u.subject, u.patient)
+            if found:
+                lines = [f"{u.subject}" + (f" for {u.patient}" if u.patient else "") + " — articles whose lead says so, most mentioned first:"]
+                for t, first, n in found:
+                    lines.append(f"  • {t} — {first}  [{n:,} mentions]")
+                p = self.by_title(found[0][0]) or {"title": found[0][0], "text": found[0][1]}
+                self._instances_text = "\n".join(lines)
+                return u, p, f"{len(found)} instances by lead sentence (synonyms: {', '.join(self._last_syn[:6])})"
         if u.type == "unknown":
             # "tell abot nvidia", "nvidia?", "info nvidia": the last 1–3 content words may name an article
             words = [w for w in re.findall(r"[A-Za-z][\w.'-]*", q) if w.lower() not in ("tell", "me", "us", "about", "info", "on", "the", "a", "an", "please", "pls", "what", "is", "who", "whats", "some")]
@@ -328,6 +337,7 @@ class Chat:
         self.opts = dict(self.DEFAULTS, max_words=self.max_words, candidates=self.candidates)
         self.opts.update({k: v for k, v in opts.items() if k in self.DEFAULTS})
         self.last_trace = []
+        self._instances_text = ""; self._last_syn = []
         local = answer_local(q, self.wn) if self.opts["exact"] else None
         if local is not None:
             return Answer(local, "exact", understand(q).type)
@@ -363,6 +373,9 @@ class Chat:
         u, p, why = self.route(q)
         if p is None:
             return Answer("No passage found.", "none", u.type)
+        if u.type == "instances" and getattr(self, "_instances_text", ""):
+            txt, self._instances_text = self._instances_text, ""
+            return Answer(txt, "instances", u.type, p.get("title", ""), why)
         if self.opts.get("senses") and u.type in ("identity", "definition") and u.subject:
             senses = self.senses(u.subject, p)
             if len(senses) >= 2:
@@ -385,6 +398,57 @@ class Chat:
             if extra:
                 text = f"{text}\nKey facts: {extra}"
         return Answer(text, "passage", u.type, p.get("title", ""), why, ev, verdict)
+
+    # ------------------------------------------------------------------ instances of a class
+    def _synonyms(self, word):
+        out = {word}
+        if self.wn is not None:
+            try:
+                for off in self.wn.synsets(word, "n")[:3]:
+                    for l in self.wn.lemmas("n", off):
+                        out.add(str(l).replace("_", " ").lower())
+            except Exception:
+                pass
+        # job seekers ≈ employment ≈ work; a few domain joins WordNet lacks
+        joins = {"jobseekers": {"job", "jobs", "employment", "recruitment", "careers", "hiring"}, "jobseeker": {"job", "employment"}, "job seekers": {"job", "employment", "recruitment"},
+                 "employment": {"job", "jobs", "recruitment", "careers"}, "jobs": {"job", "employment", "recruitment"}}
+        out |= joins.get(word, set())
+        return out
+
+    def instances(self, cls, purpose="", k=300, limit=5):
+        """Articles whose lead says 'X is a <class> … (for) <purpose>': the reverse of is_a. Class and purpose words are
+        expanded with WordNet synonyms; results ranked by prominence."""
+        from .facts import first_sentence
+        from ..retrieval import analyze
+        cls_words = [w for w in re.findall(r"[a-z]+", cls.lower()) if w not in ("the", "a", "an", "some", "of", "for", "to", "and", "or", "most", "popular", "main", "best")]
+        cls_words = [w[:-1] if w.endswith("s") and len(w) > 4 else w for w in cls_words]
+        purpose_words = [w for w in re.findall(r"[a-z]+", purpose.lower()) if len(w) > 2 and w not in ("the", "and", "for", "with")]
+        syn = set()
+        for w in cls_words + purpose_words:
+            syn |= self._synonyms(w)
+        self._last_syn = sorted(syn)
+        q = " ".join(cls_words + purpose_words + [x for x in syn if " " not in x][:8])
+        prom = getattr(self.bm25, "prominence", lambda t: 0)
+        seen, hits = set(), []
+        for sc, j in self.bm25.search(q, k=k):
+            p = self.index.passage(j)
+            t = str(p["title"])
+            if t in seen:
+                continue
+            seen.add(t)
+            first = first_sentence(p["text"], 260)
+            fl = first.lower()
+            m = re.search(r"\b(?:is|was|are) (?:an? |the )?([^.;]{0,120})", fl)
+            if not m:
+                continue
+            head = m.group(1)
+            if not all(any(sw in head for sw in (self._synonyms(w) | {w})) for w in cls_words):
+                continue
+            if purpose_words and not any(any(sw in fl for sw in (self._synonyms(w) | {w})) for w in purpose_words):
+                continue
+            hits.append((t, first, prom(t)))
+        hits.sort(key=lambda x: -x[2])
+        return hits[:limit]
 
     # ------------------------------------------------------------------ senses and key facts
     def senses(self, name, chosen, max_senses=3, floor=0.25):
