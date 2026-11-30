@@ -70,6 +70,9 @@ def understand(text: str) -> Question:
     # stuck question words: "what isamazon", "whois kennedy", "whatsgravity"
     ql = re.sub(r"^(what|who|where|when|how|why)\s*(is|are|was|were|s)\b\s*", lambda m: f"{m.group(1)} {'is' if m.group(2) == 's' else m.group(2)} ", ql)
     ql = re.sub(r"^(what|who)\s*'?s\s+", r"\1 is ", ql)
+    m0 = re.match(r"^(what|who)\s+(is|are)([a-z]{3,})(\b.*)$", ql)        # "what isamazon": a stuck 'is' before a name
+    if m0 and not re.match(r"^(?:is|are)(?:land|lands|sue|sues|otope|otopes|rael|raeli|lam|lamic|olat|aiah|chia|chemia|obar|omer|a\b|ea\b|eal|ena|ert)", m0.group(2) + m0.group(3)):
+        ql = f"{m0.group(1)} {m0.group(2)} {m0.group(3)}{m0.group(4)}"
     ql = re.sub(r"^(?:hey|hi|hello|ok|so|please|pls|plz|info|information)[,!]?\s+", "", ql)
     ql = re.sub(r"\s+(?:please|pls|plz|thanks|thx)\W*$", "", ql)
     q = ql if ql != q.lower() else q
