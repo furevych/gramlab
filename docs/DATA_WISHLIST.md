@@ -3,7 +3,7 @@
 Each entry: what to collect, where from (tier-1 sources), the record shape, the questions it unlocks. Give the
 collector docs/DATA_SPEC.md plus one block below. Module names are the `name` in module.json.
 
-## Medicine · chemistry · nutrition (your first field)
+## Medicine · chemistry · nutrition
 
 1. **drug-monographs** — tier 1 · ~300 records to start (top prescribed drugs)
    Sources: FDA labels (DailyMed), EMA SmPC, StatPearls/NCBI Bookshelf, Merck Manual professional.
@@ -19,7 +19,7 @@ collector docs/DATA_SPEC.md plus one block below. Module names are the `name` in
 3. **nutrient-composition** — tier 1 · USDA FoodData Central (public domain), ~500 common foods
    Shape, one sentence per nutrient: "A raw banana contains 358 mg of potassium per 100 g (USDA FDC 173944, 2019)."
    Plus per nutrient: "Potassium is required for nerve impulse transmission and muscle contraction."
-   Unlocks: your banana → potassium → nervous system chain with real numbers; "foods rich in magnesium".
+   Unlocks: the banana → potassium → nervous system chain with real numbers; "foods rich in magnesium".
 
 4. **dietary-reference-intakes** — tier 1 · NIH ODS fact sheets, EFSA DRVs
    Per nutrient: RDA/AI by age and sex with units, upper limits, deficiency signs, excess signs, absorption factors
@@ -104,7 +104,7 @@ collector docs/DATA_SPEC.md plus one block below. Module names are the `name` in
 23. **country-profiles** — tier 1 · CIA World Factbook (public domain), World Bank
     Per country: population, GDP, currency, government, capital, main exports, with years.
 
-## Order I would collect in
-1 → 3 → 5 → 10 → 11 → 21 → 7 → 16 → 17 → 12, then the rest. The first six unlock the questions you asked today
+## Suggested collection order
+1 → 3 → 5 → 10 → 11 → 21 → 7 → 16 → 17 → 12, then the rest. The first six unlock the reference questions
 (metformin, magnesium, banana, Nvidia, inflation) with tier-1 numbers; 21 fixes the general layer's attribute
 answers across the board.

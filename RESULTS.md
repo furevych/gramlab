@@ -1296,14 +1296,14 @@ no dataset script) and keeps every title not seen yet.
   Penicillin, Roman Empire, Water — **all present; still missing: []**
 - BM25: 5,331,335 passages × 2,317,667 terms, 150,976,415 postings, 355 s
 - the notebook's own three test queries took ≈40 s each — the cold first read of the memory-mapped matrix on Kaggle's
-  disk; the laptop answers in 0.1–0.5 s once warm
+  disk; a local CPU answers in 0.1–0.5 s once warm
 
 Caveat kept in mind: the filled articles are the 2022 text, so for ~7% of articles the lead is 18 months older than the
 rest.
 
-## Chat routing, 2026-11-29 afternoon (local, on the laptop against the old 4.96M index)
+## Chat routing, 2026-11-29 (local app against the old 4.96M index)
 
-Questions pasted from the laptop showed four distinct failures; three were routing, one is the index.
+Live questions against the local app showed four distinct failures; three were routing, one is the index.
 
 - **attribute questions** — "population of new york" went to "York, New York" via plain retrieval. Now `population /
   capital / area / height … of X`, `X's population`, `how many people live in X` are a *quantity* question with an
@@ -1323,12 +1323,12 @@ Questions pasted from the laptop showed four distinct failures; three were routi
   WordNet person nouns ("einstein") no longer count as common words, so "tell me about einstein" → Albert Einstein.
 - **the index** — Paris, London, Tokyo, Germany, Berlin, Mexico, United States, New York City, Moon, Sun, Churchill,
   Christmas have no article in the 2023-dump index; the answer line now says "no article titled 'X' in this index"
-  instead of dressing up a namesake. Run 27 fixes the store; the laptop is refreshed once the dense index is rebuilt.
+  instead of dressing up a namesake. Run 27 fixes the store; local copies refresh once the dense index is rebuilt.
 
-`/api/debug` (POST question) returns the parse, the by-name pool with bio scores and lead sentences — what made the
-afternoon's diagnosis possible on the laptop without a shell.
+`/api/debug` (POST question) returns the parse, the by-name pool with bio scores and lead sentences, so routing can
+be diagnosed from the app alone.
 
-## Synthesis, facts, pathways and the scan loop (2026-11-29, afternoon)
+## Synthesis, facts, pathways and the scan loop (2026-11-29)
 
 - **Facts** (`gramlab/system/facts.py`): typed relations read from descriptive prose — is_a, role, class, alias,
   treats, mechanism, affects (verb kept, grouped: inhibits / activates / required for / cofactor for / found in …),
@@ -1372,7 +1372,7 @@ Decision: the general index stays lead-based; depth comes from shards. To do: th
 the retrieved passages" as the metric, so both halves of the trade-off are on record. Note: the fetch progress line
 printed once per row after the 200k cap (millions of log lines) — fixed in the next commit.
 
-## Scan, evening of 2026-11-29 — new index (run 27) + medical shard on the laptop
+## Scan, 2026-11-29 — new index (run 27) + medical shard, local
 
 | | 14:52, old index (leads only) | 23:24, run-27 index + bm25_med |
 |---|---|---|
@@ -1386,8 +1386,8 @@ Misses that remain, each now a rule or a shard-V2 item: Marie Curie "discovered 
 coordination, one record only); "biguanide" class and "lactic acidosis" (the V1 medical shard truncated long
 paragraphs); "politician"/"holiday" is_a phrasing on the Kennedy and Christmas leads. Synthesis on the metformin
 article (full text) now lists class, indications, mechanism (GDF15, hepatic glucose production, insulin
-sensitivity), adverse effects with support counts and sources. Added the same evening from the user's live testing:
+sensitivity), adverse effects with support counts and sources. Added from live testing:
 multi-sense answers (Amazon → basin, river, Prime; the company article is absent from both dumps), acronym expansion
 (LLM → Large language model), instances of a class (websites for jobseekers → Indeed, LinkedIn, Monster.com),
 key facts under who/what answers, stuck/misspelt question words. Chemistry/finance/IT shards and the dense index
-are downloaded on the next refresh (the first attempt was interrupted).
+are loaded locally on the next refresh.

@@ -1,7 +1,7 @@
 # Synthesis across articles — rules for what matters
 
 Draft, 2026-11-29. Written against a five-source metformin demo (MedlinePlus, Drugs.com, NHS, StatPearls, Wikipedia)
-and the laptop's full-Wikipedia index. Every rule is testable on the board's own outputs; nothing here depends on a
+and a local full-Wikipedia index. Every rule is testable on the board's own outputs; nothing here depends on a
 language model.
 
 The question the rules answer: given N passages from different articles, **which statements deserve to be in the
