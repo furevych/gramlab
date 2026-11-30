@@ -22,6 +22,21 @@ from .local import load, data_dir
 STATE = {"chat": None, "system": None, "writer_name": None, "lock": threading.Lock(), "ask_lock": threading.Lock()}
 
 
+def remount(name, path, weight, tier):
+    """Hot-swap a shard that changed (library, chat facts); full reload only if the index cannot do it."""
+    with STATE["lock"]:
+        chat = STATE["chat"]
+        ok = False
+        if chat is not None:
+            with STATE["ask_lock"]:
+                try:
+                    ok = chat.remount_shard(name, path, weight, tier)
+                except Exception:
+                    ok = False
+        if not ok:
+            STATE["chat"] = None
+
+
 def ensure_loaded(writer=None):
     with STATE["lock"]:
         if STATE["chat"] is None or (writer and writer != STATE["writer_name"]):
@@ -146,8 +161,7 @@ class Handler(BaseHTTPRequestHandler):
                     info = lib.add_document(d, title, text, src)
                 except Exception as e:
                     return self._send(400, {"error": f"{type(e).__name__}: {e}"})
-                with STATE["lock"]:
-                    STATE["chat"] = None                       # reload with the new shard on the next question
+                remount("user", d / "bm25_user", 1.3, 1)       # seconds, not a full reload
                 return self._send(200, {"added": title, "words": len(text.split()), "source": src, **info})
             if self.path == "/api/modules":
                 from . import modules as mod
@@ -195,16 +209,14 @@ class Handler(BaseHTTPRequestHandler):
                     with STATE["ask_lock"]:
                         j = learn.teach(d, body.get("text", ""), body.get("subject", ""), body.get("source", ""), bool(body.get("confirm")), index=chat.index)
                     if j.get("ok"):
-                        with STATE["lock"]:
-                            STATE["chat"] = None                 # remount with the chat shard
+                        remount("chat", data_dir() / "bm25_chat", 1.1, 3)
                     return self._send(200, j)
                 if kind == "list":
                     qm = getattr(chat, "memory", None)
                     return self._send(200, {"facts": learn.read_facts(d), "queries": qm.data["queries"] if qm else {}, "subjects": qm.data["subjects"] if qm else {}, "feedback": learn.read_log(d, 30)})
                 if kind == "forget_fact":
                     info = learn.forget_fact(d, body.get("text", ""))
-                    with STATE["lock"]:
-                        STATE["chat"] = None
+                    remount("chat", d / "bm25_chat", 1.1, 3)
                     return self._send(200, info)
                 return self._send(400, {"error": "kind: up | down | pick | fact | list | forget_fact"})
             if self.path == "/api/library":
@@ -213,8 +225,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/forget":
                 from . import library as lib
                 info = lib.forget(data_dir(), body.get("title", ""))
-                with STATE["lock"]:
-                    STATE["chat"] = None
+                remount("user", data_dir() / "bm25_user", 1.3, 1)
                 return self._send(200, info)
             if self.path == "/api/writer":
                 ensure_loaded(body.get("model"))

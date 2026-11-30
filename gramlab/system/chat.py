@@ -52,6 +52,22 @@ class Chat:
                 self._title.setdefault(str(t).lower(), i)
         self.bm25 = getattr(index, "bm25", index)                 # title lookups go to the lexical index
 
+    def remount_shard(self, name, path, weight, tier=None):
+        """Reload one shard (bm25_user, bm25_chat) without restarting: MultiIndex.remount + title map refresh.
+        Returns False when the index is not a MultiIndex (caller falls back to a full reload)."""
+        from ..retrieval import BM25Index, MultiIndex
+        import os
+        if not isinstance(self.index, MultiIndex):
+            return False
+        if os.path.exists(os.path.join(str(path), "weights.npz")):
+            self.index.remount(name, BM25Index.load(str(path)), weight, tier)
+        else:
+            self.index.unmount(name)
+        self._title = {}
+        for i, t in enumerate(self.index.titles):
+            self._title.setdefault(str(t).lower(), i)
+        return True
+
     # ------------------------------------------------------------------ retrieval
     def by_title(self, name):
         """The article titled exactly `name`; else, among articles whose title has exactly the name's content words
@@ -240,6 +256,21 @@ class Chat:
             from .questions import looks_biographical, bio_score
             from ..retrieval import clean_title
             exact_i = self._title.get(u.subject.lower().strip())
+            # an initial and a surname ("z mamdani", "jf kennedy"): biographies titled with the surname whose first
+            # name(s) start with those letters, most prominent first
+            mi = re.match(r"^([a-z]{1,2})\.?\s+([a-z][a-z'-]{2,})$", u.subject.lower().strip())
+            if exact_i is None and mi:
+                import math
+                prom = getattr(self.bm25, "prominence", lambda t: 0)
+                pool = [p for p in self.by_name(mi.group(2)) if bio_score(p["text"]) >= 2]
+                ini = mi.group(1)
+                def fits(t):
+                    parts = clean_title(str(t)).lower().split()
+                    return len(parts) >= 2 and parts[-1] == mi.group(2) and "".join(w[0] for w in parts[:-1]).startswith(ini)
+                pool = [p for p in pool if fits(p["title"])]
+                if pool:
+                    pool.sort(key=lambda p: (-math.log1p(prom(p["title"])), len(str(p["title"]))))
+                    return u, pool[0], f"initial + surname → '{pool[0]['title']}' ({prom(pool[0]['title']):,} mentions)"
             if exact_i is not None:
                 hit = self.by_title(u.subject)
                 if u.type == "definition" or looks_biographical(hit["text"]):

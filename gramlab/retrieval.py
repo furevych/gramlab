@@ -371,6 +371,29 @@ class MultiIndex:
     def __len__(self):
         return self.n
 
+    def remount(self, name, ix, weight, tier=None):
+        """Add or replace one shard in place (it goes last); offsets and titles are recomputed. Used for the
+        personal and chat shards, which change while the app runs — a few seconds instead of reloading everything."""
+        self.shards = [s for s in self.shards if s[0] != name] + [(name, ix, weight)]
+        if tier is not None:
+            self.tiers[name] = tier
+        self.offsets = []
+        off = 0
+        for _, sh, _ in self.shards:
+            self.offsets.append(off); off += len(sh)
+        self.n = off
+        self.titles = _ConcatTitles([sh.titles for _, sh, _ in self.shards])
+
+    def unmount(self, name):
+        if any(s[0] == name for s in self.shards):
+            self.shards = [s for s in self.shards if s[0] != name]
+            self.offsets = []
+            off = 0
+            for _, sh, _ in self.shards:
+                self.offsets.append(off); off += len(sh)
+            self.n = off
+            self.titles = _ConcatTitles([sh.titles for _, sh, _ in self.shards])
+
     def _where(self, i):
         for (name, ix, w), off in zip(reversed(self.shards), reversed(self.offsets)):
             if i >= off:
