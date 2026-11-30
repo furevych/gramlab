@@ -354,8 +354,9 @@ class MultiIndex:
     Every method the chat uses — titles, passage, search, retrieve, title_matches, title_coverage, prominence, warm —
     is delegated with offset arithmetic. Shards are (name, index, weight)."""
 
-    def __init__(self, shards):
+    def __init__(self, shards, tiers=None):
         self.shards = shards                                  # [(name, BM25Index, weight)]
+        self.tiers = tiers or {}                              # shard name -> credibility tier (1 best … 3), rule 3.2
         self.offsets = []
         off = 0
         for _, ix, _ in shards:
@@ -414,6 +415,19 @@ class MultiIndex:
             for j, c in getattr(ix, "bm25", ix).title_coverage(terms).items():
                 out[j + off] = c
         return out
+
+    def tier_of_title(self, title):
+        """The best (lowest) tier among shards that hold an article with this title; 2 (encyclopaedia) by default."""
+        best = None
+        for name, ix, _ in self.shards:
+            lex = getattr(ix, "bm25", ix)
+            try:
+                if lex.title_matches(title):
+                    t = self.tiers.get(name, 2)
+                    best = t if best is None else min(best, t)
+            except Exception:
+                continue
+        return 2 if best is None else best
 
     def prominence(self, title, max_terms=3):
         return getattr(self.shards[0][1], "bm25", self.shards[0][1]).prominence(title, max_terms)

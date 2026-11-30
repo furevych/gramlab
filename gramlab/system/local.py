@@ -58,8 +58,18 @@ def load(models=True, index=True, writer=None):
                     shards.append((sd.name[5:], _B.load(str(sd)), 1.3 if sd.name == "bm25_user" else 1.15))
                 except Exception as e:
                     print(f"note: shard {sd.name} not loaded ({type(e).__name__}: {e})", file=sys.stderr)
+        tiers = {"general": 2, "med": 2, "chemfood": 2, "finance": 2, "it": 2, "user": 1}
+        try:
+            from .modules import enabled_shards
+            for name, path, weight, tier, domain in enabled_shards(d):
+                try:
+                    shards.append((f"mod:{name}", _B.load(path), weight)); tiers[f"mod:{name}"] = tier
+                except Exception as e:
+                    print(f"note: module shard {name} not loaded ({type(e).__name__}: {e})", file=sys.stderr)
+        except Exception:
+            pass
         if shards:
-            idx = MultiIndex([("general", idx, 1.0)] + shards)
+            idx = MultiIndex([("general", idx, 1.0)] + shards, tiers=tiers)
     wn = None
     try:
         from ..core.wordnet import WordNet
@@ -85,9 +95,31 @@ def main(argv=None):
     ad.add_argument("--url", default=None, help="a Wikipedia URL")
     fg = sub.add_parser("forget", help="remove a document from the personal shard"); fg.add_argument("--title", required=True)
     sub.add_parser("library", help="list the documents in the personal shard")
+    mo = sub.add_parser("modules", help="external data modules: scan <path> | list | set <name> [--enabled 0/1 --tier N --weight W --domain D --chunk_words N] | build <name> | remove <name>")
+    mo.add_argument("action", choices=["scan", "list", "set", "build", "remove"]); mo.add_argument("target", nargs="?")
+    mo.add_argument("--enabled", default=None); mo.add_argument("--tier", default=None); mo.add_argument("--weight", default=None)
+    mo.add_argument("--domain", default=None); mo.add_argument("--chunk_words", default=None); mo.add_argument("--date", default=None); mo.add_argument("--notes", default=None)
     e = sub.add_parser("eval", help="fixed end-to-end question set: title hit and answer hit"); e.add_argument("--file", default=None); e.add_argument("--writer", default=None)
     args = ap.parse_args(argv)
 
+    if args.cmd == "modules":
+        from . import modules as mod
+        d = data_dir()
+        if args.action == "scan":
+            found = mod.scan(d, args.target or ".")
+            for r in found:
+                print(f"  {r['name']}: {r['documents']} documents at {r['path']} (domain {r['domain']}, tier {r['tier']}, weight {r['weight']})")
+                print("   ", mod.build(d, r["name"]))
+        elif args.action == "list":
+            for name, r in mod.load_registry(d).items():
+                print(f"  {'on ' if r.get('enabled', True) else 'off'} {name}: {r.get('documents', 0)} docs, {r.get('passages', 0)} passages, domain {r.get('domain')}, tier {r.get('tier')}, weight {r.get('weight')}, built {r.get('built') or '-'}, {r.get('path')}")
+        elif args.action == "set":
+            print(mod.set_options(d, args.target, enabled=args.enabled, tier=args.tier, weight=args.weight, domain=args.domain, chunk_words=args.chunk_words, date=args.date, notes=args.notes))
+        elif args.action == "build":
+            print(mod.build(d, args.target))
+        elif args.action == "remove":
+            print(mod.remove(d, args.target))
+        return
     if args.cmd in ("add", "forget", "library"):
         from . import library as lib
         d = data_dir()

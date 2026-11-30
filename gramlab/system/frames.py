@@ -157,13 +157,26 @@ class Dossier:
         return "\n".join(lines)
 
 
+_TIER_INDEX = None
+
+
 def _tier_of(title: str) -> int:
-    return TIER["encyclopaedia"]        # the passage store records no tier yet (rule 3.2); every article is encyclopaedic
+    """Credibility tier of the shard that holds the article (rule 3.2): module/user shards carry the tier set in their
+    options; Wikipedia shards are 2."""
+    ix = _TIER_INDEX
+    if ix is not None and hasattr(ix, "tier_of_title"):
+        try:
+            return ix.tier_of_title(title)
+        except Exception:
+            pass
+    return TIER["encyclopaedia"]
 
 
 def inspect(chat, frame: str, subject: str) -> Dossier:
     from .facts import verb_class, LABEL
     from .synth import Synthesizer
+    global _TIER_INDEX
+    _TIER_INDEX = chat.index
     spec = FRAMES[frame]
     d = Dossier(frame, subject)
     syn = Synthesizer(chat.index, chat.system, k_articles=12, title_map=chat._title)

@@ -149,6 +149,27 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE["lock"]:
                     STATE["chat"] = None                       # reload with the new shard on the next question
                 return self._send(200, {"added": title, "words": len(text.split()), "source": src, **info})
+            if self.path == "/api/modules":
+                from . import modules as mod
+                d = data_dir()
+                try:
+                    act = body.get("action", "list")
+                    if act == "scan":
+                        found = mod.scan(d, body.get("path", ""))
+                        for r in found:
+                            mod.build(d, r["name"])
+                    elif act == "set":
+                        mod.set_options(d, body["name"], **{k: body.get(k) for k in ("enabled", "tier", "weight", "domain", "chunk_words", "date", "notes")})
+                    elif act == "build":
+                        mod.build(d, body["name"])
+                    elif act == "remove":
+                        mod.remove(d, body["name"])
+                    if act != "list":
+                        with STATE["lock"]:
+                            STATE["chat"] = None                 # remount shards on the next question
+                    return self._send(200, {"modules": mod.load_registry(d)})
+                except Exception as e:
+                    return self._send(400, {"error": f"{type(e).__name__}: {e}", "modules": mod.load_registry(d)})
             if self.path == "/api/library":
                 from . import library as lib
                 return self._send(200, {"documents": lib.read_docs(data_dir())})
@@ -208,7 +229,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <select id="o_upto"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select>
 </aside>
 <main>
- <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button></nav>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button></nav>
  <section id="chat" class="on">
   <div id="log"></div>
   <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
@@ -220,6 +241,11 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <textarea id="lib_text" rows="8" style="width:100%" placeholder="paste text here"></textarea>
   <div><button id="lib_add">Add pasted text</button></div>
   <h2>In the library</h2><div id="lib_list" class="mut">…</div>
+ </section>
+ <section id="modules">
+  <p class="mut">External data modules: a folder (flash drive, share, project) with documents — .txt/.md (one per file), .jsonl ({"title","text"}), .csv (title,text), .html — and an optional <code>module.json</code> with its options. Scan registers and indexes it into its own shard; switch modules on/off and set how they are read and trusted. The drive can be unplugged afterwards.</p>
+  <div class="ask"><input type="text" id="mod_path" placeholder="folder to scan, e.g. E:\research or C:\Users\me\papers"><button id="mod_scan">Scan & index</button></div>
+  <h2>Modules</h2><div id="mod_list" class="mut">…</div>
  </section>
  <section id="analyze">
   <textarea id="txt" rows="8" placeholder="paste a paragraph, an abstract, a chapter…"></textarea>
@@ -242,6 +268,19 @@ async function status(){const s=await (await fetch('/api/status')).json();COMPS=
  $('#board_out').innerHTML=`<table><tr><th>component</th><th>version</th><th>reads → writes</th><th>benchmark</th><th>value</th><th>date</th></tr>`+s.components.map(c=>`<tr><td>${c.name}</td><td>${esc(c.version)}</td><td>${esc(c.reads.join(','))||'-'} → ${esc(c.writes)}</td><td>${esc(c.benchmark)}</td><td>${esc(c.value??'')}</td><td>${esc(c.date)}</td></tr>`).join('')+'</table>'}
 function add(cls,html){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
 async function post(u,b){return await (await fetch(u,{method:'POST',body:JSON.stringify(b||{})})).json()}
+async function modList(reg){try{const r=reg||await post('/api/modules',{action:'list'});const M=r.modules||{};const names=Object.keys(M);
+ $('#mod_list').innerHTML=names.length?names.map(n=>{const m=M[n];return `<div style="margin:6px 0;padding:6px;border:1px solid #ccc"><b>${esc(n)}</b> <small>${m.documents||0} docs · ${m.passages||0} passages · built ${esc(m.built||'-')} · <code>${esc(m.path||'')}</code></small><br>
+ <label><input type="checkbox" data-n="${esc(n)}" data-k="enabled" ${m.enabled!==false?'checked':''}> enabled</label>
+ domain <select data-n="${esc(n)}" data-k="domain">${['general','medical','chemfood','finance','it'].map(x=>`<option ${m.domain===x?'selected':''}>${x}</option>`).join('')}</select>
+ tier <select data-n="${esc(n)}" data-k="tier">${[1,2,3].map(x=>`<option ${String(m.tier)===String(x)?'selected':''}>${x}</option>`).join('')}</select>
+ weight <input type="number" step="0.1" min="0.2" max="3" value="${m.weight||1.2}" data-n="${esc(n)}" data-k="weight" style="width:60px">
+ chunk <input type="number" step="10" min="40" max="400" value="${m.chunk_words||100}" data-n="${esc(n)}" data-k="chunk_words" style="width:60px">
+ <button data-b="${esc(n)}">rebuild</button> <button data-r="${esc(n)}">remove</button></div>`}).join(''):'no modules yet — scan a folder';
+ $('#mod_list').querySelectorAll('[data-k]').forEach(el=>el.onchange=async()=>{const v=el.type==='checkbox'?el.checked:el.value;const rr=await post('/api/modules',{action:'set',name:el.dataset.n,[el.dataset.k]:v});if(rr.error)alert(rr.error);});
+ $('#mod_list').querySelectorAll('[data-b]').forEach(b=>b.onclick=async()=>{b.textContent='building…';const rr=await post('/api/modules',{action:'build',name:b.dataset.b});if(rr.error)alert(rr.error);modList(rr);});
+ $('#mod_list').querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{const rr=await post('/api/modules',{action:'remove',name:b.dataset.r});modList(rr);});
+}catch(e){$('#mod_list').textContent=String(e);}}
+document.addEventListener('DOMContentLoaded',()=>{$('#mod_scan').onclick=async()=>{$('#mod_list').textContent='scanning and indexing…';const rr=await post('/api/modules',{action:'scan',path:$('#mod_path').value.trim()});if(rr.error)alert(rr.error);modList(rr);};modList();});
 async function libList(){try{const r=await post('/api/library',{});$('#lib_list').innerHTML=(r.documents||[]).map(d=>`<div>${esc(d.title)} <small>(${d.words} words · ${esc(d.added)} · ${esc(d.source||'pasted')})</small> <button data-f="${esc(d.title)}">remove</button></div>`).join('')||'nothing yet';
  $('#lib_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/forget',{title:b.dataset.f});libList();});}catch(e){$('#lib_list').textContent=String(e);}}
 async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
