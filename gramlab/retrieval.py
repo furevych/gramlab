@@ -106,6 +106,11 @@ def iter_wiki_passages(path, max_words=100, per_doc=1, min_words=20):
                     break
 
 
+def section_base(title: str) -> str:
+    """'Metformin — Warnings' -> 'Metformin'; parentheses are kept ('Hong Kong (TV series)' stays a different article)."""
+    return re.sub(r"\s+[—–]\s+.*$", "", title).strip()
+
+
 def clean_title(title: str) -> str:
     """'Gravity (software)' -> 'Gravity'; module records 'Metformin — Adverse effects' -> 'Metformin' (the part before
     the em dash is the subject, the rest a section name)."""

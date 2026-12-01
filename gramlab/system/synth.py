@@ -88,8 +88,8 @@ class Synthesizer:
             # other shards: their own runs of the title (title_matches lists every passage index with that title key)
             tm = getattr(getattr(self.index, "bm25", self.index), "title_matches", None)
             if tm is not None and titles is not None:
-                from ..retrieval import clean_title as _ct
-                same = lambda i: _ct(str(titles[i])).lower() == subj_l        # 'Metformin — Warnings' counts as Metformin
+                from ..retrieval import section_base as _sb
+                same = lambda i: _sb(str(titles[i])).lower() == subj_l        # 'Metformin — Warnings' counts as Metformin; 'Hong Kong (TV series)' does not
                 for i in tm(subject):
                     if same(i) and (i == 0 or not same(i - 1)) and i not in starts:
                         starts.append(i)

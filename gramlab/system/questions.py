@@ -221,6 +221,10 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:is|was|are|were)\s+(.+?)\s+(?:a |an |the )?(.+)$", ql)
     if m:
         return Question("yesno", q, subject=m.group(1), action="be", patient=m.group(2), shape=SHAPES["yesno"])
+    m = re.match(r"^(?:the\s+)?([a-z][a-z' -]{2,30}?)\s+(?:of|in)\s+(?:the\s+)?([a-z0-9][a-z0-9' .-]{1,40})$", ql)
+    if m and not re.search(r"\b(is|are|was|were|do|does|did|how|why|when|where|which|what|who)\b", ql):
+        # "finances of hong kong", "economy of france": a topic of a subject → the topic article if there is one
+        return Question("definition", q, subject=ql.strip(), extra={"weak": True, "topic": m.group(1), "of": _alias(m.group(2))}, shape=SHAPES["definition"])
     return Question("unknown", q)
 
 

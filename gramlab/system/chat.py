@@ -24,6 +24,7 @@ from .questions import understand, answer_local, pick_by_shape, Question
 PATH_STOP = set("""the a an of in on at to for and or is are was were be been by with from as that this it its into than then
 which who where when also most more very large small new old first following about often known many some such other
 world major minor general special local national international official total number example examples
+nation territory status variant native product population economy area region department service services
 january february march april may june july august september october november december
 institute academy research engineering department university company process series region people republic state
 city town country area group member members term terms time year years form forms part parts type types""".split())
@@ -150,9 +151,9 @@ class Chat:
         seen_titles = []
         titles = getattr(self.index, "titles", bm.titles)
         for h in heads:
-            from ..retrieval import clean_title as _ct
-            t = str(titles[h]); tc = _ct(t).lower()
-            same = lambda k: _ct(str(titles[k])).lower() == tc        # 'NVIDIA CORP — FY2019' … 'FY2025' are one run
+            from ..retrieval import section_base as _sb
+            t = str(titles[h]); tc = _sb(t).lower()
+            same = lambda k: _sb(str(titles[k])).lower() == tc        # 'NVIDIA CORP — FY2019' … 'FY2025' are one run; '(film)' is another article
             # passages of one article are stored consecutively (per shard): rewind to the run's start, then walk forward
             start = h
             while start > 0 and same(start - 1):
@@ -316,6 +317,10 @@ class Chat:
                 hit = self.by_title(u.subject)
                 if u.type == "definition" or looks_biographical(hit["text"]):
                     return u, hit, "title"
+            if exact_i is None and len(u.subject.split()) >= 2:
+                got = self.topic_article(u.subject)
+                if got:
+                    return u, got[0], got[1]
             # a definition of a common word ("what is gravity") never means a person; a definition of something WordNet
             # does not know ("tell about einstein") may
             syn = self.wn.synsets(u.subject.lower().strip().replace(" ", "_"), "n") if (u.type == "definition" and self.wn is not None) else []
@@ -353,6 +358,39 @@ class Chat:
                 why = "title" if exact_i is not None else (f"namesake — no article titled '{u.subject}' in this index" if t != u.subject.lower().strip() else "title (disambiguated, most mentioned)")
                 return u, hit, why
         return self._route_rest(u, u.text)
+
+    TOPIC_SYN = {"finances": "economy", "finance": "economy", "financial": "economy", "financials": "economy", "money": "economy", "business": "economy",
+                 "people": "demographics", "population": "demographics", "weather": "climate", "past": "history", "map": "geography", "land": "geography",
+                 "politics": "politics", "government": "government", "culture": "culture", "food": "cuisine", "cooking": "cuisine", "transport": "transport",
+                 "transportation": "transport", "education": "education", "health": "health", "healthcare": "health", "military": "military", "army": "military",
+                 "sports": "sport", "tourism": "tourism", "religion": "religion", "languages": "languages", "language": "languages", "economics": "economy",
+                 "markets": "economy", "real estate": "housing", "property": "housing", "housing": "housing", "energy": "energy", "agriculture": "agriculture"}
+
+    def topic_article(self, phrase: str):
+        """'hong kong finances' / 'finances of hong kong' / 'new york economy' → the article 'Economy of Hong Kong',
+        'Economy of New York (state)' …: split the phrase into a known subject and a topic, try '<Topic> of <X>',
+        '<Topic> in <X>', '<X> <topic>' with topic synonyms; returns (passage, why) or None."""
+        pl = phrase.lower().strip(" ?.")
+        m = re.match(r"^(.+?)\s+(?:of|in)\s+(.+)$", pl)
+        splits = []
+        if m:
+            splits.append((m.group(2), m.group(1)))               # "finances of hong kong"
+        words = pl.split()
+        for k in range(len(words) - 1, 0, -1):                    # "hong kong finances": longest known prefix as the subject
+            x, topic = " ".join(words[:k]), " ".join(words[k:])
+            if self._title.get(x) is not None:
+                splits.append((x, topic)); break
+        for x, topic in splits:
+            topic = topic.strip()
+            tops = [topic, self.TOPIC_SYN.get(topic, topic), topic.rstrip("s")]
+            for tp in dict.fromkeys(tops):
+                for cand in (f"{tp} of {x}", f"{tp} of the {x}", f"{tp} in {x}", f"{x} {tp}", f"{tp} of {x} (state)", f"{tp} of {x} city"):
+                    i = self._title.get(cand)
+                    if i is not None:
+                        hit = self.by_title(str(self.index.titles[i]))
+                        if hit:
+                            return hit, f"topic article '{hit['title']}' for '{phrase}'"
+        return None
 
     def year_in(self, year: str, limit=24):
         """Titles '<year> in …' ('1990 in science', '1990 in the United States'), most prominent first; cached."""
@@ -781,6 +819,8 @@ class Chat:
                         continue                                  # 'coins' → 'COinS': the title must be the word itself
                     if re.search(r"\(disambiguation\)|^list of ", t2.lower()):
                         continue
+                    if kinds.get(cl) == "concept" and (re.search(r"\b(?:of|in)\b", title.lower()) or cl in title.lower()):
+                        continue                                  # 'Economy of Economy of New York' / 'Nation of …': no concept links off a topic article
                     seen.add(cl)
                     ranked.append((prom(t2), t2, kinds.get(cl, "entity")))
                 ranked.sort(key=lambda x: -x[0])
