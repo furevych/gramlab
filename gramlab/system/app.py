@@ -254,6 +254,9 @@ class Handler(BaseHTTPRequestHandler):
                 elif act == "build":
                     pr.build(); remount_modules()
                 return self._send(200, {"status": pr.status()})
+            if self.path == "/api/fetch_debug":
+                from . import library as lib
+                return self._send(200, lib.fetch_debug((body.get("url") or "").strip()))
             if self.path == "/api/profile":
                 # indicator sheet: overview, latest values vs peers, trend charts, sources
                 from . import series

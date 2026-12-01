@@ -177,8 +177,10 @@ def judge_fact(text: str, subject: str = "", source: str = "", confirm: bool = F
     has_num = bool(NUMBER.search(text))
     if rel is None and not has_num:
         reasons.append("no known relation verb (is a / founded / treats / causes / contains / became / …) and no number")
-    if has_num and not UNIT_OR_YEAR.search(text):
-        reasons.append("a number needs a unit or a year")
+    if has_num and not UNIT_OR_YEAR.search(text) and not re.search(r"\b(?:number|numbers|no\.|code|rank|ranked|ranks|position|isotopes?|protons?|neutrons?|electrons?|atomic|symbol|count|counts|total|totals|score|scored|seats|members|states|countries|employees|species|episodes|chapters|pages|floors|stories|storeys|lanes|wheels|players|goals|points|votes)\b", text, re.I):
+        unit_missing = True
+    else:
+        unit_missing = False
     year = max((int(y) for y in YEAR.findall(text)), default=None)
     # provenance
     status, tier, support = None, 3, []
@@ -205,6 +207,8 @@ def judge_fact(text: str, subject: str = "", source: str = "", confirm: bool = F
             pnums = set(re.findall(r"\d[\d,]*(?:\.\d+)?", page_text))
             pn = {x.replace(",", "") for x in pnums}
             on_page = on_page and all(n.replace(",", "") in pn for n in nums)
+    if unit_missing and not (page_text and on_page):
+        reasons.append("a number needs a unit or a year")        # unless the source page states it as written
     if page_text and on_page:
         status, tier = "verified by source", 1                    # the fetched page states it
     elif support:

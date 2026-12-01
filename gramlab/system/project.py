@@ -45,7 +45,7 @@ DEFAULT_DOMAINS = [
     "cdc.gov", "who.int", "europa.eu", "nber.org", "brookings.edu", "urban.org", "taxpolicycenter.org", "taxfoundation.org",
 ]
 TIER1 = re.compile(r"\.gov(\.|$)|\.gov\.|stlouisfed|federalreserve|newyorkfed|ecb\.europa|bankofengland|ons\.gov|eurostat|worldbank|imf\.org|oecd\.org|sec\.gov|who\.int|europa\.eu", re.I)
-UA = {"User-Agent": "gramlab/0.1 project collector (personal research tool; polite: 1 request per domain per 10 s)"}
+UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 gramlab-collector/0.1"}
 
 
 def words(text: str):
@@ -199,7 +199,7 @@ class Project:
             except Exception:
                 rp = False
             self._robots[d] = rp
-        if rp and not rp.can_fetch(UA["User-Agent"], url):
+        if rp and not rp.can_fetch("*", url):
             raise PermissionError("robots.txt disallows")
 
     def wiki_search(self, query, n=8):

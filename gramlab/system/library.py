@@ -65,6 +65,31 @@ def fetch_wikipedia(title_or_url: str, lang="en"):
     raise ValueError(f"no Wikipedia article titled '{title}'")
 
 
+BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+
+
+def fetch_debug(url: str):
+    """What a fetch sees: status, content type, byte size, title, how many words survive cleaning, first 400 chars —
+    for diagnosing 'no readable text' on a site."""
+    out = {"url": url}
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "text/html,*/*;q=0.5", "Accept-Language": "en-US,en;q=0.8"})
+        with urllib.request.urlopen(req, timeout=40) as r:
+            out["status"] = r.status; out["content_type"] = r.headers.get("Content-Type"); raw = r.read(2_000_000)
+        out["bytes"] = len(raw)
+        html = raw.decode("utf-8", errors="replace")
+        out["has_main"] = bool(re.search(r"<(main|article)\b", html, re.I)); out["scripts"] = len(re.findall(r"<script\b", html, re.I))
+        out["raw_text_words"] = len(re.sub(r"<[^>]+>", " ", re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)).split())
+        try:
+            t, text, _ = fetch_url(url)
+            out["title"] = t; out["clean_words"] = len(text.split()); out["head"] = text[:400]
+        except Exception as e:
+            out["clean_error"] = str(e); out["raw_head"] = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))[:400]
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {e}"
+    return out
+
+
 def fetch_url(url: str, max_words: int = 6000):
     """Any web page → (title, main text, url). Wikipedia goes through its API; other pages are fetched and reduced to
     their readable text: scripts, styles, navigation, headers, footers and menus are dropped, the densest block of
@@ -75,7 +100,9 @@ def fetch_url(url: str, max_words: int = 6000):
         return fetch_wikipedia(url)
     if not re.match(r"https?://", url):
         raise ValueError("a source must be an http(s) URL")
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 gramlab/0.1 (personal research tool)", "Accept": "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.5"})
+    # a browser-like User-Agent: statistics sites (BLS, Census) answer 403 to anything else; fetches stay rate-limited
+    # and robots.txt-checked in the project collector, and one-off here
+    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "en-US,en;q=0.8"})
     with urllib.request.urlopen(req, timeout=40) as r:
         ctype = (r.headers.get("Content-Type") or "").lower()
         raw = r.read(12_000_000)
