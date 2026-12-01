@@ -147,7 +147,11 @@ def understand(text: str) -> Question:
     if not m:
         m = re.match(r"how many (?:people|inhabitants|residents)\s+(?:live|are there|are)\s+in\s+(?:the\s+)?(.+)$", ql)
         if m:
-            attr, subj = "population", m.group(1)
+            attr, subj = "population", m.group(1); weak = False
+    if not m:
+        m = re.match(r"how (?:many|much)\s+" + ATTR + r"\s+(?:does|do|did|has|have)\s+(.+?)\s+(?:have|has|employ|earn|make|hold|own)\??$", ql)
+        if m:
+            attr, subj = m.group(1), m.group(2); weak = False            # "how many employees does tesla have"
     if m:
         subj = _alias(re.sub(r"^(?:of|for|the)\s+", "", subj.strip()))           # "revenue of nvidia" parsed the other way round
         kind = "place" if attr == "capital" else ("identity" if attr in ("mayor", "president", "governor") else "quantity")

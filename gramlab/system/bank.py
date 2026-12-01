@@ -113,6 +113,18 @@ def templatize(question: str, subject: str) -> str:
     return ql
 
 
+ATTR_CANON = {"side effects": "adverse", "side effect": "adverse", "adverse effects": "adverse", "adverse reactions": "adverse", "risks": "adverse",
+              "ceo": "chief executive", "boss": "chief executive", "head": "chief executive", "leader": "chief executive",
+              "profit": "net income", "profits": "net income", "earnings": "net income", "sales": "revenue", "turnover": "revenue", "revenues": "revenue",
+              "neighbours": "border", "neighbors": "border", "borders": "border", "symptoms": "deficiency", "founder": "founded", "founding": "founded",
+              "headquarters": "headquarters", "size": "area", "inhabitants": "population", "people": "population"}
+
+
+def canon_attr(a: str) -> str:
+    a = (a or "").strip().lower()
+    return ATTR_CANON.get(a, a)
+
+
 _BANK = None
 
 

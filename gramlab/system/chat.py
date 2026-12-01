@@ -221,15 +221,17 @@ class Chat:
 
     def parse(self, q):
         """Rules, then the question bank (bank.py). Keeps the confidence and the way it was read for the UI/teacher."""
-        from .bank import understand_with_bank
+        from .bank import understand_with_bank, canon_attr
         u, conf, how = understand_with_bank(q, getattr(self, "data_dir", None))
         attr = (u.extra or {}).get("attribute")
+        if attr and canon_attr(attr) != attr and canon_attr(attr) in ("adverse", "chief executive", "net income", "revenue", "border", "founded"):
+            attr = canon_attr(attr); u.extra["attribute"] = attr
         if u.type == "instances" and attr:
             u.type = "aspect"                                  # "foods rich in X": the passage in X's article about food
         if u.type == "compare":
             u.type = "definition"; u.extra = dict(u.extra or {}, compare=u.patient)
-        if u.type == "identity" and attr in ("ceo", "head"):
-            u.type = "aspect"; u.extra["attribute"] = "chief executive" if attr == "ceo" else "head"
+        if u.type == "identity" and attr in ("ceo", "head", "chief executive"):
+            u.type = "aspect"; u.extra["attribute"] = attr = "chief executive"
         self.last_parse = {"type": u.type, "subject": u.subject, "attribute": attr, "confidence": conf, "how": how}
         return u
 

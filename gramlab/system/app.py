@@ -194,7 +194,8 @@ class Handler(BaseHTTPRequestHandler):
                         row = {"question": qq, "read": pr, "title": (p or {}).get("title", "") if p else "", "why": why}
                         lab_t, lab_s = item.get("type"), (item.get("subject") or "").strip()
                         if lab_t and lab_s:
-                            agree = pr.get("type") == lab_t and (pr.get("subject") or "").lower() == lab_s.lower() and (pr.get("attribute") or "") == (item.get("attribute") or "")
+                            from .bank import canon_attr as _ca
+                            agree = pr.get("type") == lab_t and (pr.get("subject") or "").lower() == lab_s.lower() and _ca(pr.get("attribute") or "") == _ca(item.get("attribute") or "")
                             row["agree"] = agree
                             exp = (item.get("expected_title") or "").strip()
                             if exp:

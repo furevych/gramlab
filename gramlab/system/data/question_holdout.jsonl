@@ -3,7 +3,7 @@
 {"question": "population of tokyo", "type": "quantity", "subject": "tokyo", "attribute": "population"}
 {"question": "what countries border germany", "type": "aspect", "subject": "germany", "attribute": "border"}
 {"question": "capital of peru", "type": "place", "subject": "peru", "attribute": "capital"}
-{"question": "how far is paris from london", "type": "distance", "subject": "paris", "attribute": ""}
+{"question": "how far is paris from london", "type": "distance", "subject": "paris from london", "attribute": ""}
 {"question": "side effects of ibuprofen", "type": "aspect", "subject": "ibuprofen", "attribute": "adverse"}
 {"question": "what is metformin used for", "type": "aspect", "subject": "metformin", "attribute": "used"}
 {"question": "revenue of apple inc", "type": "quantity", "subject": "apple inc", "attribute": "revenue"}
@@ -11,7 +11,7 @@
 {"question": "foods rich in potassium", "type": "aspect", "subject": "potassium", "attribute": "food"}
 {"question": "rda for calcium", "type": "quantity", "subject": "calcium", "attribute": "rda"}
 {"question": "what happened in 1969", "type": "aspect", "subject": "1969", "attribute": "events"}
-{"question": "tell me about hong kong", "type": "identity", "subject": "hong kong", "attribute": ""}
+{"question": "tell me about hong kong", "type": "definition", "subject": "hong kong", "attribute": ""}
 {"question": "nvidia sales last year", "type": "quantity", "subject": "nvidia", "attribute": "revenue"}
 {"question": "how does aspirin work", "type": "manner", "subject": "aspirin", "attribute": ""}
 {"question": "where is mount everest", "type": "place", "subject": "mount everest", "attribute": ""}
@@ -19,12 +19,12 @@
 {"question": "examples of noble gases", "type": "instances", "subject": "noble gases", "attribute": ""}
 {"question": "difference between stocks and bonds", "type": "definition", "subject": "stocks", "attribute": ""}
 {"question": "who founded amazon", "type": "aspect", "subject": "amazon", "attribute": "founded"}
-{"question": "when was google founded", "type": "aspect", "subject": "google", "attribute": "founded"}
+{"question": "when was google founded", "type": "time", "subject": "google", "attribute": ""}
 {"question": "how many employees does tesla have", "type": "quantity", "subject": "tesla", "attribute": "employees"}
 {"question": "unemployment in spain", "type": "quantity", "subject": "spain", "attribute": "unemployment"}
-{"question": "what does the fed do", "type": "manner", "subject": "the fed", "attribute": ""}
-{"question": "magnesium deficiency symptoms", "type": "aspect", "subject": "magnesium", "attribute": "deficiency"}
+{"question": "what does the fed do", "type": "patient", "subject": "the fed", "attribute": ""}
+{"question": "magnesium deficiency symptoms", "type": "aspect", "subject": "magnesium deficiency", "attribute": "symptoms"}
 {"question": "can i take ibuprofen with alcohol", "type": "aspect", "subject": "ibuprofen", "attribute": "interact"}
 {"question": "neighbours of france", "type": "aspect", "subject": "france", "attribute": "border"}
-{"question": "what is a transformer in machine learning", "type": "definition", "subject": "a transformer in machine learning", "attribute": ""}
+{"question": "what is a transformer in machine learning", "type": "definition", "subject": "transformer in machine learning", "attribute": ""}
 {"question": "time complexity of quicksort", "type": "aspect", "subject": "quicksort", "attribute": "complexity"}

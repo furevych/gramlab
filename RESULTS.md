@@ -1439,3 +1439,15 @@ role / founded / numbers) is read from its own article(s) only — "New York Cit
 song's lead no longer counts. Path branches carry a kind: an entity opens its article ("tell me about Hudson River"),
 a concept opens it *for the subject* ("what is the population of New York City"); adjective-like words (major, world)
 are no longer branches; chart metric names drop years and fiscal markers.
+
+## Comprehension from use, 2026-12-01 (bank.py, docs/TEACHER_LOOP.md)
+A question bank of templates (X = subject; typo-tolerant, two extra words allowed) is the second pass after the
+hand rules; generic rule guesses (bare phrases, "<anything> <attribute>") now defer to it. Seed 256 shapes across
+identity/quantity/medical/nutrition/geography/history/company/IT. Every answer shows how it was read (rule / learned
+shape / guess / not understood) with a "read it so" control; a correction becomes a template only when its subject is
+known to the index. `/api/teach_batch` + `scripts/teacher_round.py` run a labelled batch, learn verified corrections,
+and score a fixed 30-question hold-out before/after (gain per 100 labels). First run: hold-out 0.70 → 1.00 after fixing
+two rules the misses exposed ("how many employees does X have", attribute synonyms adverse/chief executive/net income/
+revenue/border) — the loop found real gaps on its first pass. A teacher batch of 6: 4 shapes learned, 1 label rejected
+(subject not in the question), 1 unsure flagged. Aspect/quantity questions whose subject has no article in any shard
+now say so instead of drifting to a passage that shares a word.
