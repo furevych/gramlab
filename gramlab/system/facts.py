@@ -261,7 +261,22 @@ class Merged:
 
     @property
     def support(self):
-        return len(self.sources) or len(self.facts)
+        """Independent sources only: two articles that carry the same sentence word for word (a mirror, a syndicated
+        release, a copied paragraph) are one source; the copies are listed under `mirrors`."""
+        seen, n = set(), 0
+        for f in self.facts:
+            key = re.sub(r"\W+", " ", f.sentence.lower()).strip()
+            if key in seen:
+                continue
+            seen.add(key); n += 1
+        return n or len(self.facts)
+
+    @property
+    def mirrors(self):
+        by = {}
+        for f in self.facts:
+            by.setdefault(re.sub(r"\W+", " ", f.sentence.lower()).strip(), []).append(f.source)
+        return {k: sorted(set(v)) for k, v in by.items() if len(set(v)) > 1}
 
     @property
     def polarity(self):

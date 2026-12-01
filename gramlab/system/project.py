@@ -102,7 +102,7 @@ class Project:
         seen = self.visited() | {f["url"] for f in self.frontier()}
         new = []
         for it in items:
-            u = it["url"].split("#")[0]
+            u = canonical_url(it["url"])
             if u in seen or not allowed(u, self.state["domains"]):
                 continue
             seen.add(u)
@@ -235,6 +235,7 @@ class Project:
 
     # ------------------------------------------------------------------ records
     def record(self, title, text, url):
+        url = canonical_url(url)
         d = domain_of(url)
         tier = 2 if "wikipedia.org" in d else (1 if TIER1.search(d) else 3)
         rec = {"title": title, "text": text, "source": url, "publisher": d, "date": time.strftime("%Y-%m-%d"), "type": "reference" if tier == 2 else ("statistics" if tier == 1 else "web"),
@@ -246,6 +247,25 @@ class Project:
             json.dump({"name": self.name, "domain": "general", "tier": 2, "weight": 1.2, "language": "en", "chunk_words": 100, "date": time.strftime("%Y-%m"),
                        "notes": f"project collector '{self.name}': seeds {self.state['seeds']}", "enabled": True}, open(self.mod_dir / "module.json", "w", encoding="utf-8"), indent=1)
         return rec
+
+    def records(self):
+        p = self.mod_dir / f"{self.name}.jsonl"
+        if not p.exists():
+            return []
+        return [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+
+    def confirm(self, source_key, url):
+        """Add a confirming address to an existing record's `also` list (support without duplication)."""
+        recs = self.records()
+        for r in recs:
+            if r.get("source") == source_key:
+                also = r.setdefault("also", [])
+                if url not in also and url != r["source"]:
+                    also.append(url)
+        p = self.mod_dir / f"{self.name}.jsonl"
+        with open(p, "w", encoding="utf-8") as f:
+            for r in recs:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
     def build(self):
         from . import modules as mod
@@ -297,6 +317,18 @@ class Project:
         self.state["fetched"] += 1
         g = self.gate_text(title + " " + text[:4000])
         if g["score"] >= self.state["threshold"]:
+            # duplicates: the same text reached by another address, a mirror, or a page that only repeats what is
+            # already stored is kept as a *confirmation* of the record it overlaps, never as a second record —
+            # otherwise "agreed across sources" would count copies
+            dd = Dedup(self.records())
+            nov = dd.novelty(text)
+            if nov < 0.3:
+                k, t, j = dd.closest(text)
+                self.confirm(k, src)
+                self.mark_visited(url, f"duplicate of {t} ({int((1 - nov) * 100)}% already stored)", g["score"], title)
+                self.log(f"duplicate ({int((1 - nov) * 100)}% known) {title[:50]} → confirms {t[:40]}")
+                self.save()
+                return {"url": url, "title": title, "score": g["score"], "duplicate_of": t, "novelty": nov}
             self.record(title, text, src)
             self.state["accepted"] += 1
             self.learn_from(text, True)
@@ -322,9 +354,17 @@ class Project:
         """A page you added by hand is a labelled example: it is kept as a project record, teaches the vocabulary with
         full weight, and (for Wikipedia pages) its links and references join the queue — the same path as an accepted
         page, without the gate, because you are the gate here."""
-        p = self.mod_dir / f"{self.name}.jsonl"
-        if p.exists() and any(json.loads(l).get("source") == url for l in open(p, encoding="utf-8") if l.strip()):
+        url = canonical_url(url)
+        recs = self.records()
+        if any(r.get("source") == url for r in recs):
             return {"already": True}
+        dd = Dedup(recs)
+        if recs and dd.novelty(text) < 0.3:
+            k, t, j = dd.closest(text)
+            self.confirm(k, url)
+            self.log(f"added by hand but {int((1 - dd.novelty(text)) * 100)}% already stored as '{t[:40]}' — kept as confirmation")
+            self.save()
+            return {"duplicate_of": t, "novelty": dd.novelty(text)}
         self.record(title, text, url)
         self.state["accepted"] += 1
         top = self.learn_from(text, True, 2.0)
@@ -418,3 +458,48 @@ class Runner:
                         pass
                 ran = True
             time.sleep(2 if ran else 10)
+
+
+# ---------------------------------------------------------------------- duplicates
+def shingles(text: str, k: int = 6):
+    ws = re.findall(r"[a-z0-9]+", text.lower())
+    return {hash(" ".join(ws[i:i + k])) for i in range(max(0, len(ws) - k + 1))}
+
+
+def canonical_url(url: str) -> str:
+    """One address per page: scheme/host case, www. and m./mobile. prefixes, AMP suffixes, tracking parameters,
+    fragments and trailing slashes removed."""
+    u = urllib.parse.urlsplit(url.strip())
+    host = u.netloc.lower()
+    host = re.sub(r"^(?:www\d?|m|mobile|amp)\.", "", host)
+    path = re.sub(r"/(?:amp|index\.html?)$", "", u.path.rstrip("/")) or "/"
+    keep = [(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=False)
+            if not re.match(r"^(?:utm_|fbclid|gclid|ref$|ref_|source$|mc_|_ga|yclid|igshid)", k, re.I)]
+    return urllib.parse.urlunsplit(("https" if u.scheme in ("http", "https") else u.scheme, host, path, urllib.parse.urlencode(sorted(keep)), ""))
+
+
+class Dedup:
+    """Near-duplicate detection for a set of records: 6-word shingles per record; `novelty(text)` is the share of a
+    text's shingles not already stored, `closest(text)` the stored record it overlaps most."""
+
+    def __init__(self, records):
+        self.sets = {r.get("source", r.get("title", "")): shingles(r.get("text", "")) for r in records}
+        self.titles = {r.get("source", r.get("title", "")): r.get("title", "") for r in records}
+        self.all = set().union(*self.sets.values()) if self.sets else set()
+
+    def novelty(self, text: str) -> float:
+        sh = shingles(text)
+        if not sh:
+            return 0.0
+        return round(len(sh - self.all) / len(sh), 3)
+
+    def closest(self, text: str):
+        sh = shingles(text)
+        best, bk = 0.0, None
+        for k, st in self.sets.items():
+            if not st:
+                continue
+            j = len(sh & st) / max(1, len(sh | st))
+            if j > best:
+                best, bk = j, k
+        return (bk, self.titles.get(bk, ""), round(best, 3)) if bk else (None, "", 0.0)

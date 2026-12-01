@@ -32,3 +32,13 @@ time (and two such questions make a subject rule); and, if you pick a project in
 page is a labelled example for it — vocabulary learned with full weight, the page kept as a tier-1/2/3 record, and
 its links and references queued. You are the gate for pages you add by hand; the project's gate applies to what it
 finds from there.
+
+## Duplicates
+Highly ranked sources arrive first and are copied everywhere (mirrors, syndicated releases, the same statistic on ten
+pages), so three guards run before anything is stored:
+- **one address per page** — URLs are canonicalised (scheme, www./m./amp, tracking parameters, fragments, slashes);
+- **novelty** — a page whose 6-word shingles are ≥70% already in the project (or in your library for hand-added
+  pages) is not stored again: it is recorded as a *confirmation* of the record it overlaps (`also` addresses), and it
+  does not reinforce the vocabulary;
+- **independent support** — in synthesis, the same sentence word for word across articles counts as one source;
+  copies are listed as mirrors, so "agreed across sources" means different texts agree, not that a text was copied.

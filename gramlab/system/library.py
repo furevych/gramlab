@@ -134,6 +134,28 @@ def _unescape(t):
 
 def add_document(d, title: str, text: str, source: str = "", replace=True):
     docs = read_docs(d)
+    # near-duplicate of something already in the library (a mirror, the same page under another address): keep one
+    # copy, note the other address on it — support in synthesis counts independent sources only
+    try:
+        from .project import Dedup, canonical_url
+        if source and source.startswith("http"):
+            source = canonical_url(source)
+        others = [x for x in docs if x.get("title") != title]
+        if others:
+            dd = Dedup(others)
+            if dd.novelty(text) < 0.3:
+                k, t, j = dd.closest(text)
+                for x in docs:
+                    if x.get("title") == t:
+                        also = x.setdefault("also", [])
+                        if source and source not in also and source != x.get("source"):
+                            also.append(source)
+                write_docs(d, docs)
+                info = rebuild(d, docs)
+                info["duplicate_of"] = t; info["novelty"] = dd.novelty(text)
+                return info
+    except Exception:
+        pass
     if replace:
         docs = [r for r in docs if r["title"] != title]
     docs.append({"title": title, "text": text, "source": source, "added": time.strftime("%Y-%m-%d %H:%M"), "words": len(text.split())})
