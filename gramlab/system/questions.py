@@ -139,10 +139,11 @@ def understand(text: str) -> Question:
            r"half-life|bioavailability|dose|dosage|maximum dose|elimination half-life|boiling point|melting point|atomic number|atomic mass|molar mass|density|calories|protein|fat|carbohydrates|fiber|potassium|magnesium|calcium|sodium|iron|vitamin c|vitamin d)"
     m = re.match(r"(?:what(?: is|'s| was)?\s+)?(?:the\s+)?" + ATTR + r"\s+(?:of|in)\s+(?:the\s+)?(.+)$", ql)
     attr, subj = (m.group(1), m.group(2)) if m else (None, None)
+    weak = False
     if not m:
         m = re.match(r"(?:what(?: is|'s| was)?\s+)?(.+?)(?:'s)?\s+" + ATTR + r"$", ql)
         if m:
-            attr, subj = m.group(2), m.group(1)
+            attr, subj = m.group(2), m.group(1); weak = True              # "<anything> <attribute>": the bank may know better
     if not m:
         m = re.match(r"how many (?:people|inhabitants|residents)\s+(?:live|are there|are)\s+in\s+(?:the\s+)?(.+)$", ql)
         if m:
@@ -150,7 +151,7 @@ def understand(text: str) -> Question:
     if m:
         subj = _alias(re.sub(r"^(?:of|for|the)\s+", "", subj.strip()))           # "revenue of nvidia" parsed the other way round
         kind = "place" if attr == "capital" else ("identity" if attr in ("mayor", "president", "governor") else "quantity")
-        return Question(kind, q, subject=subj, extra={"attribute": attr}, shape=SHAPES["quantity"] if kind == "quantity" else SHAPES[kind])
+        return Question(kind, q, subject=subj, extra={"attribute": attr, **({"weak": True} if weak else {})}, shape=SHAPES["quantity"] if kind == "quantity" else SHAPES[kind])
     m = re.match(r"(?:how far(?: is it)?|(?:what is |what's )?(?:the )?distance)\s+(?:from|between)\s+(.+?)\s+(?:to|and)\s+(.+)$", ql)
     if m:
         return Question("distance", q, subject=_alias(m.group(1)), patient=_alias(m.group(2)), extra={"attribute": "distance"}, shape=SHAPES["distance"])
@@ -163,7 +164,8 @@ def understand(text: str) -> Question:
     # a bare name or term ("Einstein?", "Marie Curie", "gravity") — up to 4 words, no verb-like function words
     if 1 <= len(ql.split()) <= 4 and not re.search(r"\b(is|are|was|were|do|does|did|can|how|why|when|where|which|what|who|the|of|in|on|to|tell|about|describe|explain|define|me|us)\b", ql) and re.fullmatch(r"[a-z0-9' .-]+\??", ql):
         subj = ql.rstrip("? ").strip()
-        return Question("identity" if q.strip()[:1].isupper() else "definition", q, subject=subj, shape=SHAPES["identity" if q.strip()[:1].isupper() else "definition"])
+        kind = "identity" if q.strip()[:1].isupper() else "definition"
+        return Question(kind, q, subject=subj, shape=SHAPES[kind], extra={"weak": True} if len(subj.split()) >= 3 else {})   # 3+ bare words may be a shape the bank knows
     # "tell (me) about X", "about X", "X?", "describe X", "explain X", "info on X": identity if X is capitalised in the
     # original (a name), else definition
     m = re.match(r"(?:(?:tell|talk)(?: me| us)?(?: more)? about|about|describe|explain|define|what do you know about|(?:info|information) (?:on|about)|who's|whats|what's)\s+(?:a |an |the )?(.+?)\??$", ql)

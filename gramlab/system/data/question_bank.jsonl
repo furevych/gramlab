@@ -1,0 +1,256 @@
+{"template": "who is X", "type": "identity", "attribute": ""}
+{"template": "who was X", "type": "identity", "attribute": ""}
+{"template": "who's X", "type": "identity", "attribute": ""}
+{"template": "X who is he", "type": "identity", "attribute": ""}
+{"template": "X who is she", "type": "identity", "attribute": ""}
+{"template": "tell me who X is", "type": "identity", "attribute": ""}
+{"template": "do you know who X is", "type": "identity", "attribute": ""}
+{"template": "what do you know about X", "type": "definition", "attribute": ""}
+{"template": "what can you tell me about X", "type": "definition", "attribute": ""}
+{"template": "tell me something about X", "type": "definition", "attribute": ""}
+{"template": "explain X", "type": "definition", "attribute": ""}
+{"template": "explain what X is", "type": "definition", "attribute": ""}
+{"template": "define X", "type": "definition", "attribute": ""}
+{"template": "definition of X", "type": "definition", "attribute": ""}
+{"template": "meaning of X", "type": "definition", "attribute": ""}
+{"template": "what does X mean", "type": "definition", "attribute": ""}
+{"template": "what's X", "type": "definition", "attribute": ""}
+{"template": "X meaning", "type": "definition", "attribute": ""}
+{"template": "X definition", "type": "definition", "attribute": ""}
+{"template": "X explained", "type": "definition", "attribute": ""}
+{"template": "describe X", "type": "definition", "attribute": ""}
+{"template": "overview of X", "type": "definition", "attribute": ""}
+{"template": "introduction to X", "type": "definition", "attribute": ""}
+{"template": "basics of X", "type": "definition", "attribute": ""}
+{"template": "what is the X", "type": "definition", "attribute": ""}
+{"template": "i want to know about X", "type": "definition", "attribute": ""}
+{"template": "info on X", "type": "definition", "attribute": ""}
+{"template": "information about X", "type": "definition", "attribute": ""}
+{"template": "X info", "type": "definition", "attribute": ""}
+{"template": "X — what is it", "type": "definition", "attribute": ""}
+{"template": "X what is it", "type": "definition", "attribute": ""}
+{"template": "what is X exactly", "type": "definition", "attribute": ""}
+{"template": "what kind of thing is X", "type": "definition", "attribute": ""}
+{"template": "what sort of company is X", "type": "definition", "attribute": ""}
+{"template": "what company is X", "type": "definition", "attribute": ""}
+{"template": "what is X known for", "type": "aspect", "attribute": "known"}
+{"template": "why is X famous", "type": "aspect", "attribute": "known"}
+{"template": "what is X famous for", "type": "aspect", "attribute": "known"}
+{"template": "how big is X", "type": "quantity", "attribute": "area"}
+{"template": "how large is X", "type": "quantity", "attribute": "area"}
+{"template": "how tall is X", "type": "quantity", "attribute": "height"}
+{"template": "how high is X", "type": "quantity", "attribute": "height"}
+{"template": "how long is X", "type": "quantity", "attribute": "length"}
+{"template": "how heavy is X", "type": "quantity", "attribute": "weight"}
+{"template": "how old is X", "type": "quantity", "attribute": "age"}
+{"template": "how far is X", "type": "distance", "attribute": ""}
+{"template": "how many people live in X", "type": "quantity", "attribute": "population"}
+{"template": "how populous is X", "type": "quantity", "attribute": "population"}
+{"template": "X population", "type": "quantity", "attribute": "population"}
+{"template": "X population size", "type": "quantity", "attribute": "population"}
+{"template": "number of people in X", "type": "quantity", "attribute": "population"}
+{"template": "how many inhabitants does X have", "type": "quantity", "attribute": "population"}
+{"template": "what is the size of X", "type": "quantity", "attribute": "area"}
+{"template": "how much does X earn", "type": "quantity", "attribute": "revenue"}
+{"template": "how much money does X make", "type": "quantity", "attribute": "revenue"}
+{"template": "X sales last year", "type": "quantity", "attribute": "revenue"}
+{"template": "X annual revenue", "type": "quantity", "attribute": "revenue"}
+{"template": "X turnover", "type": "quantity", "attribute": "revenue"}
+{"template": "how much revenue does X have", "type": "quantity", "attribute": "revenue"}
+{"template": "how profitable is X", "type": "quantity", "attribute": "net income"}
+{"template": "X profit", "type": "quantity", "attribute": "net income"}
+{"template": "X earnings", "type": "quantity", "attribute": "net income"}
+{"template": "how much debt does X have", "type": "quantity", "attribute": "debt"}
+{"template": "X leverage", "type": "quantity", "attribute": "debt"}
+{"template": "how many employees does X have", "type": "quantity", "attribute": "employees"}
+{"template": "X headcount", "type": "quantity", "attribute": "employees"}
+{"template": "X staff size", "type": "quantity", "attribute": "employees"}
+{"template": "how much is X worth", "type": "quantity", "attribute": "market capitalization"}
+{"template": "X market value", "type": "quantity", "attribute": "market capitalization"}
+{"template": "X valuation", "type": "quantity", "attribute": "valuation"}
+{"template": "X share price", "type": "quantity", "attribute": "share"}
+{"template": "X stock price", "type": "quantity", "attribute": "share"}
+{"template": "X gross margin", "type": "quantity", "attribute": "gross margin"}
+{"template": "X cash position", "type": "quantity", "attribute": "cash"}
+{"template": "how much cash does X have", "type": "quantity", "attribute": "cash"}
+{"template": "X gdp", "type": "quantity", "attribute": "gdp"}
+{"template": "gdp of X", "type": "quantity", "attribute": "gdp"}
+{"template": "economy size of X", "type": "quantity", "attribute": "gdp"}
+{"template": "X inflation rate", "type": "quantity", "attribute": "inflation"}
+{"template": "inflation in X", "type": "quantity", "attribute": "inflation"}
+{"template": "unemployment in X", "type": "quantity", "attribute": "unemployment"}
+{"template": "X unemployment rate", "type": "quantity", "attribute": "unemployment"}
+{"template": "interest rate in X", "type": "quantity", "attribute": "interest rate"}
+{"template": "side effects of X", "type": "aspect", "attribute": "adverse"}
+{"template": "X side effects", "type": "aspect", "attribute": "adverse"}
+{"template": "adverse effects of X", "type": "aspect", "attribute": "adverse"}
+{"template": "what are the risks of X", "type": "aspect", "attribute": "adverse"}
+{"template": "is X dangerous", "type": "aspect", "attribute": "adverse"}
+{"template": "X risks", "type": "aspect", "attribute": "adverse"}
+{"template": "what does X treat", "type": "aspect", "attribute": "used"}
+{"template": "what is X prescribed for", "type": "aspect", "attribute": "used"}
+{"template": "X indications", "type": "aspect", "attribute": "used"}
+{"template": "uses of X", "type": "aspect", "attribute": "used"}
+{"template": "what is X good for", "type": "aspect", "attribute": "used"}
+{"template": "how does X work", "type": "manner", "attribute": ""}
+{"template": "mechanism of X", "type": "aspect", "attribute": "mechanism"}
+{"template": "X mechanism of action", "type": "aspect", "attribute": "mechanism"}
+{"template": "how is X dosed", "type": "quantity", "attribute": "dose"}
+{"template": "X dosage", "type": "quantity", "attribute": "dose"}
+{"template": "dose of X", "type": "quantity", "attribute": "dose"}
+{"template": "how much X should i take", "type": "quantity", "attribute": "dose"}
+{"template": "X half life", "type": "quantity", "attribute": "half-life"}
+{"template": "X contraindications", "type": "aspect", "attribute": "contraindicated"}
+{"template": "who should not take X", "type": "aspect", "attribute": "contraindicated"}
+{"template": "X interactions", "type": "aspect", "attribute": "interact"}
+{"template": "what interacts with X", "type": "aspect", "attribute": "interact"}
+{"template": "can i take X with Y", "type": "aspect", "attribute": "interact"}
+{"template": "X in pregnancy", "type": "aspect", "attribute": "pregnancy"}
+{"template": "is X safe in pregnancy", "type": "aspect", "attribute": "pregnancy"}
+{"template": "X deficiency symptoms", "type": "aspect", "attribute": "deficiency"}
+{"template": "what happens with low X", "type": "aspect", "attribute": "deficiency"}
+{"template": "symptoms of X deficiency", "type": "aspect", "attribute": "deficiency"}
+{"template": "too much X", "type": "aspect", "attribute": "excess"}
+{"template": "X overdose", "type": "aspect", "attribute": "overdose"}
+{"template": "X toxicity", "type": "aspect", "attribute": "toxicity"}
+{"template": "foods rich in X", "type": "instances", "attribute": "food"}
+{"template": "sources of X", "type": "instances", "attribute": "food"}
+{"template": "what foods contain X", "type": "instances", "attribute": "food"}
+{"template": "where do i get X", "type": "instances", "attribute": "food"}
+{"template": "X content of Y", "type": "quantity", "attribute": ""}
+{"template": "how much X in Y", "type": "quantity", "attribute": ""}
+{"template": "nutrition of X", "type": "aspect", "attribute": "nutrition"}
+{"template": "X nutrition facts", "type": "aspect", "attribute": "nutrition"}
+{"template": "calories in X", "type": "quantity", "attribute": "calories"}
+{"template": "X calories", "type": "quantity", "attribute": "calories"}
+{"template": "protein in X", "type": "quantity", "attribute": "protein"}
+{"template": "X daily requirement", "type": "quantity", "attribute": "rda"}
+{"template": "recommended intake of X", "type": "quantity", "attribute": "rda"}
+{"template": "rda for X", "type": "quantity", "attribute": "rda"}
+{"template": "X rda", "type": "quantity", "attribute": "rda"}
+{"template": "what does X do in the body", "type": "aspect", "attribute": "function"}
+{"template": "function of X in the body", "type": "aspect", "attribute": "function"}
+{"template": "role of X", "type": "aspect", "attribute": "function"}
+{"template": "what is X used for in the body", "type": "aspect", "attribute": "function"}
+{"template": "where is X", "type": "place", "attribute": ""}
+{"template": "where is X located", "type": "place", "attribute": ""}
+{"template": "X location", "type": "place", "attribute": ""}
+{"template": "in which country is X", "type": "place", "attribute": ""}
+{"template": "what country is X in", "type": "place", "attribute": ""}
+{"template": "what continent is X in", "type": "place", "attribute": ""}
+{"template": "capital of X", "type": "place", "attribute": "capital"}
+{"template": "X capital", "type": "place", "attribute": "capital"}
+{"template": "what is the capital city of X", "type": "place", "attribute": "capital"}
+{"template": "neighbours of X", "type": "aspect", "attribute": "border"}
+{"template": "neighbors of X", "type": "aspect", "attribute": "border"}
+{"template": "X neighbouring countries", "type": "aspect", "attribute": "border"}
+{"template": "X borders", "type": "aspect", "attribute": "border"}
+{"template": "countries next to X", "type": "aspect", "attribute": "border"}
+{"template": "what is next to X", "type": "aspect", "attribute": "border"}
+{"template": "X neighbours", "type": "aspect", "attribute": "border"}
+{"template": "X climate", "type": "aspect", "attribute": "climate"}
+{"template": "weather in X", "type": "aspect", "attribute": "climate"}
+{"template": "X currency", "type": "quantity", "attribute": "currency"}
+{"template": "what currency does X use", "type": "quantity", "attribute": "currency"}
+{"template": "language spoken in X", "type": "quantity", "attribute": "language"}
+{"template": "what language do they speak in X", "type": "quantity", "attribute": "language"}
+{"template": "X official language", "type": "quantity", "attribute": "language"}
+{"template": "X time zone", "type": "aspect", "attribute": "time zone"}
+{"template": "history of X", "type": "aspect", "attribute": "history"}
+{"template": "X history", "type": "aspect", "attribute": "history"}
+{"template": "when was X founded", "type": "aspect", "attribute": "founded"}
+{"template": "when did X start", "type": "aspect", "attribute": "founded"}
+{"template": "X founding date", "type": "aspect", "attribute": "founded"}
+{"template": "who founded X", "type": "aspect", "attribute": "founded"}
+{"template": "founder of X", "type": "aspect", "attribute": "founded"}
+{"template": "who started X", "type": "aspect", "attribute": "founded"}
+{"template": "who created X", "type": "aspect", "attribute": "founded"}
+{"template": "who invented X", "type": "aspect", "attribute": "invented"}
+{"template": "inventor of X", "type": "aspect", "attribute": "invented"}
+{"template": "when was X invented", "type": "aspect", "attribute": "invented"}
+{"template": "when was X born", "type": "aspect", "attribute": "born"}
+{"template": "X birthday", "type": "aspect", "attribute": "born"}
+{"template": "X date of birth", "type": "aspect", "attribute": "born"}
+{"template": "when did X die", "type": "aspect", "attribute": "died"}
+{"template": "X death", "type": "aspect", "attribute": "died"}
+{"template": "how did X die", "type": "aspect", "attribute": "died"}
+{"template": "cause of death of X", "type": "aspect", "attribute": "died"}
+{"template": "what happened to X", "type": "aspect", "attribute": "events"}
+{"template": "timeline of X", "type": "aspect", "attribute": "history"}
+{"template": "origin of X", "type": "aspect", "attribute": "history"}
+{"template": "where does X come from", "type": "aspect", "attribute": "history"}
+{"template": "who runs X", "type": "identity", "attribute": "ceo"}
+{"template": "who leads X", "type": "identity", "attribute": "ceo"}
+{"template": "ceo of X", "type": "identity", "attribute": "ceo"}
+{"template": "X ceo", "type": "identity", "attribute": "ceo"}
+{"template": "who is the boss of X", "type": "identity", "attribute": "ceo"}
+{"template": "who owns X", "type": "aspect", "attribute": "owner"}
+{"template": "owner of X", "type": "aspect", "attribute": "owner"}
+{"template": "X owner", "type": "aspect", "attribute": "owner"}
+{"template": "who is in charge of X", "type": "identity", "attribute": "ceo"}
+{"template": "head of X", "type": "identity", "attribute": "head"}
+{"template": "X headquarters", "type": "place", "attribute": "headquarters"}
+{"template": "where is X based", "type": "place", "attribute": "headquarters"}
+{"template": "where is X headquartered", "type": "place", "attribute": "headquarters"}
+{"template": "X competitors", "type": "instances", "attribute": "competitor"}
+{"template": "who competes with X", "type": "instances", "attribute": "competitor"}
+{"template": "rivals of X", "type": "instances", "attribute": "competitor"}
+{"template": "X customers", "type": "aspect", "attribute": "customer"}
+{"template": "X suppliers", "type": "aspect", "attribute": "supplier"}
+{"template": "who supplies X", "type": "aspect", "attribute": "supplier"}
+{"template": "X products", "type": "aspect", "attribute": "product"}
+{"template": "what does X make", "type": "aspect", "attribute": "product"}
+{"template": "what does X sell", "type": "aspect", "attribute": "product"}
+{"template": "what does X produce", "type": "aspect", "attribute": "product"}
+{"template": "X business model", "type": "aspect", "attribute": "business"}
+{"template": "how does X make money", "type": "aspect", "attribute": "revenue"}
+{"template": "X subsidiaries", "type": "instances", "attribute": "subsidiary"}
+{"template": "parent company of X", "type": "aspect", "attribute": "parent"}
+{"template": "X parent company", "type": "aspect", "attribute": "parent"}
+{"template": "is X public", "type": "aspect", "attribute": "listed"}
+{"template": "is X listed", "type": "aspect", "attribute": "listed"}
+{"template": "X ticker", "type": "aspect", "attribute": "ticker"}
+{"template": "X stock symbol", "type": "aspect", "attribute": "ticker"}
+{"template": "examples of X", "type": "instances", "attribute": ""}
+{"template": "list of X", "type": "instances", "attribute": ""}
+{"template": "kinds of X", "type": "instances", "attribute": ""}
+{"template": "types of X", "type": "instances", "attribute": ""}
+{"template": "some X", "type": "instances", "attribute": ""}
+{"template": "name a few X", "type": "instances", "attribute": ""}
+{"template": "what are the main X", "type": "instances", "attribute": ""}
+{"template": "biggest X", "type": "instances", "attribute": ""}
+{"template": "largest X", "type": "instances", "attribute": ""}
+{"template": "most important X", "type": "instances", "attribute": ""}
+{"template": "X vs Y", "type": "compare", "attribute": ""}
+{"template": "X versus Y", "type": "compare", "attribute": ""}
+{"template": "difference between X and Y", "type": "compare", "attribute": ""}
+{"template": "compare X and Y", "type": "compare", "attribute": ""}
+{"template": "X or Y", "type": "compare", "attribute": ""}
+{"template": "is X better than Y", "type": "compare", "attribute": ""}
+{"template": "X compared to Y", "type": "compare", "attribute": ""}
+{"template": "how to use X", "type": "manner", "attribute": ""}
+{"template": "how do i use X", "type": "manner", "attribute": ""}
+{"template": "what is X used for", "type": "aspect", "attribute": "used"}
+{"template": "X use cases", "type": "aspect", "attribute": "used"}
+{"template": "X complexity", "type": "aspect", "attribute": "complexity"}
+{"template": "time complexity of X", "type": "aspect", "attribute": "complexity"}
+{"template": "X runtime", "type": "aspect", "attribute": "complexity"}
+{"template": "X vs Y performance", "type": "compare", "attribute": ""}
+{"template": "X latest version", "type": "aspect", "attribute": "version"}
+{"template": "X version", "type": "aspect", "attribute": "version"}
+{"template": "when was X released", "type": "aspect", "attribute": "released"}
+{"template": "X release date", "type": "aspect", "attribute": "released"}
+{"template": "who maintains X", "type": "aspect", "attribute": "developer"}
+{"template": "who develops X", "type": "aspect", "attribute": "developer"}
+{"template": "X license", "type": "aspect", "attribute": "license"}
+{"template": "is X open source", "type": "aspect", "attribute": "license"}
+{"template": "X alternatives", "type": "instances", "attribute": "alternative"}
+{"template": "alternatives to X", "type": "instances", "attribute": "alternative"}
+{"template": "X benchmark", "type": "aspect", "attribute": "benchmark"}
+{"template": "X accuracy", "type": "quantity", "attribute": "accuracy"}
+{"template": "X parameters", "type": "quantity", "attribute": "parameters"}
+{"template": "how many parameters does X have", "type": "quantity", "attribute": "parameters"}
+{"template": "X architecture", "type": "aspect", "attribute": "architecture"}
+{"template": "how is X implemented", "type": "manner", "attribute": ""}
+{"template": "X dependencies", "type": "aspect", "attribute": "dependencies"}
+{"template": "what does X depend on", "type": "aspect", "attribute": "dependencies"}

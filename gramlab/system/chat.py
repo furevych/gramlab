@@ -219,8 +219,22 @@ class Chat:
             out.append(p)
         return out
 
+    def parse(self, q):
+        """Rules, then the question bank (bank.py). Keeps the confidence and the way it was read for the UI/teacher."""
+        from .bank import understand_with_bank
+        u, conf, how = understand_with_bank(q, getattr(self, "data_dir", None))
+        attr = (u.extra or {}).get("attribute")
+        if u.type == "instances" and attr:
+            u.type = "aspect"                                  # "foods rich in X": the passage in X's article about food
+        if u.type == "compare":
+            u.type = "definition"; u.extra = dict(u.extra or {}, compare=u.patient)
+        if u.type == "identity" and attr in ("ceo", "head"):
+            u.type = "aspect"; u.extra["attribute"] = "chief executive" if attr == "ceo" else "head"
+        self.last_parse = {"type": u.type, "subject": u.subject, "attribute": attr, "confidence": conf, "how": how}
+        return u
+
     def route(self, q):
-        u = understand(q)
+        u = self.parse(q)
         o = self.opts
         self.max_words, self.candidates = o["max_words"], o["candidates"]
         # learned relevance (gramlab.system.learn): a question or subject the user has already corrected
@@ -381,6 +395,9 @@ class Chat:
             if hit:
                 missing = "" if self._title.get(u.subject.lower().strip()) is not None else f"no article titled '{u.subject}' in this index; "
                 return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
+            if u.type in ("aspect", "quantity") and self._title.get(u.subject.lower().strip()) is None and not self.by_name(u.subject, limit=1):
+                # nothing in any shard is titled with the subject: say so instead of drifting to whatever shares a word
+                return u, None, f"no article about '{u.subject}' in this index (add one in My material, or a data module)"
             if u.type == "aspect" and self._title.get(u.subject.lower().strip()) is not None:
                 # the article exists but its indexed text says nothing about the aspect: say so, don't drift to a namesake
                 hit = self.by_title(u.subject)
@@ -453,7 +470,16 @@ class Chat:
         return hits[:6], verdict
 
     # ------------------------------------------------------------------ answer
-    def ask(self, q, **opts):
+    def ask(self, q, **kw):
+        """Answer; `last_parse` describes how the question itself was read (sub-routing for paths/actions is not it)."""
+        self.parse(q)
+        first = dict(getattr(self, "last_parse", {}))
+        try:
+            return self._ask(q, **kw)
+        finally:
+            self.last_parse = first
+
+    def _ask(self, q, **opts):
         self.opts = dict(self.DEFAULTS, max_words=self.max_words, candidates=self.candidates)
         self.opts.update({k: v for k, v in opts.items() if k in self.DEFAULTS})
         self.last_trace = []
@@ -505,7 +531,7 @@ class Chat:
                           path=ans_path, actions=self.actions(res.get("subject") or ""))
         u, p, why = self.route(q)
         if p is None:
-            return Answer("No passage found.", "none", u.type)
+            return Answer("No passage found." + (f" {why}" if why else ""), "none", u.type, "", why or "")
         if u.type == "instances" and getattr(self, "_instances_text", ""):
             txt, self._instances_text = self._instances_text, ""
             return Answer(txt, "instances", u.type, p.get("title", ""), why)

@@ -138,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE["ask_lock"]:
                     a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
                 return self._send(200, {"text": a.text, "kind": a.kind, "qtype": a.qtype, "title": a.title, "why": a.why,
-                                        "evidence": a.evidence, "direction": a.direction, "path": getattr(a, "path", {}), "actions": getattr(a, "actions", []), "trace": getattr(chat, "last_trace", []),
+                                        "evidence": a.evidence, "direction": a.direction, "path": getattr(a, "path", {}), "actions": getattr(a, "actions", []), "parse": getattr(chat, "last_parse", {}), "trace": getattr(chat, "last_trace", []),
                                         "seconds": round(time.time() - t, 2)})
             if self.path == "/api/analyze":
                 with STATE["ask_lock"]:
@@ -174,6 +174,43 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE["ask_lock"]:
                     d = inspect(chat, fr, body.get("subject", ""))
                 return self._send(200, {"text": d.render(), "slots": {k: [list(x) for x in v] for k, v in d.slots.items()}, "missing": d.missing, "read": d.read})
+            if self.path == "/api/teach_batch":
+                # teacher loop: [{question, type?, subject?, attribute?, expected_title?}] → how each was read and routed,
+                # confidence, and whether a given label was accepted (verified against the index) into the bank
+                from .bank import get_bank, templatize
+                chat, _ = ensure_loaded(None)
+                d = data_dir()
+                out = []
+                with STATE["ask_lock"]:
+                    for item in (body.get("items") or [])[:500]:
+                        qq = (item.get("question") or "").strip()
+                        if not qq:
+                            continue
+                        try:
+                            u, p, why = chat.route(qq)
+                        except Exception as e:
+                            out.append({"question": qq, "error": str(e)}); continue
+                        pr = dict(getattr(chat, "last_parse", {}))
+                        row = {"question": qq, "read": pr, "title": (p or {}).get("title", "") if p else "", "why": why}
+                        lab_t, lab_s = item.get("type"), (item.get("subject") or "").strip()
+                        if lab_t and lab_s:
+                            agree = pr.get("type") == lab_t and (pr.get("subject") or "").lower() == lab_s.lower() and (pr.get("attribute") or "") == (item.get("attribute") or "")
+                            row["agree"] = agree
+                            exp = (item.get("expected_title") or "").strip()
+                            if exp:
+                                row["title_ok"] = exp.lower() == str(row["title"]).lower()
+                            if not agree:
+                                known = chat._title.get(lab_s.lower()) is not None or bool(chat.by_name(lab_s, limit=1))
+                                tpl = templatize(qq, lab_s)
+                                if known and ("X" in tpl.split() or "x" in tpl.split()):
+                                    get_bank(d).add(tpl, lab_t, item.get("attribute") or "", note="teacher")
+                                    row["learned"] = tpl
+                                else:
+                                    row["rejected"] = "subject unknown to the index" if not known else "subject not in question"
+                        out.append(row)
+                learn_mod = __import__("gramlab.system.learn", fromlist=["log"])
+                learn_mod.log(d, {"kind": "teach_batch", "n": len(out), "learned": sum(1 for r in out if r.get("learned")), "agree": sum(1 for r in out if r.get("agree"))})
+                return self._send(200, {"items": out, "bank": get_bank(d).stats()})
             if self.path == "/api/series":
                 # dated numbers for charts: subjects (list or comma string), optional metric; rows from every shard
                 from . import series
@@ -268,6 +305,22 @@ class Handler(BaseHTTPRequestHandler):
                     if j.get("ok"):
                         remount("chat", data_dir() / "bm25_chat", 1.1, 3)
                     return self._send(200, j)
+                if kind == "parse":
+                    # "read it as": type / subject / attribute → a template in the user's question bank, if the subject
+                    # is something the index knows (exact title or a name match) — a mislabel cannot enter
+                    from .bank import get_bank, templatize
+                    t, sj, at = body.get("type", ""), (body.get("subject") or "").strip(), (body.get("attribute") or "").strip()
+                    if not t or not sj:
+                        return self._send(400, {"error": "need type and subject"})
+                    known = chat._title.get(sj.lower()) is not None or bool(chat.by_name(sj, limit=1)) if hasattr(chat, "by_name") else chat._title.get(sj.lower()) is not None
+                    if not known:
+                        return self._send(200, {"ok": False, "reason": f"'{sj}' is not an article or a name in this index — check the spelling"})
+                    tpl = templatize(q, sj)
+                    if "X" not in tpl.split() and "x" not in tpl.split():
+                        return self._send(200, {"ok": False, "reason": "the subject must appear in the question for a template to be made"})
+                    e = get_bank(d).add(tpl, t, at, note="chat")
+                    learn.log(d, {"kind": "parse", "question": q, "type": t, "subject": sj, "attribute": at, "template": tpl})
+                    return self._send(200, {"ok": True, "template": e["template"], "bank": get_bank(d).stats()})
                 if kind in ("path_down", "path_up"):
                     learn.log(d, {"kind": kind, "question": q, "from": body.get("from", ""), "to": body.get("to", "")})
                     n = chat.memory.mark_edge(body.get("from", ""), body.get("to", ""), kind == "path_up") if getattr(chat, "memory", None) else 0
@@ -315,7 +368,7 @@ section{display:none;flex:1;overflow:auto;padding:16px}section.on{display:flex;f
 .dir-supported{color:var(--ok)}.dir-reversed{color:var(--bad)}.dir-negated{color:var(--warn)}
 .ask{display:flex;gap:8px;margin-top:8px}.ask input{flex:1}
 #chat .ask{max-width:860px;width:100%;margin:12px auto 28px;gap:10px}#chat .ask input{font-size:17px;padding:14px 18px;border-radius:12px;border:1px solid var(--acc);background:var(--panel)}#chat .ask button{font-size:15px;padding:0 22px;border-radius:12px}
-.path{word-break:break-word;line-height:1.9}.path .pill{cursor:pointer;margin:0 2px 0 6px}.path .pd{font-size:10px;padding:0 5px;margin-right:4px;background:transparent;color:var(--mut);border:1px solid var(--line)}.acts button{font-size:12px;margin:2px 4px 2px 0}
+.path{word-break:break-word;line-height:1.9}.path .pill{cursor:pointer;margin:0 2px 0 6px}.path .pd{font-size:10px;padding:0 5px;margin-right:4px;background:transparent;color:var(--mut);border:1px solid var(--line)}.acts button{font-size:12px;margin:2px 4px 2px 0}.rd select,.rd input{font-size:12px;margin:0 3px}.rd button{font-size:12px}
 table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}th{color:var(--mut);font-weight:500}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}.card h3{margin:0 0 8px;font-size:13px}
 .pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#0b0d12;border:1px solid var(--line);margin:1px}.pill.on{border-color:var(--ok);color:var(--ok)}.pill.off{color:var(--mut)}
@@ -447,6 +500,7 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  if(r.actions&&r.actions.length)h+=`<div class="ev acts">go deeper: ${r.actions.map((a,i)=>`<button data-i="${i}">${esc(a.label)}</button>`).join(' ')}</div>`;
  if(r.evidence&&r.evidence.length)h+=`<div class="ev">evidence: ${r.evidence.map(e=>`<span>${esc(e[0])} → ${esc(e[1])} → ${esc(e[2])}${e[3]!=='asserted'?' ['+esc(e[3])+']':''}</span>`).join('')}</div>`;
  if(r.trace&&r.trace.length)h+=`<div class="ev">ran: ${r.trace.map(t=>`<span class="pill ${String(t[1]).startsWith('skipped')?'off':'on'}">${esc(t[0])} ${t[2]?t[2]+'s':''}</span>`).join('')}</div>`;
+ if(r.parse&&r.parse.type)h+=`<div class="ev rd">read as: <b>${esc(r.parse.type)}</b>${r.parse.attribute?' · '+esc(r.parse.attribute):''}${r.parse.subject?' · subject “'+esc(r.parse.subject)+'”':''} <span class="mut">(${r.parse.confidence>=1?'rule':r.parse.confidence>=0.8?'learned shape':r.parse.confidence>=0.6?'guess':'not understood'})</span> — wrong? <select class="rd_t"><option value="">type…</option>${['definition','identity','quantity','aspect','place','distance','instances','manner','reason','yesno','pathway'].map(t=>`<option>${t}</option>`).join('')}</select><input class="rd_s" placeholder="subject" size="14"><input class="rd_a" placeholder="attribute (population, border, revenue…)" size="22"><button data-k="parse">read it so</button></div>`;
  h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Hong Kong's GDP grew by 3.1% in the third quarter of 2026.'"><input type="text" class="fbs" placeholder="source URL — fetched, stored, and the fact is checked against it" size="18"><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
  w.innerHTML=h;
  w.querySelectorAll('.path .pill').forEach(el=>el.onclick=()=>{const t=el.dataset.q;$('#q').value=(/ of /.test(t)?'what is the '+t:'tell me about '+t);ask();});
@@ -455,6 +509,7 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
   if(a.kind==='chart'){document.querySelector('nav button[data-t="charts"]').click();$('#ch_subjects').value=a.subject;$('#ch_metric').value='';chart();}
   else if(a.kind==='inspect'){const ww=add('',`<span class="mut">inspecting ${esc(a.subject)} as ${esc(a.frame)}…</span>`);const rr=await post('/api/inspect',{frame:a.frame,subject:a.subject});ww.innerHTML=`<div class="tag"><b>${esc(a.frame)} inspection</b> · ${esc(a.subject)}</div>`+esc(rr.text||rr.error||'');}
   else if(a.kind==='synth'){$('#o_synth').checked=true;$('#q').value='what is '+a.subject;ask();}});
+ w.querySelectorAll('.rd button').forEach(b=>b.onclick=async()=>{const body={kind:'parse',question:q,type:w.querySelector('.rd_t').value,subject:w.querySelector('.rd_s').value.trim(),attribute:w.querySelector('.rd_a').value.trim()};if(!body.type||!body.subject){alert('choose a type and give the subject');return;}const rr=await post('/api/feedback',body);b.textContent=rr.ok?`learned shape “${rr.template}” (bank: ${rr.bank.user} yours)`:(rr.reason||rr.error||'not accepted');b.disabled=!!rr.ok;});
  w.querySelectorAll('.fb button').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;const body={kind:k,question:q,title:r.title,why:r.why};
   if(k==='pick'){body.title=w.querySelector('.fbt').value.trim();if(!body.title)return;}
   if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();if(!body.text)return;}
