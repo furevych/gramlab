@@ -177,8 +177,14 @@ class Project:
         # distinctive seed words: those in exactly one seed ("york" shared by several seeds says nothing by itself)
         counts = Counter(w for sd in seeds for w in set(words(sd)))
         seed_hits = sum(1 for sd in seeds if any(bag.get(w) and counts[w] == 1 for w in words(sd)))
-        if not bigram_hit and seed_hits < 2:
-            pos *= 0.25
+        # the seeds are facets that must intersect: the shared words (new york — in several seeds) are the place,
+        # the distinctive words are the topics. A page must touch the place and a topic, or two topics;
+        # "real estate" alone would admit every real-estate article on earth
+        shared = [w for w, c in counts.items() if c >= 2]
+        shared_hit = any(bag.get(w) for w in shared) or any(bag.get(a + " " + b) for sd in seeds for a, b in zip(words(sd), words(sd)[1:]) if counts[a] >= 2 and counts[b] >= 2)
+        ok = (shared_hit and (seed_hits >= 1 or bigram_hit)) or seed_hits >= 2 if shared else (seed_hits >= 2 or bigram_hit)
+        if not ok:
+            pos *= 0.15
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
         mass = sum(v.values()) + 1e-9
         score = max(0.0, (pos - neg) / mass)
