@@ -191,6 +191,8 @@ class Project:
         if wait > 0:
             time.sleep(min(wait, 60))
         self._last_hit[d] = time.time()
+        if "/w/api.php" in url:
+            return                                            # the MediaWiki API is meant for programs (robots.txt covers crawled pages, not it); the delay still applies
         rp = self._robots.get(d)
         if rp is None:
             rp = urllib.robotparser.RobotFileParser()
