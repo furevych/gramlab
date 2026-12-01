@@ -107,6 +107,8 @@ def main(argv=None):
     te.add_argument("text", nargs="+"); te.add_argument("--subject", default=""); te.add_argument("--source", default=""); te.add_argument("--confirm", action="store_true")
     pk = sub.add_parser("pick", help="teach relevance: this question should be answered from this article"); pk.add_argument("question"); pk.add_argument("title")
     sub.add_parser("learned", help="what has been learned from chat: facts, query memory, feedback tail")
+    se = sub.add_parser("series", help="dated numbers for subjects (chart data): local series \"Nvidia, AMD\" --metric revenue")
+    se.add_argument("subjects"); se.add_argument("--metric", default=""); se.add_argument("--json", action="store_true")
     mo = sub.add_parser("modules", help="external data modules: scan <path> | list | set <name> [--enabled 0/1 --tier N --weight W --domain D --chunk_words N] | build <name> | remove <name>")
     mo.add_argument("action", choices=["scan", "list", "set", "build", "remove"]); mo.add_argument("target", nargs="?")
     mo.add_argument("--enabled", default=None); mo.add_argument("--tier", default=None); mo.add_argument("--weight", default=None)
@@ -114,6 +116,11 @@ def main(argv=None):
     e = sub.add_parser("eval", help="fixed end-to-end question set: title hit and answer hit"); e.add_argument("--file", default=None); e.add_argument("--writer", default=None)
     args = ap.parse_args(argv)
 
+    if args.cmd == "series":
+        from . import series
+        chat, _ = load(models=False)
+        rows = series.collect(chat, [x for x in args.subjects.split(",")], args.metric)
+        print(json.dumps(rows, ensure_ascii=False, indent=1) if args.json else series.table(rows)); return
     if args.cmd in ("teach", "pick", "learned"):
         from . import learn
         d = data_dir()

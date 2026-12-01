@@ -147,6 +147,16 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE["ask_lock"]:
                     d = inspect(chat, fr, body.get("subject", ""))
                 return self._send(200, {"text": d.render(), "slots": {k: [list(x) for x in v] for k, v in d.slots.items()}, "missing": d.missing, "read": d.read})
+            if self.path == "/api/series":
+                # dated numbers for charts: subjects (list or comma string), optional metric; rows from every shard
+                from . import series
+                chat, _ = ensure_loaded(None)
+                subs = body.get("subjects") or body.get("subject") or ""
+                if isinstance(subs, str):
+                    subs = [x for x in re.split(r"[,;\n]", subs) if x.strip()]
+                with STATE["ask_lock"]:
+                    rows = series.collect(chat, subs, body.get("metric", ""))
+                return self._send(200, {"rows": rows, "text": series.table(rows)})
             if self.path == "/api/add":
                 # your own material: paste text, or a Wikipedia title/URL; indexed into bm25_user and reloaded at once
                 from . import library as lib
@@ -278,7 +288,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <select id="o_upto"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select>
 </aside>
 <main>
- <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button></nav>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button><button data-t="charts">Charts</button></nav>
  <section id="chat" class="on">
   <div id="log"></div>
   <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
@@ -297,6 +307,11 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <p class="mut">External data modules: a folder (flash drive, share, project) with documents — .txt/.md (one per file), .jsonl ({"title","text"}), .csv (title,text), .html — and an optional <code>module.json</code> with its options. Scan registers and indexes it into its own shard; switch modules on/off and set how they are read and trusted. The drive can be unplugged afterwards.</p>
   <div class="ask"><input type="text" id="mod_path" placeholder="folder to scan, e.g. E:\research or C:\Users\me\papers"><button id="mod_scan">Scan & index</button></div>
   <h2>Modules</h2><div id="mod_list" class="mut">…</div>
+ </section>
+ <section id="charts">
+  <p class="mut">Numbers over time, read from sentences in every mounted shard ("US CPI inflation was 3.4% in December 2023", "Nvidia reported revenue of US$60.9 billion in fiscal 2024"). One line per subject × metric; the table under the chart shows every point with its source and tier. Nothing is interpolated.</p>
+  <div class="ask"><input type="text" id="ch_subjects" placeholder="subjects, comma-separated: Nvidia, AMD, Intel  or  US CPI inflation"><input type="text" id="ch_metric" placeholder="metric (optional): revenue, net income, debt…" size="26"><button id="ch_go">Chart</button></div>
+  <div id="ch_out" class="mut"></div>
  </section>
  <section id="analyze">
   <textarea id="txt" rows="8" placeholder="paste a paragraph, an abstract, a chapter…"></textarea>
@@ -334,13 +349,37 @@ async function modList(reg){try{const r=reg||await post('/api/modules',{action:'
 document.addEventListener('DOMContentLoaded',()=>{$('#mod_scan').onclick=async()=>{$('#mod_list').textContent='scanning and indexing…';const rr=await post('/api/modules',{action:'scan',path:$('#mod_path').value.trim()});if(rr.error)alert(rr.error);modList(rr);};modList();});
 async function libList(){try{const r=await post('/api/library',{});$('#lib_list').innerHTML=(r.documents||[]).map(d=>`<div>${esc(d.title)} <small>(${d.words} words · ${esc(d.added)} · ${esc(d.source||'pasted')})</small> <button data-f="${esc(d.title)}">remove</button></div>`).join('')||'nothing yet';
  $('#lib_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/forget',{title:b.dataset.f});libList();});}catch(e){$('#lib_list').textContent=String(e);}}
+function drawSeries(rows){
+ const groups={};rows.forEach(r=>{const k=r.subject+' — '+r.metric+(r.unit?' ('+r.unit+')':'');(groups[k]=groups[k]||[]).push(r);});
+ const keys=Object.keys(groups);if(!keys.length)return '<div>no dated numbers found for that — the article has no sentences with a number, a unit and a date</div>';
+ const byUnit={};keys.forEach(k=>{const u=groups[k][0].unit||'';(byUnit[u]=byUnit[u]||[]).push(k);});
+ let h='';const colors=['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2','#be185d','#4b5563'];
+ Object.keys(byUnit).forEach(u=>{const ks=byUnit[u];const W=760,H=300,L=70,R=20,T=20,B=50;
+  const pts=ks.flatMap(k=>groups[k]);const xs=[...new Set(pts.map(p=>p.sort))].sort();const vals=pts.map(p=>p.value);
+  let lo=Math.min(...vals),hi=Math.max(...vals);if(lo>0&&lo<hi*0.5)lo=0;if(hi===lo){hi=lo+1;}
+  const X=i=>L+(xs.length===1?(W-L-R)/2:(W-L-R)*i/(xs.length-1)),Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+  const fmt=v=>Math.abs(v)>=1e12?(v/1e12).toFixed(2)+'T':Math.abs(v)>=1e9?(v/1e9).toFixed(1)+'B':Math.abs(v)>=1e6?(v/1e6).toFixed(1)+'M':Math.abs(v)>=1e3?(v/1e3).toFixed(1)+'k':(+v.toFixed(2)).toString();
+  let svg=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;background:#fff;border:1px solid #ddd">`;
+  for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4,y=Y(v);svg+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#eee"/><text x="${L-6}" y="${y+4}" font-size="11" text-anchor="end" fill="#555">${fmt(v)}</text>`;}
+  xs.forEach((x,i)=>{if(xs.length<=14||i%Math.ceil(xs.length/14)===0)svg+=`<text x="${X(i)}" y="${H-B+16}" font-size="11" text-anchor="middle" fill="#555">${esc(x.replace('-00',''))}</text>`;});
+  ks.forEach((k,ki)=>{const c=colors[ki%colors.length];const g=groups[k].slice().sort((a,b)=>a.sort<b.sort?-1:1);
+   const d=g.map((p,i)=>(i?'L':'M')+X(xs.indexOf(p.sort))+' '+Y(p.value)).join(' ');
+   if(g.length>1)svg+=`<path d="${d}" fill="none" stroke="${c}" stroke-width="2"/>`;
+   g.forEach(p=>{svg+=`<circle cx="${X(xs.indexOf(p.sort))}" cy="${Y(p.value)}" r="${p.tier<=1?4:3}" fill="${c}"><title>${esc(k)}: ${esc(p.text)} (${esc(p.date)}) — ${esc(p.source)}, tier ${p.tier}</title></circle>`;});
+   svg+=`<rect x="${L+10+ki*180}" y="${H-18}" width="10" height="10" fill="${c}"/><text x="${L+24+ki*180}" y="${H-9}" font-size="11" fill="#333">${esc(k)}</text>`;});
+  svg+='</svg>';h+=`<div style="margin:8px 0"><div class="mut">unit: ${esc(u||'count')}</div>${svg}</div>`;});
+ h+='<table style="font-size:12px;border-collapse:collapse"><tr><th>subject</th><th>metric</th><th>date</th><th>value</th><th>source</th><th>tier</th></tr>'+rows.map(r=>`<tr><td>${esc(r.subject)}</td><td>${esc(r.metric)}</td><td>${esc(r.date)}</td><td style="text-align:right">${esc(r.text)}</td><td title="${esc(r.sentence)}">${esc(r.source)}</td><td>${r.tier}</td></tr>`).join('')+'</table>';
+ return h;}
+async function chart(){const subs=$('#ch_subjects').value.trim();if(!subs)return;$('#ch_out').innerHTML='…';
+ try{const r=await post('/api/series',{subjects:subs,metric:$('#ch_metric').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawSeries(r.rows||[]);}catch(e){$('#ch_out').textContent=String(e);}}
 async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'});let h='';
  h+=(r.facts||[]).map(f=>`<div>${f.superseded?'<s>':''}${esc(f.text)}${f.superseded?'</s>':''} <small>(${esc(f.status)}, tier ${f.tier}${f.year?', '+f.year:''}${f.source?', <a href="'+esc(f.source)+'">source</a>':''})</small> <button data-x="${esc(f.text)}">forget</button></div>`).join('')||'<div>no facts yet</div>';
  const Q=r.queries||{};h+=Object.keys(Q).map(k=>`<div>“${esc(k)}” → ${esc(Q[k].title)} <small>(${Q[k].n}×)</small></div>`).join('');
  const S=r.subjects||{};h+=Object.keys(S).filter(k=>S[k].n>=2).map(k=>`<div><b>${esc(k)}</b> means ${esc(S[k].title)} <small>(${S[k].n} questions)</small></div>`).join('');
  $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});learnedList();});}catch(e){$('#learned').textContent=String(e);}}
 async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
-document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();learnedList();});
+document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#ch_go').onclick=chart;$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
+$('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();learnedList();});
 async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
  const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
  if(r.error){w.innerHTML=`<span class="dir-reversed">${esc(r.error)}</span>`;return}

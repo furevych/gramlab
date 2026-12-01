@@ -1402,3 +1402,11 @@ as *sourced* with a URL; "I think Canada is big." rejected (hedge, no relation);
 accepted as *supported*; later-dated statements supersede, older kept. First external module received
 (drug-monographs: 283 DailyMed records, 62 drugs, validator 0 errors, 816 passages); notes files beside record files
 are no longer indexed as documents.
+
+## Charts, 2026-11-30 (series.py)
+`series.collect` reads every passage of a subject's article(s) in every shard and keeps sentences with a number
+(unit, currency or scale) and a date (year, month, quarter, fiscal year) → rows (subject, metric, value, unit, date,
+source, tier). `/api/series`, CLI `local series "A, B" --metric revenue`, and a Charts tab (one SVG per unit, subjects
+overlaid, every point with source and tier in the tooltip and the table). On the fixture: Testcorp revenue / net income /
+debt FY2024 and US CPI inflation Dec 2021–2023 come out exactly as written; nothing interpolated. Real data arrives with
+the finance modules (docs/GPT_TASK_FINANCE.md, blocks A–B).
