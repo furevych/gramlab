@@ -1482,3 +1482,10 @@ first real pages accepted (Government of NYC, 1975 fiscal crisis), then drift to
 was anchored on "york" alone → seed anchor counts distinctive seed words or a seed bigram, and a learned word steers
 only after two accepted pages share it; vocabulary reset. Kaggle: gramlab-summarizer imported from the repo with the
 medwiki + domains outputs as inputs and queued (version 1).
+
+## Summarizer run 1 (Kaggle gramlab-summarizer v1, 19 min)
+134,278 full-text articles, 3.63 M body sentences, ratio label (≥50% of a sentence's content words in the lead):
+held-out AUC 0.796, but top-3 ROUGE-1 recall vs the lead 0.206 — below first-3 body sentences (0.221) and the
+select heuristic (0.210); random 0.184. The ratio label rewards short generic sentences (idf_sum −3.2, len −3.2 are
+the largest weights). Run 2: greedy-oracle labels (the 3 sentences that together recover most of the lead), idf
+pruned to 150k terms (pickle 26 MB → ~3 MB).

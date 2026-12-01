@@ -73,6 +73,29 @@ def features(sent: str, i: int, n: int, title: str, idf, n_docs: float, question
     return f
 
 
+def oracle_labels(sents, lead: str, k: int = 3):
+    """Which k body sentences, taken together, recover most of the lead's content words — the greedy oracle used to
+    train extractive summarizers. Positives are the chosen ones; the model learns to rank, not to match a ratio
+    (a ratio label rewards short generic sentences, which is what run 1 found: AUC 0.80 but worse than first-3)."""
+    lead_terms = set(toks(lead))
+    if not lead_terms:
+        return [0] * len(sents)
+    sent_terms = [set(toks(s)) & lead_terms for s in sents]
+    covered, chosen = set(), []
+    for _ in range(min(k, len(sents))):
+        best, bi = 0, None
+        for i, st in enumerate(sent_terms):
+            if i in chosen:
+                continue
+            gain = len(st - covered)
+            if gain > best:
+                best, bi = gain, i
+        if bi is None or best == 0:
+            break
+        chosen.append(bi); covered |= sent_terms[bi]
+    return [1 if i in chosen else 0 for i in range(len(sents))]
+
+
 def label(sent: str, lead_terms: set) -> int:
     """Lead-worthy: ≥ 50% of the sentence's content words appear in the lead."""
     tt = set(toks(sent))
