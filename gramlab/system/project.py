@@ -318,6 +318,28 @@ class Project:
         self.save()
         return {"url": url, "title": title, "score": g["score"], "hits": g["hits"][:6], "accepted": g["score"] >= self.state["threshold"]}
 
+    def ingest(self, title: str, text: str, url: str, expand: bool = True):
+        """A page you added by hand is a labelled example: it is kept as a project record, teaches the vocabulary with
+        full weight, and (for Wikipedia pages) its links and references join the queue — the same path as an accepted
+        page, without the gate, because you are the gate here."""
+        p = self.mod_dir / f"{self.name}.jsonl"
+        if p.exists() and any(json.loads(l).get("source") == url for l in open(p, encoding="utf-8") if l.strip()):
+            return {"already": True}
+        self.record(title, text, url)
+        self.state["accepted"] += 1
+        top = self.learn_from(text, True, 2.0)
+        self.mark_visited(url, "added by hand", 1.0, title)
+        n = 0
+        if expand and "/wiki/" in url:
+            try:
+                n = self.push(self.wiki_links(title))
+            except Exception as e:
+                self.log(f"links failed: {e}")
+        self.log(f"added by hand: {title[:60]} (+{n} candidates)")
+        self.save()
+        self.build()
+        return {"learned": top[:10], "candidates": n}
+
     def feedback(self, url: str, good: bool):
         """👍 / 👎 on a found page: re-learn from its stored text with full weight (👎 also removes the record)."""
         recs = []

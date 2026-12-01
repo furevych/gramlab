@@ -24,3 +24,11 @@ under an answer to add it as a seed. Files: `<data>/projects/<name>/project.json
 `frontier.jsonl` (queue), `visited.jsonl` (every verdict with its score).
 
 CLI-free control via API: `POST /api/projects {"action": "create|start|stop|step|feedback|add_seed|build|list", …}`.
+
+## Links you insert by hand
+A URL given with a taught fact, or in *My material → Fetch & add*, now teaches three things at once: the page is
+stored and searchable (as before); the question you were asking is remembered → that question reads this page next
+time (and two such questions make a subject rule); and, if you pick a project in the selector next to the URL, the
+page is a labelled example for it — vocabulary learned with full weight, the page kept as a tier-1/2/3 record, and
+its links and references queued. You are the gate for pages you add by hand; the project's gate applies to what it
+finds from there.

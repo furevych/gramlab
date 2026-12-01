@@ -286,10 +286,18 @@ class Handler(BaseHTTPRequestHandler):
                         if not title or len(text.split()) < 5:
                             return self._send(400, {"error": "need a title and some text"})
                     info = lib.add_document(d, title, text, src)
+                    extra = {}
+                    if body.get("project"):
+                        from . import project as prj
+                        extra["project"] = prj.Project(d, body["project"]).ingest(title, text, src)
+                    chat, _ = ensure_loaded(None)
+                    if body.get("question") and getattr(chat, "memory", None):
+                        from .questions import understand
+                        extra["remembered"] = chat.memory.remember(body["question"], title, understand(body["question"]).subject or "")
                 except Exception as e:
                     return self._send(400, {"error": f"{type(e).__name__}: {e}"})
                 remount("user", d / "bm25_user", 1.3, 1)       # seconds, not a full reload
-                return self._send(200, {"added": title, "words": len(text.split()), "source": src, **info})
+                return self._send(200, {"added": title, "words": len(text.split()), "source": src, **info, **extra})
             if self.path == "/api/modules":
                 from . import modules as mod
                 d = data_dir()
@@ -349,6 +357,13 @@ class Handler(BaseHTTPRequestHandler):
                             info = lib.add_document(d, title, text, src2)
                             remount("user", d / "bm25_user", 1.3, 1)
                             page = {"title": title, "words": len(text.split()), **info}
+                            if q and getattr(chat, "memory", None):
+                                # the question you were asking when you gave the link: next time it reads this page
+                                page["remembered"] = chat.memory.remember(q, title, subj)
+                            if body.get("project"):
+                                from . import project as prj
+                                page["project"] = prj.Project(d, body["project"]).ingest(title, text, src2)
+                                remount_modules()
                         except Exception as e:
                             page = {"error": f"{type(e).__name__}: {e}"}
                     with STATE["ask_lock"]:
@@ -454,7 +469,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  </section>
  <section id="library">
   <p class="mut">Add your own articles. They go into a personal shard searched beside Wikipedia and the domain shards — full text, no retraining. Fetch a Wikipedia article by title or URL, or paste any text.</p>
-  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title, or any URL (article, statistics page, PDF): fetched, cleaned, indexed with its source"><button id="lib_fetch">Fetch & add</button></div>
+  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title, or any URL (article, statistics page, PDF): fetched, cleaned, indexed with its source"><select id="lib_project"><option value="">no project</option></select><button id="lib_fetch">Fetch & add</button></div>
   <input type="text" id="lib_title" placeholder="title for pasted text" style="width:100%;margin:6px 0">
   <textarea id="lib_text" rows="8" style="width:100%" placeholder="paste text here"></textarea>
   <div><button id="lib_add">Add pasted text</button></div>
@@ -590,7 +605,7 @@ async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'
  const B=r.bad_edges||[];if(B.length)h+='<div style="margin-top:6px">hidden links (× in a path): '+B.map(e=>`<span class="pill off">${esc(e[0])} → ${esc(e[1])} <button data-f="${esc(e[0])}" data-t="${esc(e[1])}">restore</button></span>`).join(' ')+'</div>';
  $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(b.dataset.f!==undefined){await post('/api/feedback',{kind:'path_up',question:'',from:b.dataset.f,to:b.dataset.t});}else{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});}learnedList();});}catch(e){$('#learned').textContent=String(e);}}
 async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
-document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#pj_create').onclick=pjCreate;pjList();$('#ch_go').onclick=chart;$('#pf_go').onclick=profileSheet;$('#pf_subject').addEventListener('keydown',e=>{if(e.key==='Enter')profileSheet();});$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
+document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim(),project:$('#lib_project').value});$('#pj_create').onclick=pjCreate;pjList();(async()=>{try{const pr=await post('/api/projects',{action:'list'});(pr.projects||[]).forEach(p=>{const o=document.createElement('option');o.value=p.name;o.textContent='→ project '+p.name;$('#lib_project').appendChild(o);});}catch(e){}})();$('#ch_go').onclick=chart;$('#pf_go').onclick=profileSheet;$('#pf_subject').addEventListener('keydown',e=>{if(e.key==='Enter')profileSheet();});$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
 $('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();learnedList();});
 async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
  const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
@@ -602,8 +617,9 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  if(r.evidence&&r.evidence.length)h+=`<div class="ev">evidence: ${r.evidence.map(e=>`<span>${esc(e[0])} → ${esc(e[1])} → ${esc(e[2])}${e[3]!=='asserted'?' ['+esc(e[3])+']':''}</span>`).join('')}</div>`;
  if(r.trace&&r.trace.length)h+=`<div class="ev">ran: ${r.trace.map(t=>`<span class="pill ${String(t[1]).startsWith('skipped')?'off':'on'}">${esc(t[0])} ${t[2]?t[2]+'s':''}</span>`).join('')}</div>`;
  if(r.parse&&r.parse.type)h+=`<div class="ev rd">read as: <b>${esc(r.parse.type)}</b>${r.parse.attribute?' · '+esc(r.parse.attribute):''}${r.parse.subject?' · subject “'+esc(r.parse.subject)+'”':''} <span class="mut">(${r.parse.confidence>=1?'rule':r.parse.confidence>=0.8?'learned shape':r.parse.confidence>=0.6?'guess':'not understood'})</span> — wrong? <select class="rd_t"><option value="">type…</option>${['definition','identity','quantity','aspect','place','distance','instances','manner','reason','yesno','pathway'].map(t=>`<option>${t}</option>`).join('')}</select><input class="rd_s" placeholder="subject" size="14"><input class="rd_a" placeholder="attribute (population, border, revenue…)" size="22"><button data-k="parse">read it so</button></div>`;
- h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Hong Kong's GDP grew by 3.1% in the third quarter of 2026.'"><input type="text" class="fbs" placeholder="source URL — fetched, stored, and the fact is checked against it" size="18"><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
+ h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Hong Kong's GDP grew by 3.1% in the third quarter of 2026.'"><input type="text" class="fbs" placeholder="source URL — fetched, stored, and the fact is checked against it" size="18"><select class="fbp" title="also feed this page to a project"><option value="">no project</option></select><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
  w.innerHTML=h;
+ (async()=>{try{const pr=await post('/api/projects',{action:'list'});const sel=w.querySelector('.fbp');if(sel)(pr.projects||[]).forEach(p=>{const o=document.createElement('option');o.value=p.name;o.textContent='→ project '+p.name;sel.appendChild(o);});}catch(e){}})();
  w.querySelectorAll('.path .pill').forEach(el=>{el.onclick=()=>{const t=el.dataset.q;$('#q').value=(/ of /.test(t)?'what is the '+t:'tell me about '+t);ask();};
   el.oncontextmenu=async ev=>{ev.preventDefault();const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){alert('create a project first (Projects tab)');return;}const n=P.length===1?P[0].name:prompt('add “'+el.dataset.q+'” as a seed to which project? '+P.map(p=>p.name).join(', '),P[0].name);if(!n)return;await post('/api/projects',{action:'add_seed',name:n,seed:el.dataset.q});el.title='seed added to '+n;el.style.outline='1px solid var(--acc)';};});
  w.querySelectorAll('.path .pu').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_up',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling.style.textDecoration='none';el.previousElementSibling.classList.remove('off');el.previousElementSibling.classList.add('on');el.remove();});
@@ -616,10 +632,10 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  w.querySelectorAll('.rd button').forEach(b=>b.onclick=async()=>{const body={kind:'parse',question:q,type:w.querySelector('.rd_t').value,subject:w.querySelector('.rd_s').value.trim(),attribute:w.querySelector('.rd_a').value.trim()};if(!body.type||!body.subject){alert('choose a type and give the subject');return;}const rr=await post('/api/feedback',body);b.textContent=rr.ok?`learned shape “${rr.template}” (bank: ${rr.bank.user} yours)`:(rr.reason||rr.error||'not accepted');b.disabled=!!rr.ok;});
  w.querySelectorAll('.fb button').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;const body={kind:k,question:q,title:r.title,why:r.why};
   if(k==='pick'){body.title=w.querySelector('.fbt').value.trim();if(!body.title)return;}
-  if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();if(!body.text)return;}
+  if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();body.project=w.querySelector('.fbp').value;if(!body.text)return;}
   let rr=await post('/api/feedback',body);const out=w.querySelector('.fbr');
   if(k==='fact'&&rr.ok===false&&rr.reasons&&rr.reasons.some(x=>x.includes('confirm'))&&confirm('Not supported by any indexed passage. Save it as a fact you state yourself (tier 3)?\n'+rr.reasons.join('\n'))){body.confirm=true;rr=await post('/api/feedback',body);}
-  if(k==='fact'){const msg=rr.error?rr.error:((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored in My material: “${rr.page.title}” (${rr.page.words} words) · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; ')));add('',`<div class="tag"><b>teach</b></div>${esc(msg)}`);}
+  if(k==='fact'){const msg=rr.error?rr.error:((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored in My material: “${rr.page.title}” (${rr.page.words} words)${rr.page.remembered?' · this question will read it next time':''}${rr.page.project?' · project learned '+(rr.page.project.learned||[]).slice(0,5).join(', ')+' (+'+(rr.page.project.candidates||0)+' candidates)':''} · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; ')));add('',`<div class="tag"><b>teach</b></div>${esc(msg)}`);}
   out.textContent=rr.error?rr.error:(k==='fact'?((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored: “${rr.page.title}” (${rr.page.words} words) · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; '))):(k==='pick'?`will answer this question from “${body.title}”`+(rr.learned&&rr.learned.subject_rule?` — and “${rr.learned.subject_rule[0]}” now means it everywhere`:''):'noted'));});}
 $('#send').onclick=ask;$('#q').onkeydown=e=>{if(e.key==='Enter')ask()};
 $('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
