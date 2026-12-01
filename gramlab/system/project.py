@@ -174,7 +174,9 @@ class Project:
         # from two different seeds — before learned words can carry it
         seeds = self.state["seeds"]
         bigram_hit = any(bag.get(a + " " + b) for sd in seeds for a, b in zip(words(sd), words(sd)[1:]))
-        seed_hits = sum(1 for sd in seeds if any(bag.get(w) for w in words(sd)))
+        # distinctive seed words: those in exactly one seed ("york" shared by several seeds says nothing by itself)
+        counts = Counter(w for sd in seeds for w in set(words(sd)))
+        seed_hits = sum(1 for sd in seeds if any(bag.get(w) and counts[w] == 1 for w in words(sd)))
         if not bigram_hit and seed_hits < 2:
             pos *= 0.25
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
