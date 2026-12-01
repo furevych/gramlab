@@ -475,7 +475,7 @@ def canonical_url(url: str) -> str:
     path = re.sub(r"/(?:amp|index\.html?)$", "", u.path.rstrip("/")) or "/"
     keep = [(k, v) for k, v in urllib.parse.parse_qsl(u.query, keep_blank_values=False)
             if not re.match(r"^(?:utm_|fbclid|gclid|ref$|ref_|source$|mc_|_ga|yclid|igshid)", k, re.I)]
-    return urllib.parse.urlunsplit(("https" if u.scheme in ("http", "https") else u.scheme, host, path, urllib.parse.urlencode(sorted(keep)), ""))
+    return urllib.parse.urlunsplit((u.scheme or "https", host, path, urllib.parse.urlencode(sorted(keep)), ""))
 
 
 class Dedup:
