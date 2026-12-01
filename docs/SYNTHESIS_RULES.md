@@ -158,3 +158,7 @@ Three things a conversation may change, each behind a gate; nothing is retrained
   marked). Accepted facts appear in synthesis and frames with their tier and date like any other source.
 - **Rules.** A question shape the parser missed is a rule candidate for a person; it becomes code only after the
   12-question scan agrees. The append-only `user/feedback.jsonl` is the record and, later, the reranker's training set.
+- **Sources.** A fact taught with a URL fetches the page (any site; Wikipedia through its API; PDFs through pdftotext),
+  stores its readable text in the personal shard with the URL, and checks the fact against it: all content words and
+  every number must be on the page → *verified by source*, tier 1. Words there but a different figure → rejected with
+  the reason (confirm stores it as *stated*, tier 3). "My material → Fetch & add" takes any URL the same way.

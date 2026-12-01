@@ -190,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
                 d = data_dir()
                 try:
                     if body.get("wiki") or body.get("url"):
-                        title, text, src = lib.fetch_wikipedia(body.get("url") or body.get("wiki"))
+                        title, text, src = lib.fetch_url(body.get("url") or body.get("wiki"))
                     else:
                         title, text, src = (body.get("title") or "").strip(), (body.get("text") or "").strip(), body.get("source", "pasted")
                         if not title or len(text.split()) < 5:
@@ -248,8 +248,23 @@ class Handler(BaseHTTPRequestHandler):
                         chat.memory.remember(q, body["title"], subj)
                     return self._send(200, {"logged": True})
                 if kind == "fact":
+                    page = None
+                    src = (body.get("source") or "").strip()
+                    if re.match(r"https?://", src):
+                        # a source URL is fetched, stored in the personal shard (so the whole page is searchable and
+                        # synthesis can read it) and used to verify the fact: the fact's content words must be on the page
+                        from . import library as lib
+                        try:
+                            title, text, src2 = lib.fetch_url(src)
+                            info = lib.add_document(d, title, text, src2)
+                            remount("user", d / "bm25_user", 1.3, 1)
+                            page = {"title": title, "words": len(text.split()), **info}
+                        except Exception as e:
+                            page = {"error": f"{type(e).__name__}: {e}"}
                     with STATE["ask_lock"]:
-                        j = learn.teach(d, body.get("text", ""), body.get("subject", ""), body.get("source", ""), bool(body.get("confirm")), index=chat.index)
+                        j = learn.teach(d, body.get("text", ""), body.get("subject", ""), src, bool(body.get("confirm")), index=chat.index, page_text=(None if not page or "error" in page else text))
+                    if page:
+                        j["page"] = page
                     if j.get("ok"):
                         remount("chat", data_dir() / "bm25_chat", 1.1, 3)
                     return self._send(200, j)
@@ -333,7 +348,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  </section>
  <section id="library">
   <p class="mut">Add your own articles. They go into a personal shard searched beside Wikipedia and the domain shards — full text, no retraining. Fetch a Wikipedia article by title or URL, or paste any text.</p>
-  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title or URL, e.g. Magnesium or https://en.wikipedia.org/wiki/Potassium"><button id="lib_fetch">Fetch & add</button></div>
+  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title, or any URL (article, statistics page, PDF): fetched, cleaned, indexed with its source"><button id="lib_fetch">Fetch & add</button></div>
   <input type="text" id="lib_title" placeholder="title for pasted text" style="width:100%;margin:6px 0">
   <textarea id="lib_text" rows="8" style="width:100%" placeholder="paste text here"></textarea>
   <div><button id="lib_add">Add pasted text</button></div>
@@ -432,7 +447,7 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  if(r.actions&&r.actions.length)h+=`<div class="ev acts">go deeper: ${r.actions.map((a,i)=>`<button data-i="${i}">${esc(a.label)}</button>`).join(' ')}</div>`;
  if(r.evidence&&r.evidence.length)h+=`<div class="ev">evidence: ${r.evidence.map(e=>`<span>${esc(e[0])} → ${esc(e[1])} → ${esc(e[2])}${e[3]!=='asserted'?' ['+esc(e[3])+']':''}</span>`).join('')}</div>`;
  if(r.trace&&r.trace.length)h+=`<div class="ev">ran: ${r.trace.map(t=>`<span class="pill ${String(t[1]).startsWith('skipped')?'off':'on'}">${esc(t[0])} ${t[2]?t[2]+'s':''}</span>`).join('')}</div>`;
- h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Zohran Mamdani became mayor of New York City in 2026.'"><input type="text" class="fbs" placeholder="source URL (optional)" size="18"><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
+ h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Hong Kong's GDP grew by 3.1% in the third quarter of 2026.'"><input type="text" class="fbs" placeholder="source URL — fetched, stored, and the fact is checked against it" size="18"><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
  w.innerHTML=h;
  w.querySelectorAll('.path .pill').forEach(el=>el.onclick=()=>{$('#q').value='tell me about '+el.dataset.q;ask();});
  w.querySelectorAll('.path .pd').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_down',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling&&el.previousElementSibling.classList&&el.previousElementSibling.classList.contains('pill')?el.previousElementSibling.remove():null;el.textContent='hidden';el.disabled=true;});
@@ -445,7 +460,7 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
   if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();if(!body.text)return;}
   let rr=await post('/api/feedback',body);const out=w.querySelector('.fbr');
   if(k==='fact'&&rr.ok===false&&rr.reasons&&rr.reasons.some(x=>x.includes('confirm'))&&confirm('Not supported by any indexed passage. Save it as a fact you state yourself (tier 3)?\n'+rr.reasons.join('\n'))){body.confirm=true;rr=await post('/api/feedback',body);}
-  out.textContent=rr.error?rr.error:(k==='fact'?(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; ')):(k==='pick'?`will answer this question from “${body.title}”`+(rr.learned&&rr.learned.subject_rule?` — and “${rr.learned.subject_rule[0]}” now means it everywhere`:''):'noted'));});}
+  out.textContent=rr.error?rr.error:(k==='fact'?((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored: “${rr.page.title}” (${rr.page.words} words) · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; '))):(k==='pick'?`will answer this question from “${body.title}”`+(rr.learned&&rr.learned.subject_rule?` — and “${rr.learned.subject_rule[0]}” now means it everywhere`:''):'noted'));});}
 $('#send').onclick=ask;$('#q').onkeydown=e=>{if(e.key==='Enter')ask()};
 $('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
  const r=await (await fetch('/api/analyze',{method:'POST',body:JSON.stringify({text:$('#txt').value,components:o.components,upto:$('#o_upto').value})})).json();

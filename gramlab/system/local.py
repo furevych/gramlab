@@ -161,7 +161,7 @@ def main(argv=None):
         if args.cmd == "forget":
             print(lib.forget(d, args.title)); return
         if args.url or args.wiki:
-            title, text, src = lib.fetch_wikipedia(args.url or args.title)
+            title, text, src = lib.fetch_url(args.url or args.title) if (args.url or '').startswith('http') else lib.fetch_wikipedia(args.title or args.url)
         elif args.file:
             title = args.title or Path(args.file).stem
             text = Path(args.file).read_text(encoding="utf-8", errors="replace"); src = str(Path(args.file).resolve())

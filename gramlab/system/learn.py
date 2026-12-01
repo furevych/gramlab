@@ -144,7 +144,7 @@ def content_words(text: str):
     return [w for w in re.findall(r"[a-z0-9][a-z0-9'-]*", text.lower()) if w not in STOP and len(w) > 2]
 
 
-def judge_fact(text: str, subject: str = "", source: str = "", confirm: bool = False, index=None, existing=None):
+def judge_fact(text: str, subject: str = "", source: str = "", confirm: bool = False, index=None, existing=None, page_text: str = None):
     """Decide whether a chat-stated sentence may enter the chat shard. Returns a dict with ok, reasons, status
     (supported | sourced | stated), tier, year, relation, and the superseded fact if any."""
     text = (text or "").strip()
@@ -193,8 +193,24 @@ def judge_fact(text: str, subject: str = "", source: str = "", confirm: bool = F
                     support.append(str(p.get("title", "")))
         except Exception:
             pass
-    if support:
+    on_page = None
+    if page_text:
+        words = content_words(text)
+        low = page_text.lower()
+        on_page = sum(1 for w in words if w in low) >= max(3, int(0.7 * len(words))) if words else False
+        # every number in the fact must be on the page as written (3.1 / 3,100 / 3.1%) — the words alone can match a page
+        # that states a different figure
+        nums = re.findall(r"\d[\d,]*(?:\.\d+)?", text)
+        if nums:
+            pnums = set(re.findall(r"\d[\d,]*(?:\.\d+)?", page_text))
+            pn = {x.replace(",", "") for x in pnums}
+            on_page = on_page and all(n.replace(",", "") in pn for n in nums)
+    if page_text and on_page:
+        status, tier = "verified by source", 1                    # the fetched page states it
+    elif support:
         status, tier = "supported", 2
+    elif page_text is not None and on_page is False:
+        reasons.append("the source page was fetched but does not state this (its words are not on the page) — check the URL, or confirm that you state it yourself")
     elif re.match(r"https?://\S+", source or ""):
         status, tier = "sourced", 2
     elif confirm:
@@ -241,10 +257,12 @@ def write_facts(d: Path, rows):
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
-def teach(d: Path, text: str, subject: str = "", source: str = "", confirm: bool = False, index=None):
+def teach(d: Path, text: str, subject: str = "", source: str = "", confirm: bool = False, index=None, page_text: str = None):
     """Judge, then store and rebuild the chat shard. Returns the judgement plus shard stats when accepted."""
     rows = read_facts(d)
-    j = judge_fact(text, subject, source, confirm, index, rows)
+    j = judge_fact(text, subject, source, confirm, index, rows, page_text=page_text)
+    if page_text is not None and not j["ok"] and confirm and all("source page" in r for r in j["reasons"]):
+        j = judge_fact(text, subject, source, True, index, rows, page_text=None)   # the user insists: stored as stated
     log(d, {"kind": "fact", "text": text, "subject": j["subject"], "source": source, "confirm": confirm, "ok": j["ok"], "reasons": j["reasons"], "status": j["status"]})
     if not j["ok"]:
         return j

@@ -65,6 +65,73 @@ def fetch_wikipedia(title_or_url: str, lang="en"):
     raise ValueError(f"no Wikipedia article titled '{title}'")
 
 
+def fetch_url(url: str, max_words: int = 6000):
+    """Any web page → (title, main text, url). Wikipedia goes through its API; other pages are fetched and reduced to
+    their readable text: scripts, styles, navigation, headers, footers and menus are dropped, the densest block of
+    paragraphs is kept, boilerplate lines (cookie banners, 'read more', short link lists) are removed. PDF links are
+    read with pdftotext when available. Nothing is interpreted — the text is stored verbatim with its source URL."""
+    url = url.strip()
+    if re.match(r"https?://\w+\.wikipedia\.org/wiki/", url):
+        return fetch_wikipedia(url)
+    if not re.match(r"https?://", url):
+        raise ValueError("a source must be an http(s) URL")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 gramlab/0.1 (personal research tool)", "Accept": "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.5"})
+    with urllib.request.urlopen(req, timeout=40) as r:
+        ctype = (r.headers.get("Content-Type") or "").lower()
+        raw = r.read(12_000_000)
+    if "pdf" in ctype or url.lower().endswith(".pdf"):
+        import subprocess, tempfile, os
+        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
+            f.write(raw); path = f.name
+        try:
+            out = subprocess.run(["pdftotext", "-layout", path, "-"], capture_output=True, text=True, timeout=120)
+            text = out.stdout
+        except Exception as e:
+            raise ValueError(f"PDF needs pdftotext (poppler) installed: {e}")
+        finally:
+            os.unlink(path)
+        title = url.rsplit("/", 1)[-1]
+        return title, " ".join(text.split()[:max_words]), url
+    enc = "utf-8"
+    m = re.search(r"charset=([\w-]+)", ctype)
+    if m:
+        enc = m.group(1)
+    html = raw.decode(enc, errors="replace")
+    tm = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
+    title = re.sub(r"\s+", " ", _unescape(tm.group(1))).strip() if tm else url
+    title = re.split(r"\s+[|–—-]\s+", title)[0].strip() or url
+    body = re.sub(r"<(script|style|noscript|svg|iframe|form|nav|header|footer|aside)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
+    body = re.sub(r"<!--.*?-->", " ", body, flags=re.S)
+    # prefer the main content container when the page marks one
+    mm = re.search(r"<(article|main)[^>]*>(.*?)</\1>", body, re.S | re.I)
+    if mm and len(re.sub(r"<[^>]+>", "", mm.group(2))) > 800:
+        body = mm.group(2)
+    body = re.sub(r"<br\s*/?>|</p>|</div>|</h\d>|</li>|</tr>|</section>", "\n", body, flags=re.I)
+    body = re.sub(r"<td[^>]*>|<th[^>]*>", " | ", body, flags=re.I)
+    text = _unescape(re.sub(r"<[^>]+>", " ", body))
+    lines = []
+    for ln in text.splitlines():
+        ln = re.sub(r"[ \t]+", " ", ln).strip()
+        if not ln:
+            continue
+        words = ln.split()
+        if len(words) < 6 and not re.search(r"\d", ln):
+            continue                                            # menus, link lists, labels
+        if re.search(r"cookie|privacy policy|all rights reserved|sign in|subscribe|read more|share this|advertisement", ln, re.I) and len(words) < 25:
+            continue
+        lines.append(ln)
+    text = "\n".join(lines)
+    words = text.split()
+    if len(words) < 40:
+        raise ValueError("the page has no readable text (login wall, script-rendered page, or an image/PDF link) — paste the text instead")
+    return title, " ".join(words[:max_words]), url
+
+
+def _unescape(t):
+    import html as _h
+    return _h.unescape(t)
+
+
 def add_document(d, title: str, text: str, source: str = "", replace=True):
     docs = read_docs(d)
     if replace:
