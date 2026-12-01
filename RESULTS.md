@@ -1433,3 +1433,9 @@ Kong Watch / Hong Kong Americans as the subject: multi-word alias containment no
 subject (query_memory bad_edges) and logs it; "go deeper" actions under answers — chart (when the subject has dated
 numbers; lists the metrics), inspect as asset / drug / food (when the metrics fit), synthesize — in both passage and
 synthesize modes. Synthesis answers now carry the structured path (clickable) instead of a text line.
+Follow-up from the "new york city" synthesis (34 articles, songs and games included): a bare name now resolves to its
+article as the synthesis subject (so namesake titles are excluded), and what a subject *is* (is_a / class / alias /
+role / founded / numbers) is read from its own article(s) only — "New York City is the first single by …" from the
+song's lead no longer counts. Path branches carry a kind: an entity opens its article ("tell me about Hudson River"),
+a concept opens it *for the subject* ("what is the population of New York City"); adjective-like words (major, world)
+are no longer branches; chart metric names drop years and fiscal markers.

@@ -56,7 +56,7 @@ def _metric(sent: str, start: int, end: int, subject: str):
         phrase = re.search(r"((?:[a-z0-9&-]+\s){0,2}" + re.escape(w) + r")\b", ctx)
         name = (phrase.group(1) if phrase else w).strip()
         subj_words = set(subject.lower().split())
-        words = [x for x in name.split() if x not in STRIP_WORDS and x not in subj_words and x != "s"]
+        words = [x for x in name.split() if x not in STRIP_WORDS and x not in subj_words and x != "s" and not re.fullmatch(r"(?:19|20)\d\d|fiscal|fy\d*|q[1-4]", x)]
         return " ".join(words) if words else w
     return subject.lower()
 

@@ -166,10 +166,17 @@ class Synthesizer:
         numbers = defaultdict(list)                       # (subject, attribute-ish verb/object) -> [(number text, title)]
         from .facts import extract as extract_facts, merge as merge_facts
         facts = []
+        from ..retrieval import clean_title as _ct
+        own = {"is_a", "class", "alias", "role", "founded", "number"}
         for p in pas:
             title = str(p.get("title", ""))
             if subject:
-                facts += extract_facts(p["text"], title, subject)
+                fs = extract_facts(p["text"], title, subject)
+                if _ct(title).lower() != subject.lower():
+                    # what the subject *is* comes from its own article(s) only; another article that happens to open
+                    # "New York City is the first single by …" is a namesake, not a statement about the city
+                    fs = [f for f in fs if not (f.relation in own and _alias_of(canon(f.subject), subject_c))]
+                facts += fs
             recs, about = self.records(p, components)
             for a, v, o, st, sent in recs:
                 ac, oc = canon(a), canon(o)

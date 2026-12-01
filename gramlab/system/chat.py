@@ -23,6 +23,7 @@ from .questions import understand, answer_local, pick_by_shape, Question
 
 PATH_STOP = set("""the a an of in on at to for and or is are was were be been by with from as that this it its into than then
 which who where when also most more very large small new old first following about often known many some such other
+world major minor general special local national international official total number example examples
 january february march april may june july august september october november december
 institute academy research engineering department university company process series region people republic state
 city town country area group member members term terms time year years form forms part parts type types""".split())
@@ -475,11 +476,17 @@ class Chat:
             subject = None
             try:
                 u0, p0, _ = self.route(q)
+                from ..retrieval import clean_title
                 if p0 is not None and u0.subject:
-                    from ..retrieval import clean_title
                     t = clean_title(str(p0.get("title", "")))
                     if all(w in t.lower() for w in u0.subject.lower().split() if len(w) > 2):
                         subject = t
+                elif p0 is not None:
+                    # a bare name ("new york city"): the routed article is the subject when its title is the question
+                    t = clean_title(str(p0.get("title", "")))
+                    qn = re.sub(r"[^a-z0-9 ]+", " ", q.lower()).split()
+                    if t.lower().split() == qn or self._title.get(" ".join(qn)) is not None:
+                        subject = t if t.lower().split() == qn else str(self.index.titles[self._title[" ".join(qn)]])
             except Exception:
                 pass
             res = syn.synthesize(q, components=self.opts["components"], subject=subject)
@@ -709,8 +716,9 @@ class Chat:
                     obj = (g.obj or "").strip()
                     if 2 < len(obj) < 40:
                         cands.append(obj)
+                kinds = {}
                 for m in re.finditer(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+){0,3})\b", p["text"]):
-                    cands.append(m.group(1))
+                    cands.append(m.group(1)); kinds[m.group(1).lower()] = "entity"
                 toks = re.findall(r"[a-z][a-z\-]+", p["text"].lower())
                 stop = set("the a an of in on at to for and or is are was were be been by with from as that this it its into than then which who where when also most more very large small new old first".split())
                 for i in range(len(toks)):
@@ -721,7 +729,13 @@ class Chat:
                         if n == 2 and (toks[i] in stop or toks[i + 1:i + 2] and toks[i + 1] in stop):
                             continue
                         if self._title.get(ph) is not None:
-                            cands.append(ph); break
+                            if n == 1 and self.wn is not None:
+                                try:                                  # single common words: nouns only ("major", "world" are not concepts here)
+                                    if not self.wn.synsets(ph, "n") or self.wn.synsets(ph, "a") or self.wn.synsets(ph, "s"):
+                                        break
+                                except Exception:
+                                    pass
+                            cands.append(ph); kinds.setdefault(ph, "concept"); break
                 prom = getattr(self.bm25, "prominence", lambda t: 0)
                 bad = getattr(getattr(self, "memory", None), "bad_edges", lambda: set())()
                 ranked = []
@@ -740,9 +754,9 @@ class Chat:
                     if re.search(r"\(disambiguation\)|^list of ", t2.lower()):
                         continue
                     seen.add(cl)
-                    ranked.append((prom(t2), t2))
+                    ranked.append((prom(t2), t2, kinds.get(cl, "entity")))
                 ranked.sort(key=lambda x: -x[0])
-                out_br = [[title, t2] for _, t2 in ranked[:branches] if _ > 0 or len(ranked) <= branches]
+                out_br = [[title, t2, kind] for _, t2, kind in ranked[:branches] if _ > 0 or len(ranked) <= branches]
         except Exception:
             pass
         return {"spine": spine, "branches": out_br}
@@ -753,7 +767,7 @@ class Chat:
             return ""
         s = " → ".join(path["spine"])
         if path.get("branches"):
-            s += " | " + ", ".join(f"{a} → {b}" for a, b in path["branches"])
+            s += " | " + ", ".join(f"{br[0]} → {br[1]}" for br in path["branches"])
         return s
 
     def key_facts(self, title, max_items=6):
