@@ -194,11 +194,18 @@ class Project:
         top = [w for w, n in c.most_common(60) if n >= 2 and len(w) > 3][:20]
         tgt = self.state["vocab"] if good else self.state["negative"]
         if good and weight < 2.0:
-            # a word steers the search only once two accepted pages share it (one odd page cannot set the course)
+            # a word steers the search only once two accepted pages share it (one odd page cannot set the course),
+            # and never when it is the topic's background — present in most accepted pages (york, city) — or a seed word
             pend = self.state.setdefault("pending", {})
+            n_acc = max(1, self.state.get("accepted", 0))
+            seedw = {w for sd in self.state["seeds"] for w in words(sd)}
             top2 = []
             for w in top:
                 pend[w] = pend.get(w, 0) + 1
+                if w in seedw or w.rstrip("'s") in seedw or len(w) < 4:
+                    continue
+                if n_acc >= 4 and pend[w] / n_acc > 0.6:
+                    self.state["vocab"].pop(w, None); continue
                 if pend[w] >= 2 or w in self.state["vocab"]:
                     top2.append(w)
             top = top2
@@ -325,6 +332,7 @@ class Project:
             except Exception as e:
                 self.log(f"search '{s}' failed: {e}")
         self.log(f"seeded frontier: {n} candidates from {len(self.state['seeds'])} seeds")
+        self.state["last_search"] = time.time()
         if n:
             self.state["backoff"] = 60; self.state["sleep_until"] = 0
         self.save()
@@ -336,7 +344,10 @@ class Project:
             self.state["enabled"] = False; self.log("max_pages reached; switched off"); self.save()
             return {"done": True}
         it = self.pop()
-        if it is None:
+        if it is not None and it.get("score", 0) < self.state["threshold"] / 3 and time.time() - self.state.get("last_search", 0) > 600:
+            # the queue holds only weak candidates: search again (seeds + learned terms) before grinding through them
+            self.state["last_search"] = time.time()
+            self.push([it]); it = None
             if time.time() < self.state.get("sleep_until", 0):
                 return {"waiting": True}
             if self.seed_frontier() == 0:
