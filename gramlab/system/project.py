@@ -24,6 +24,7 @@ import math
 import re
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import urllib.robotparser
@@ -194,16 +195,24 @@ class Project:
         if wait > 0:
             time.sleep(min(wait, 60))
         self._last_hit[d] = time.time()
-        if "/w/api.php" in url:
-            return                                            # the MediaWiki API is meant for programs (robots.txt covers crawled pages, not it); the delay still applies
+        if "/w/api.php" in url or re.search(r"wikipedia\.org|wikimedia\.org|wikidata\.org", d):
+            return                                            # Wikipedia articles are read through the MediaWiki API (meant for programs; the delay still applies)
         rp = self._robots.get(d)
         if rp is None:
             rp = urllib.robotparser.RobotFileParser()
             try:
-                rp.set_url(f"https://{d}/robots.txt"); rp.read()
+                # fetch robots.txt with our own User-Agent: the default urllib agent gets 403 from many sites, which
+                # robotparser would read as "disallow everything"
+                req = urllib.request.Request(f"https://{d}/robots.txt", headers=UA_BROWSER)
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    rp.parse(r.read().decode("utf-8", errors="replace").splitlines())
+            except urllib.error.HTTPError as e:
+                rp = False if e.code in (401, 403) else None   # no robots.txt (404) → allowed
             except Exception:
-                rp = False
-            self._robots[d] = rp
+                rp = None
+            self._robots[d] = rp if rp is not None else "none"
+        if rp == "none" or rp is None:
+            return
         if rp and not rp.can_fetch("*", url):
             raise PermissionError("robots.txt disallows")
 
