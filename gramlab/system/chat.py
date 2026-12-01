@@ -30,6 +30,7 @@ class Answer:
     why: str = ""
     evidence: list = field(default_factory=list)   # records from the passage that touch the question
     direction: str = ""             # "" | "supported" | "reversed" | "negated"
+    path: dict = field(default_factory=dict)       # analysis path: {"spine": [...], "branches": [[a, b], ...]}
 
     def __str__(self):
         tag = f"[{self.kind}: {self.qtype}" + (f" · read: {self.title} · {self.why}" if self.title else "") + "]"
@@ -136,23 +137,34 @@ class Chat:
         seen_titles = []
         titles = getattr(self.index, "titles", bm.titles)
         for h in heads:
-            t = str(titles[h])
+            from ..retrieval import clean_title as _ct
+            t = str(titles[h]); tc = _ct(t).lower()
+            same = lambda k: _ct(str(titles[k])).lower() == tc        # 'NVIDIA CORP — FY2019' … 'FY2025' are one run
             # passages of one article are stored consecutively (per shard): rewind to the run's start, then walk forward
             start = h
-            while start > 0 and str(titles[start - 1]) == t:
+            while start > 0 and same(start - 1):
                 start -= 1
             if start in seen_titles or len(seen_titles) >= 12:
                 continue
             seen_titles.append(start)
             j, n = start, 0
-            while j < len(titles) and str(titles[j]) == t and n < per_title:
+            best = None
+            while j < len(titles) and same(j) and n < max(per_title, 80):
                 p = self.index.passage(j); n += 1
                 words = re.findall(r"[a-z0-9]+", p["text"].lower())
                 cue = _has(words, attr) or (attr == "used" and any(w in words for w in ("used", "treat", "treatment", "indicated", "prescribed")))
                 if cue and (NUMBER.search(p["text"]) or not need_number):
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 90.0; p["index"] = j
-                    return p
+                    if not need_number:
+                        return p
+                    # several dated statements of the attribute (one record per fiscal year): the latest wins
+                    yrs = [int(y) for y in re.findall(r"\b((?:19|20)\d\d)\b", p["text"])]
+                    key = max(yrs) if yrs else 0
+                    if best is None or key > best[0]:
+                        best = (key, p)
                 j += 1
+            if best is not None:
+                return best[1]
         return None
 
     def _prefer_title(self, u, cands):
@@ -457,7 +469,13 @@ class Chat:
             self.last_trace = getattr(self.system, "last_trace", [])
             n_ag, n_si = len(res["agreed"]), len(res["single"])
             ev = [(s.subject, s.action, s.obj, "negated" if s.status == "negated" else "asserted") for s in (res["agreed"] + res["single"])[:6]]
-            return Answer(syn.render(res), "synthesis", res["type"], f"{len(res['articles'])} articles",
+            ans_path = {}
+            try:
+                if res.get("subject") and self.by_title(res["subject"]):
+                    ans_path = self.concept_path(str(self.by_title(res["subject"])["title"]))
+            except Exception:
+                pass
+            return Answer(syn.render(res) + ("\npath: " + self.render_path(ans_path) if ans_path.get("spine") and len(ans_path["spine"]) + len(ans_path.get("branches", [])) > 1 else ""), "synthesis", res["type"], f"{len(res['articles'])} articles",
                           f"{n_ag} statements agreed across articles, {n_si} single-source" + (f", {len(res['disputed'])} disputed" if res["disputed"] else ""), ev)
         u, p, why = self.route(q)
         if p is None:
@@ -486,7 +504,13 @@ class Chat:
             extra = self.key_facts(str(p["title"]))
             if extra:
                 text = f"{text}\nKey facts: {extra}"
-        return Answer(text, "passage", u.type, p.get("title", ""), why, ev, verdict)
+        ans = Answer(text, "passage", u.type, p.get("title", ""), why, ev, verdict)
+        if self.opts.get("enrich") and p.get("title"):
+            try:
+                ans.path = self.concept_path(str(p["title"]))
+            except Exception:
+                pass
+        return ans
 
     # ------------------------------------------------------------------ instances of a class
     def _synonyms(self, word):
@@ -584,6 +608,91 @@ class Chat:
         top = out[0][2] or 1
         kept = [x for x in out if x[2] >= floor * top][:max_senses]
         return kept if len(kept) >= 2 else []
+
+    def concept_path(self, title, hops=3, branches=6):
+        """The analysis path behind an answer: the spine climbs 'is a' classes article by article (New York → city →
+        settlement → …) and the branches are the concepts the article's own lead points to that have articles of their
+        own (New York → Hudson River, → Dutch Republic …). Every node is an article title; nothing is invented."""
+        from .facts import extract, merge, first_sentence
+        spine, seen, out_br = [title], {title.lower()}, []
+        cur = title
+        for _ in range(hops):
+            hit = self.by_title(cur) if cur != title else None
+            text = ""
+            if cur == title:
+                p = self.by_title(title); text = p["text"] if p else ""
+            elif hit:
+                text = hit["text"]
+            if not text:
+                break
+            cls = None
+            fs = first_sentence(text)
+            base = cur.lower().split(" (")[0]
+            # "<Subject> is a|an|the <noun phrase>" on the first sentence, any noun phrase (facts.py's is_a has a
+            # closed class list; the spine needs the open one: settlement, community, substance, study …)
+            m = re.search(r"^(?:the\s+|a\s+|an\s+)?" + re.escape(base) + r"\b[^.]{0,60}?\b(?:is|was|are|were)\s+(?:a|an|the|one of the|the largest|the most populous)?\s*((?:[a-z][a-z\-]*\s){0,4}[a-z][a-z\-]*)", fs.lower())
+            if m:
+                cls = m.group(1).strip()
+                cls = re.sub(r"\s+(?:in|of|on|at|for|with|that|which|who|and|or|from|by|to)\b.*$", "", cls)
+            if not cls:
+                break
+            words = cls.split()
+            nxt = None
+            for k in range(len(words)):                       # longest suffix that is an article: "large human settlement" → "human settlement"
+                cand = " ".join(words[k:])
+                if self._title.get(cand) is not None and cand != base:
+                    nxt = str(self.index.titles[self._title[cand]]); break
+                if self._title.get(cand.rstrip("s")) is not None and cand.rstrip("s") != base:
+                    nxt = str(self.index.titles[self._title[cand.rstrip("s")]]); break
+            if not nxt or nxt.lower() in seen:
+                if cls.lower() not in seen:
+                    spine.append(cls); seen.add(cls.lower())
+                break
+            spine.append(nxt); seen.add(nxt.lower()); cur = nxt
+        # branches: objects named in the article's lead that are articles themselves
+        try:
+            p = self.by_title(title)
+            if p:
+                cands = []
+                for g in merge(extract(p["text"], title, title)):
+                    if g.relation in ("is_a",):
+                        continue
+                    obj = (g.obj or "").strip()
+                    if 2 < len(obj) < 40:
+                        cands.append(obj)
+                for m in re.finditer(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+){0,3})\b", p["text"]):
+                    cands.append(m.group(1))
+                toks = re.findall(r"[a-z][a-z\-]+", p["text"].lower())
+                stop = set("the a an of in on at to for and or is are was were be been by with from as that this it its into than then which who where when also most more very large small new old first".split())
+                for i in range(len(toks)):
+                    for n in (2, 1):
+                        ph = " ".join(toks[i:i + n])
+                        if n == 1 and (toks[i] in stop or len(toks[i]) < 5):
+                            continue
+                        if n == 2 and (toks[i] in stop or toks[i + 1:i + 2] and toks[i + 1] in stop):
+                            continue
+                        if self._title.get(ph) is not None:
+                            cands.append(ph); break
+                for c in cands:
+                    cl = c.lower()
+                    if cl in seen or cl == title.lower():
+                        continue
+                    if self._title.get(cl) is not None:
+                        out_br.append([title, str(self.index.titles[self._title[cl]])]); seen.add(cl)
+                    if len(out_br) >= branches:
+                        break
+        except Exception:
+            pass
+        return {"spine": spine, "branches": out_br}
+
+    @staticmethod
+    def render_path(path):
+        if not path or not path.get("spine"):
+            return ""
+        s = " → ".join(path["spine"])
+        if path.get("branches"):
+            s += " | " + ", ".join(f"{a} → {b}" for a, b in path["branches"])
+        return s
 
     def key_facts(self, title, max_items=6):
         """Three or four facts from the article's own passages (all shards): what it is, class, founded/role, numbers."""

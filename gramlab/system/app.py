@@ -37,6 +37,33 @@ def remount(name, path, weight, tier):
             STATE["chat"] = None
 
 
+def remount_modules():
+    """Mount / unmount module shards according to the registry on the live index; full reload if that fails."""
+    from . import modules as mod
+    d = data_dir()
+    with STATE["lock"]:
+        chat = STATE["chat"]
+        if chat is None:
+            return
+        try:
+            from ..retrieval import BM25Index, MultiIndex
+            if not isinstance(chat.index, MultiIndex):
+                raise RuntimeError("single index")
+            with STATE["ask_lock"]:
+                want = {f"mod:{name}": (path, w, t) for name, path, w, t, _dom in mod.enabled_shards(d)}
+                have = {s[0] for s in chat.index.shards if s[0].startswith("mod:")}
+                for name in have - set(want):
+                    chat.index.unmount(name)
+                for name, (path, w, t) in want.items():
+                    chat.index.remount(name, BM25Index.load(str(path)), w, t)
+                chat._title = {}
+                for i, t in enumerate(chat.index.titles):
+                    chat._title.setdefault(str(t).lower(), i)
+                chat._year_in = {}
+        except Exception:
+            STATE["chat"] = None
+
+
 def ensure_loaded(writer=None):
     with STATE["lock"]:
         if STATE["chat"] is None or (writer and writer != STATE["writer_name"]):
@@ -111,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE["ask_lock"]:
                     a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
                 return self._send(200, {"text": a.text, "kind": a.kind, "qtype": a.qtype, "title": a.title, "why": a.why,
-                                        "evidence": a.evidence, "direction": a.direction, "trace": getattr(chat, "last_trace", []),
+                                        "evidence": a.evidence, "direction": a.direction, "path": getattr(a, "path", {}), "trace": getattr(chat, "last_trace", []),
                                         "seconds": round(time.time() - t, 2)})
             if self.path == "/api/analyze":
                 with STATE["ask_lock"]:
@@ -188,10 +215,15 @@ class Handler(BaseHTTPRequestHandler):
                         mod.build(d, body["name"])
                     elif act == "remove":
                         mod.remove(d, body["name"])
+                    elif act == "upload":
+                        # a zip (one or many module folders) or a single .jsonl, sent from the browser as base64;
+                        # unpacked under <data>/modules/, scanned, built, and mounted without a restart
+                        found = mod.upload(d, body.get("filename", "upload.zip"), body.get("data_b64", ""), body.get("name", ""))
+                        for r in found:
+                            mod.build(d, r["name"])
                     if act != "list":
-                        with STATE["lock"]:
-                            STATE["chat"] = None                 # remount shards on the next question
-                    return self._send(200, {"modules": mod.load_registry(d)})
+                        remount_modules()
+                    return self._send(200, {"modules": mod.load_registry(d), "found": [r["name"] for r in found] if act in ("scan", "upload") else []})
                 except Exception as e:
                     return self._send(400, {"error": f"{type(e).__name__}: {e}", "modules": mod.load_registry(d)})
             if self.path == "/api/feedback":
@@ -263,6 +295,8 @@ section{display:none;flex:1;overflow:auto;padding:16px}section.on{display:flex;f
 .ev{margin-top:8px;font-size:12px;color:var(--mut)}.ev span{display:inline-block;background:#0b0d12;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:2px 4px 2px 0}
 .dir-supported{color:var(--ok)}.dir-reversed{color:var(--bad)}.dir-negated{color:var(--warn)}
 .ask{display:flex;gap:8px;margin-top:8px}.ask input{flex:1}
+#chat .ask{max-width:860px;width:100%;margin:12px auto 28px;gap:10px}#chat .ask input{font-size:17px;padding:14px 18px;border-radius:12px;border:1px solid var(--acc);background:var(--panel)}#chat .ask button{font-size:15px;padding:0 22px;border-radius:12px}
+.path{word-break:break-word}.path .pill{cursor:pointer}
 table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}th{color:var(--mut);font-weight:500}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}.card h3{margin:0 0 8px;font-size:13px}
 .pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#0b0d12;border:1px solid var(--line);margin:1px}.pill.on{border-color:var(--ok);color:var(--ok)}.pill.off{color:var(--mut)}
@@ -306,6 +340,8 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <section id="modules">
   <p class="mut">External data modules: a folder (flash drive, share, project) with documents — .txt/.md (one per file), .jsonl ({"title","text"}), .csv (title,text), .html — and an optional <code>module.json</code> with its options. Scan registers and indexes it into its own shard; switch modules on/off and set how they are read and trusted. The drive can be unplugged afterwards.</p>
   <div class="ask"><input type="text" id="mod_path" placeholder="folder to scan, e.g. E:\research or C:\Users\me\papers"><button id="mod_scan">Scan & index</button></div>
+  <div class="ask"><input type="file" id="mod_file" accept=".zip,.jsonl" multiple><button id="mod_upload">Upload zip / jsonl</button><span id="mod_up_status" class="mut"></span></div>
+  <p class="mut">Upload: a zip with one or several module folders (each with its .jsonl and module.json, as the collector delivers them) or a single .jsonl. It is unpacked into the data folder, validated by scan, indexed and mounted at once — no restart.</p>
   <h2>Modules</h2><div id="mod_list" class="mut">…</div>
  </section>
  <section id="charts">
@@ -346,7 +382,10 @@ async function modList(reg){try{const r=reg||await post('/api/modules',{action:'
  $('#mod_list').querySelectorAll('[data-b]').forEach(b=>b.onclick=async()=>{b.textContent='building…';const rr=await post('/api/modules',{action:'build',name:b.dataset.b});if(rr.error)alert(rr.error);modList(rr);});
  $('#mod_list').querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{const rr=await post('/api/modules',{action:'remove',name:b.dataset.r});modList(rr);});
 }catch(e){$('#mod_list').textContent=String(e);}}
-document.addEventListener('DOMContentLoaded',()=>{$('#mod_scan').onclick=async()=>{$('#mod_list').textContent='scanning and indexing…';const rr=await post('/api/modules',{action:'scan',path:$('#mod_path').value.trim()});if(rr.error)alert(rr.error);modList(rr);};modList();});
+async function modUpload(){const files=[...$('#mod_file').files];if(!files.length)return;const st=$('#mod_up_status');
+ for(const f of files){st.textContent='uploading '+f.name+'…';const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=rej;r.readAsDataURL(f);});
+  const rr=await post('/api/modules',{action:'upload',filename:f.name,data_b64:b64});if(rr.error){alert(rr.error);st.textContent='failed: '+f.name;}else{st.textContent='mounted: '+(rr.found||[]).join(', ');modList(rr);}}}
+document.addEventListener('DOMContentLoaded',()=>{$('#mod_upload').onclick=modUpload;$('#mod_scan').onclick=async()=>{$('#mod_list').textContent='scanning and indexing…';const rr=await post('/api/modules',{action:'scan',path:$('#mod_path').value.trim()});if(rr.error)alert(rr.error);modList(rr);};modList();});
 async function libList(){try{const r=await post('/api/library',{});$('#lib_list').innerHTML=(r.documents||[]).map(d=>`<div>${esc(d.title)} <small>(${d.words} words · ${esc(d.added)} · ${esc(d.source||'pasted')})</small> <button data-f="${esc(d.title)}">remove</button></div>`).join('')||'nothing yet';
  $('#lib_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/forget',{title:b.dataset.f});libList();});}catch(e){$('#lib_list').textContent=String(e);}}
 function drawSeries(rows){
@@ -385,10 +424,12 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  if(r.error){w.innerHTML=`<span class="dir-reversed">${esc(r.error)}</span>`;return}
  let h=`<div class="tag"><b>${esc(r.kind)}</b> · ${esc(r.qtype)}${r.title?' · read: <b>'+esc(r.title)+'</b> · '+esc(r.why):''} · ${r.seconds}s</div>${esc(r.text)}`;
  if(r.direction)h+=`<div class="ev">direction: <span class="dir-${r.direction}">${r.direction}</span></div>`;
+ if(r.path&&r.path.spine&&(r.path.spine.length>1||(r.path.branches||[]).length))h+=`<div class="ev path">path: <b>${r.path.spine.map(esc).join(' → ')}</b>${(r.path.branches||[]).length?' &nbsp;|&nbsp; '+r.path.branches.map(b=>`<span class="pill on" data-q="${esc(b[1])}">${esc(b[0])} → ${esc(b[1])}</span>`).join(''):''}</div>`;
  if(r.evidence&&r.evidence.length)h+=`<div class="ev">evidence: ${r.evidence.map(e=>`<span>${esc(e[0])} → ${esc(e[1])} → ${esc(e[2])}${e[3]!=='asserted'?' ['+esc(e[3])+']':''}</span>`).join('')}</div>`;
  if(r.trace&&r.trace.length)h+=`<div class="ev">ran: ${r.trace.map(t=>`<span class="pill ${String(t[1]).startsWith('skipped')?'off':'on'}">${esc(t[0])} ${t[2]?t[2]+'s':''}</span>`).join('')}</div>`;
  h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Zohran Mamdani became mayor of New York City in 2026.'"><input type="text" class="fbs" placeholder="source URL (optional)" size="18"><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
  w.innerHTML=h;
+ w.querySelectorAll('.path .pill').forEach(el=>el.onclick=()=>{$('#q').value='tell me about '+el.dataset.q;ask();});
  w.querySelectorAll('.fb button').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;const body={kind:k,question:q,title:r.title,why:r.why};
   if(k==='pick'){body.title=w.querySelector('.fbt').value.trim();if(!body.title)return;}
   if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();if(!body.text)return;}

@@ -214,3 +214,45 @@ def enabled_shards(d):
         if rec.get("enabled", True) and (shard / "weights.npz").exists():
             out.append((name, str(shard), float(rec.get("weight", 1.2)), int(rec.get("tier", 2)), rec.get("domain", "general")))
     return out
+
+
+def upload(d: Path, filename: str, data_b64: str, name: str = ""):
+    """Store an uploaded zip (one or many module folders) or a single .jsonl under <data>/modules/ and scan it.
+    Zip entries are confined to the target folder (no absolute paths or '..'). Returns the scan result."""
+    import base64, io, zipfile
+    raw = base64.b64decode(data_b64 or "")
+    if not raw:
+        raise ValueError("empty upload")
+    root = d / "modules"; root.mkdir(parents=True, exist_ok=True)
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", (name or Path(filename).stem)).strip("-") or "upload"
+    if filename.lower().endswith(".jsonl"):
+        folder = root / stem; folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{stem}.jsonl").write_bytes(raw)
+        if not (folder / "module.json").exists():
+            json.dump({**DEFAULTS, "name": stem}, open(folder / "module.json", "w", encoding="utf-8"), indent=1)
+        return scan(d, str(folder))
+    if not zipfile.is_zipfile(io.BytesIO(raw)):
+        raise ValueError("upload a .zip or a .jsonl")
+    z = zipfile.ZipFile(io.BytesIO(raw))
+    names = [n for n in z.namelist() if not n.endswith("/")]
+    # unpack into <modules>/<stem>/ unless the zip already holds top-level module folders with module.json
+    tops = {n.split("/")[0] for n in names if "/" in n}
+    has_manifests = any(n.endswith("module.json") and n.count("/") == 1 for n in names)
+    target = root if (has_manifests and tops) else root / stem
+    target.mkdir(parents=True, exist_ok=True)
+    for n in names:
+        p = (target / n).resolve()
+        if not str(p).startswith(str(target.resolve())):
+            continue                                           # zip-slip
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(z.read(n))
+    scanned = []
+    if target == root:
+        for t in sorted(tops):
+            if (root / t / "module.json").exists() or any((root / t).glob("*.jsonl")):
+                scanned += scan(d, str(root / t))
+    else:
+        if not (target / "module.json").exists() and not any(target.rglob("module.json")):
+            json.dump({**DEFAULTS, "name": stem}, open(target / "module.json", "w", encoding="utf-8"), indent=1)
+        scanned = scan(d, str(target))
+    return scanned

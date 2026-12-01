@@ -100,7 +100,12 @@ class Dossier:
         by = {}
         for metric, vtext, year, src in self.numbers:
             if year and _num(vtext) is not None:
-                by.setdefault(metric, {})[year] = (_num(vtext), vtext, src)
+                # a trend compares like with like: percentages and currency amounts of the same metric are two series
+                unit = "%" if re.search(r"%|percent", vtext) else ("$" if re.search(r"US\$|\$|USD|dollars|€|£|EUR|GBP", vtext, re.I) else "")
+                key = metric if not unit else f"{metric} ({unit})"
+                prev = by.setdefault(key, {}).get(year)
+                if prev is None or abs(_num(vtext)) > abs(prev[0]):     # the largest figure of a year is the headline one
+                    by[key][year] = (_num(vtext), vtext, src)
         out = []
         for metric, pts in by.items():
             ys = sorted(pts)

@@ -134,7 +134,9 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:what (?:is|are)\s+)(.+?)\s+(?:used for|for|good for|prescribed for|taken for)$", ql)
     if m:
         return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": "used"}, shape=SHAPES["quantity"])
-    ATTR = r"(population|area|capital|height|length|size|elevation|altitude|depth|width|number of inhabitants|gdp|density|age|distance|speed|weight|temperature|currency|language|mayor|president|governor)"
+    ATTR = r"(population|area|capital|height|length|size|elevation|altitude|depth|width|number of inhabitants|gdp per capita|gdp|density|age|distance|speed|weight|temperature|currency|language|mayor|president|governor|" \
+           r"net income|net profit|operating cash flow|cash flow|free cash flow|gross margin|gross profit|operating income|revenue|revenues|sales|turnover|profit|earnings|eps|debt|total debt|long-term debt|cash|assets|total assets|liabilities|equity|market capitalization|market cap|valuation|market share|employees|headcount|dividend|dividends|r&d|research and development|capex|capital expenditure|backlog|guidance|inflation|unemployment|interest rate|" \
+           r"half-life|bioavailability|dose|dosage|maximum dose|elimination half-life|boiling point|melting point|atomic number|atomic mass|molar mass|density|calories|protein|fat|carbohydrates|fiber|potassium|magnesium|calcium|sodium|iron|vitamin c|vitamin d)"
     m = re.match(r"(?:what(?: is|'s| was)?\s+)?(?:the\s+)?" + ATTR + r"\s+(?:of|in)\s+(?:the\s+)?(.+)$", ql)
     attr, subj = (m.group(1), m.group(2)) if m else (None, None)
     if not m:
@@ -146,7 +148,7 @@ def understand(text: str) -> Question:
         if m:
             attr, subj = "population", m.group(1)
     if m:
-        subj = _alias(subj)
+        subj = _alias(re.sub(r"^(?:of|for|the)\s+", "", subj.strip()))           # "revenue of nvidia" parsed the other way round
         kind = "place" if attr == "capital" else ("identity" if attr in ("mayor", "president", "governor") else "quantity")
         return Question(kind, q, subject=subj, extra={"attribute": attr}, shape=SHAPES["quantity"] if kind == "quantity" else SHAPES[kind])
     m = re.match(r"(?:how far(?: is it)?|(?:what is |what's )?(?:the )?distance)\s+(?:from|between)\s+(.+?)\s+(?:to|and)\s+(.+)$", ql)

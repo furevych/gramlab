@@ -1410,3 +1410,14 @@ source, tier). `/api/series`, CLI `local series "A, B" --metric revenue`, and a 
 overlaid, every point with source and tier in the tooltip and the table). On the fixture: Testcorp revenue / net income /
 debt FY2024 and US CPI inflation Dec 2021–2023 come out exactly as written; nothing interpolated. Real data arrives with
 the finance modules (docs/GPT_TASK_FINANCE.md, blocks A–B).
+
+## Modules from the collector, 2026-11-30 evening
+Received 14 modules (finance: company-fundamentals 302 records / 1003 passages, company-events 101 / 186,
+economic-series 55 / 175, financial-history 25 / 50; nutrient-composition 500 / 2707; country-profiles 209 / 409;
+software-and-frameworks 20; the others are 2–4-record samples). Validator: 0 errors on all. New: upload from the app
+(zip or jsonl → unpack, scan, build, mount live), hot mount/unmount of module shards on set/remove/upload, and the
+analysis **path** under every answer (New York City → City → Human settlement → Community | → Finance, → Real estate;
+branches are clickable). Fixes found by the real data: 'Subject — FY2019 … FY2025' records are walked as one run and the
+latest year answers "revenue of nvidia corp" (130,497,000,000 USD, fiscal 2025); finance/medical/nutrition attributes
+added to the question parser; `USD`/`dollars` amounts recognised by the fact reader; trends compare like units only.
+Series: Nvidia vs AMD revenue FY2019–2025 and the federal funds rate 2000–2012 chart straight from the modules.

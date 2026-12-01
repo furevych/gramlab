@@ -116,7 +116,7 @@ P = {
     "founded": re.compile(r"\b(?:co-?founded|founded|established|created|launched|acquired|bought|owns?|owned|sold|spun off|merged with|invested in|leads?|led|heads?|headed|chairs?|runs?)\s+(?:the |a |an )?([A-Z][\w&.\- ]{1,40}?)(?= in \d| with | and | as | for | from |[.;,]|$)"),
     "not_treats": re.compile(r"\b(?:is not (?:used|indicated) (?:to treat|for)|does not (?:treat|cure)|not for)\s+([^.;]+?)" + _END, re.I),
 }
-NUMBER = re.compile(r"((?:US\$|\$|€|£|¥)?\s?\d[\d,.]*(?:\s*(?:to|–|-)\s*\d[\d,.]*)?(?:\s*(?:billion|million|trillion|bn))?)\s*(mg|g|mcg|µg|ml|hours?|hrs?|days?|weeks?|years?|%|percent|times (?:a|per) day|litres?|liters?|L\b|kg|employees|people|units|shares)?", re.I)
+NUMBER = re.compile(r"((?:US\$|\$|€|£|¥)?\s?\d[\d,.]*(?:\s*(?:to|–|-)\s*\d[\d,.]*)?(?:\s*(?:billion|million|trillion|bn))?)\s*(mg|g|mcg|µg|ml|hours?|hrs?|days?|weeks?|years?|%|percent|times (?:a|per) day|litres?|liters?|L\b|kg|employees|people|units|shares|USD|EUR|GBP|(?:current\s+)?(?:US\s+)?dollars|euros|index points|basis points)?", re.I)
 ATTR_WORDS = re.compile(r"\b(dose|doses|dosage|half-life|bioavailability|volume|incidence|patients|absorption|duration|age|weight|price|cost|revenue|revenues|sales|net income|profit|loss|debt|cash|market capitalization|market cap|valuation|market share|share|employees|dividend|earnings|eps|assets|liabilities|equity|interest rate|inflation|gdp|population|area|budget|funding|backlog|guidance|margin|growth)\b", re.I)
 _SENT_RAW = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])")
 _ABBR = re.compile(r"\b(?:Inc|Ltd|Co|Corp|St|Dr|Mr|Mrs|Ms|No|vs|Jr|Sr|Mt|Ft|Lt|Gen|Prof|Rev|Hon|approx|est|ca|U\.S|e\.g|i\.e)\.$")

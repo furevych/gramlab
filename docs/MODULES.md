@@ -45,3 +45,10 @@ Retrieval (its weight), synthesis (support counts it as a source; its tier label
 frames (tier → confidence line), instances-of-a-class questions (its leads count), the scan loop (add a module's
 questions to the per-domain set). A module written as `title / text` records with dates is the best shape for
 numbers: metric – value – unit – date facts are read from such lines directly.
+
+## Upload from the app
+Data modules → *Upload zip / jsonl*: a zip holding one or several module folders (each with its `.jsonl` and
+`module.json`, exactly as the collector delivers them) or a single `.jsonl`. The file is unpacked under
+`<data>/modules/`, scanned (same checks as a folder scan), indexed and mounted on the running index — no restart.
+Switching a module off/on or changing its tier also takes effect at once. API: `POST /api/modules`
+`{"action":"upload","filename":"x.zip","data_b64":"…"}`.
