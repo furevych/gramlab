@@ -806,13 +806,13 @@ class Chat:
                             cands.append(ph); kinds.setdefault(ph, "concept"); break
                 prom = getattr(self.bm25, "prominence", lambda t: 0)
                 bad = getattr(getattr(self, "memory", None), "bad_edges", lambda: set())()
-                ranked = []
+                ranked, hidden_cands = [], []
                 for c in cands:
                     cl = c.lower().strip()
                     if cl in seen or cl == title.lower() or cl in PATH_STOP or len(cl) < 4:
                         continue
                     if cl in bad_for(bad, title):
-                        continue
+                        hidden_cands.append(cl); continue
                     key = cl if self._title.get(cl) is not None else (cl.rstrip("s") if self._title.get(cl.rstrip("s")) is not None else None)
                     if key is None:
                         continue
@@ -827,6 +827,11 @@ class Chat:
                     ranked.append((prom(t2), t2, kinds.get(cl, "entity")))
                 ranked.sort(key=lambda x: -x[0])
                 out_br = [[title, t2, kind] for _, t2, kind in ranked[:branches] if _ > 0 or len(ranked) <= branches]
+                # links you marked × stay visible, struck through, so a penalty is a judgement you can see and undo
+                for cl in dict.fromkeys(hidden_cands):
+                    key = cl if self._title.get(cl) is not None else cl.rstrip("s")
+                    if self._title.get(key) is not None:
+                        out_br.append([title, str(self.index.titles[self._title[key]]), "hidden"])
         except Exception:
             pass
         return {"spine": spine, "branches": out_br}
