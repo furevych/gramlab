@@ -122,6 +122,10 @@ def understand(text: str) -> Question:
         attr = re.search(r"side[- ]effects?|adverse effects?|risks?|benefits?|uses?|symptoms?|causes?|mechanism|dosage|dose|treatment|indications?|contraindications?", ql).group(0)
         attr = {"side effect": "side effects", "side-effects": "side effects", "adverse effect": "side effects", "adverse effects": "side effects", "use": "used", "uses": "used"}.get(attr, attr)
         return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": attr}, shape=SHAPES["quantity"])
+    m = re.match(r"(?:(?:what|which)\s+(?:were|are|was)\s+(?:the\s+)?)?(?:(?:prominent|major|main|most|important|key|notable|significant|historical|historic|political|big|biggest|world|the)\s+)*(?:events?|happenings|things that happened|news)\s+(?:in|of|during|from)\s+(?:the\s+year\s+)?(.+?)\??$", ql) \
+        or re.match(r"what\s+happened\s+(?:in|during)\s+(?:the\s+year\s+)?(.+?)\??$", ql)
+    if m:
+        return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": "events"}, shape="the year/place article's events, or the '<X> in …' articles")
     m = re.match(r"(?:what|which)\s+(?:countries|states|nations|provinces|regions|cities|seas|oceans)\s+(?:border|borders|bordering|neighbou?rs?|are adjacent to|are next to|surround|touch)\s+(?:with\s+|on\s+|to\s+)?(?:the\s+)?(.+?)\??$", ql) \
         or re.match(r"(?:what|which|who)\s+(?:does|do|did)\s+(?:the\s+)?(.+?)\s+(?:border|neighbou?r)(?:\s+(?:with|on))?\??$", ql) \
         or re.match(r"(?:what (?:is|are)\s+)?(?:the\s+)?(?:borders?|neighbou?rs?|neighbou?ring countries)\s+of\s+(?:the\s+)?(.+?)\??$", ql)

@@ -307,9 +307,42 @@ class Chat:
                 return u, hit, why
         return self._route_rest(u, u.text)
 
+    def year_in(self, year: str, limit=24):
+        """Titles '<year> in …' ('1990 in science', '1990 in the United States'), most prominent first; cached."""
+        cache = getattr(self, "_year_in", None)
+        if cache is None:
+            cache = self._year_in = {}
+        if year in cache:
+            return cache[year]
+        import math
+        prom = getattr(self.bm25, "prominence", lambda t: 0)
+        pre = f"{year} in "
+        found = {}
+        for key, i in self._title.items():
+            if key.startswith(pre) and key not in found:
+                found[key] = i
+        rows = sorted(found.items(), key=lambda kv: -prom(str(self.index.titles[kv[1]])))[:limit]
+        cache[year] = [str(self.index.titles[i]) for _, i in rows]
+        return cache[year]
+
     def _route_rest(self, u, q):
         o = self.opts
         attr = (u.extra or {}).get("attribute")
+        if attr == "events" and u.subject and re.fullmatch(r"(?:1[0-9]|20)\d\d", u.subject.strip()):
+            # "events in 1990": the year article, then its '1990 in …' articles. The general index holds leads only,
+            # so the dated events list lives in the year article's body (a full-text shard or a module); without it
+            # the answer is the year's lead plus the index of '<year> in …' articles.
+            year = u.subject.strip()
+            hit = self.by_title(year)
+            if hit:
+                hit = dict(hit)
+                ins = self.year_in(year)
+                body = self.attribute_passage(year, "events", need_number=False)
+                if body and str(body.get("title", "")) == year and body.get("text") != hit.get("text"):
+                    hit["text"] = hit["text"].rstrip() + "\n\n" + body["text"]
+                if ins:
+                    hit["text"] = hit["text"].rstrip() + "\n\nBy field: " + "; ".join(ins)
+                return u, hit, f"year article '{year}'" + ("" if body else " (lead only — the dated events section is not in this index; the '<year> in …' articles are listed)")
         if attr and u.subject and u.type != "distance":
             # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
             # "new york city" -> "New York" when the city article is absent), the passage that states the attribute
@@ -618,6 +651,8 @@ class Chat:
         sents = _SENT.split(p["text"].strip())
         first = sents[0]
         attr = (u.extra or {}).get("attribute")
+        if attr == "events":
+            return p["text"].strip()                                  # the year/place events answer is already assembled
         if attr:
             # the sentence that states the attribute (with a number, or a length unit for distances), not the lead
             from .questions import NUMBER, _has
