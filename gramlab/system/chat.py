@@ -756,12 +756,14 @@ class Chat:
             if m:
                 cls = m.group(1).strip()
                 cls = re.sub(r"\s+(?:in|of|on|at|for|with|that|which|who|and|or|from|by|to)\b.*$", "", cls)
-            if not cls:
+            if not cls or len(cls) < 3 or cls in PATH_STOP:
                 break
             words = cls.split()
             nxt = None
             for k in range(len(words)):                       # longest suffix that is an article: "large human settlement" → "human settlement"
                 cand = " ".join(words[k:])
+                if len(cand) < 3 or cand in PATH_STOP:
+                    continue
                 if self._title.get(cand) is not None and cand != base:
                     nxt = str(self.index.titles[self._title[cand]]); break
                 if self._title.get(cand.rstrip("s")) is not None and cand.rstrip("s") != base:

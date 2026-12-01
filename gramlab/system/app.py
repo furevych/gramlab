@@ -328,7 +328,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"logged": True, "bad_edges": n})
                 if kind == "list":
                     qm = getattr(chat, "memory", None)
-                    return self._send(200, {"facts": learn.read_facts(d), "queries": qm.data["queries"] if qm else {}, "subjects": qm.data["subjects"] if qm else {}, "feedback": learn.read_log(d, 30)})
+                    return self._send(200, {"facts": learn.read_facts(d), "queries": qm.data["queries"] if qm else {}, "subjects": qm.data["subjects"] if qm else {}, "bad_edges": qm.data.get("bad_edges", []) if qm else [], "feedback": learn.read_log(d, 30)})
                 if kind == "forget_fact":
                     info = learn.forget_fact(d, body.get("text", ""))
                     remount("chat", d / "bm25_chat", 1.1, 3)
@@ -488,7 +488,8 @@ async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'
  h+=(r.facts||[]).map(f=>`<div>${f.superseded?'<s>':''}${esc(f.text)}${f.superseded?'</s>':''} <small>(${esc(f.status)}, tier ${f.tier}${f.year?', '+f.year:''}${f.source?', <a href="'+esc(f.source)+'">source</a>':''})</small> <button data-x="${esc(f.text)}">forget</button></div>`).join('')||'<div>no facts yet</div>';
  const Q=r.queries||{};h+=Object.keys(Q).map(k=>`<div>“${esc(k)}” → ${esc(Q[k].title)} <small>(${Q[k].n}×)</small></div>`).join('');
  const S=r.subjects||{};h+=Object.keys(S).filter(k=>S[k].n>=2).map(k=>`<div><b>${esc(k)}</b> means ${esc(S[k].title)} <small>(${S[k].n} questions)</small></div>`).join('');
- $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});learnedList();});}catch(e){$('#learned').textContent=String(e);}}
+ const B=r.bad_edges||[];if(B.length)h+='<div style="margin-top:6px">hidden links (× in a path): '+B.map(e=>`<span class="pill off">${esc(e[0])} → ${esc(e[1])} <button data-f="${esc(e[0])}" data-t="${esc(e[1])}">restore</button></span>`).join(' ')+'</div>';
+ $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(b.dataset.f!==undefined){await post('/api/feedback',{kind:'path_up',question:'',from:b.dataset.f,to:b.dataset.t});}else{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});}learnedList();});}catch(e){$('#learned').textContent=String(e);}}
 async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
 document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#ch_go').onclick=chart;$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
 $('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();learnedList();});
