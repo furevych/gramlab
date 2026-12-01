@@ -212,6 +212,16 @@ class Handler(BaseHTTPRequestHandler):
                 learn_mod = __import__("gramlab.system.learn", fromlist=["log"])
                 learn_mod.log(d, {"kind": "teach_batch", "n": len(out), "learned": sum(1 for r in out if r.get("learned")), "agree": sum(1 for r in out if r.get("agree"))})
                 return self._send(200, {"items": out, "bank": get_bank(d).stats()})
+            if self.path == "/api/profile":
+                # indicator sheet: overview, latest values vs peers, trend charts, sources
+                from . import series
+                chat, _ = ensure_loaded(None)
+                peers = body.get("peers") or []
+                if isinstance(peers, str):
+                    peers = [x for x in re.split(r"[,;\n]", peers) if x.strip()]
+                with STATE["ask_lock"]:
+                    prof = series.profile(chat, (body.get("subject") or "").strip(), peers)
+                return self._send(200, prof)
             if self.path == "/api/series":
                 # dated numbers for charts: subjects (list or comma string), optional metric; rows from every shard
                 from . import series
@@ -420,6 +430,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <section id="charts">
   <p class="mut">Numbers over time, read from sentences in every mounted shard ("US CPI inflation was 3.4% in December 2023", "Nvidia reported revenue of US$60.9 billion in fiscal 2024"). One line per subject × metric; the table under the chart shows every point with its source and tier. Nothing is interpolated.</p>
   <div class="ask"><input type="text" id="ch_subjects" placeholder="subjects, comma-separated: Nvidia, AMD, Intel  or  US CPI inflation"><input type="text" id="ch_metric" placeholder="metric (optional): revenue, net income, debt…" size="26"><button id="ch_go">Chart</button></div>
+  <div class="ask"><input type="text" id="pf_subject" placeholder="indicator sheet for: NVIDIA CORP  ·  Hong Kong  ·  United States"><input type="text" id="pf_peers" placeholder="compare with (optional): ADVANCED MICRO DEVICES INC, INTEL CORP" size="40"><button id="pf_go">Indicator sheet</button></div>
   <div id="ch_out" class="mut"></div>
  </section>
  <section id="analyze">
@@ -482,6 +493,29 @@ function drawSeries(rows){
   svg+='</svg>';h+=`<div style="margin:8px 0"><div class="mut">unit: ${esc(u||'count')}</div>${svg}</div>`;});
  h+='<table style="font-size:12px;border-collapse:collapse"><tr><th>subject</th><th>metric</th><th>date</th><th>value</th><th>source</th><th>tier</th></tr>'+rows.map(r=>`<tr><td>${esc(r.subject)}</td><td>${esc(r.metric)}</td><td>${esc(r.date)}</td><td style="text-align:right">${esc(r.text)}</td><td title="${esc(r.sentence)}">${esc(r.source)}</td><td>${r.tier}</td></tr>`).join('')+'</table>';
  return h;}
+function fmtv(v){return Math.abs(v)>=1e12?(v/1e12).toFixed(2)+'T':Math.abs(v)>=1e9?(v/1e9).toFixed(1)+'B':Math.abs(v)>=1e6?(v/1e6).toFixed(1)+'M':Math.abs(v)>=1e3?(v/1e3).toFixed(1)+'k':(+v.toFixed(2)).toString();}
+function drawProfile(p){
+ let h=`<div class="sheet"><h2 style="margin:4px 0">${esc(p.title||p.subject)} — indicator sheet</h2>`;
+ if(p.overview)h+=`<p>${esc(p.overview)}</p>`;
+ if(!p.latest.length)return h+`<p>no dated numbers stored for “${esc(p.subject)}” — add a data module or teach facts with sources</p></div>`;
+ const names=[p.subject].concat(p.peers||[]);
+ h+='<table><tr><th>indicator</th>'+names.map(n=>`<th>${esc(n)}</th>`).join('')+'<th>as of</th><th>source</th></tr>';
+ p.table.forEach(r=>{h+=`<tr><td>${esc(r.metric)}${r.unit?' ('+esc(r.unit)+')':''}</td>`+names.map(n=>{const v=r.values[n];return `<td style="text-align:right">${v?esc(v.text):'—'}</td>`;}).join('')+`<td>${esc((r.values[p.subject]||{}).date||'')}</td><td></td></tr>`;});
+ h+='</table>';
+ h+='<table style="margin-top:8px"><tr><th>indicator</th><th>latest</th><th>previous</th><th>change</th><th>points</th><th>source · tier</th></tr>'+p.latest.map(l=>`<tr><td>${esc(l.metric)}</td><td style="text-align:right"><b>${esc(l.text)}</b> <small>${esc(l.date)}</small></td><td style="text-align:right">${esc(l.prev_text)} <small>${esc(l.prev_date)}</small></td><td style="text-align:right">${l.change_pct===null?'':(l.change_pct>0?'+':'')+l.change_pct+'%'}</td><td>${l.points}</td><td>${esc(l.source)} · ${l.tier}</td></tr>`).join('')+'</table>';
+ if(p.trends.length){h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px;margin-top:10px">';
+  p.trends.forEach(t=>{const W=360,H=170,L=56,R=10,T=18,B=28;const xs=t.points.map(q=>q.sort);const vals=t.points.map(q=>q.value);let lo=Math.min(...vals),hi=Math.max(...vals);if(lo>0&&lo<hi*0.5)lo=0;if(hi===lo)hi=lo+1;
+   const X=i=>L+(xs.length===1?(W-L-R)/2:(W-L-R)*i/(xs.length-1)),Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+   let svg=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;background:#fff;border:1px solid #ddd"><text x="${L}" y="12" font-size="12" font-weight="600" fill="#222">${esc(t.metric)}${t.unit?' ('+esc(t.unit)+')':''}</text>`;
+   for(let g=0;g<=2;g++){const v=lo+(hi-lo)*g/2,y=Y(v);svg+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#eee"/><text x="${L-4}" y="${y+4}" font-size="10" text-anchor="end" fill="#555">${fmtv(v)}</text>`;}
+   svg+=`<path d="${t.points.map((q,i)=>(i?'L':'M')+X(i)+' '+Y(q.value)).join(' ')}" fill="none" stroke="#2563eb" stroke-width="2"/>`;
+   t.points.forEach((q,i)=>{svg+=`<circle cx="${X(i)}" cy="${Y(q.value)}" r="3" fill="#2563eb"><title>${esc(q.text)} (${esc(q.date)}) — ${esc(q.source)}, tier ${q.tier}</title></circle>`;});
+   svg+=`<text x="${L}" y="${H-10}" font-size="10" fill="#555">${esc(t.points[0].date)}</text><text x="${W-R}" y="${H-10}" font-size="10" text-anchor="end" fill="#555">${esc(t.points[t.points.length-1].date)}: ${esc(t.points[t.points.length-1].text)}</text></svg>`;
+   h+=`<div>${svg}</div>`;});h+='</div>';}
+ h+=`<p class="mut" style="margin-top:8px">sources: ${p.sources.map(s=>esc(s.source)+' (tier '+s.tier+')').join('; ')} · ${p.n_rows} dated numbers read; nothing estimated or interpolated</p></div>`;
+ return h;}
+async function profileSheet(){const s=$('#pf_subject').value.trim();if(!s)return;$('#ch_out').innerHTML='…';
+ try{const r=await post('/api/profile',{subject:s,peers:$('#pf_peers').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawProfile(r);}catch(e){$('#ch_out').textContent=String(e);}}
 async function chart(){const subs=$('#ch_subjects').value.trim();if(!subs)return;$('#ch_out').innerHTML='…';
  try{const r=await post('/api/series',{subjects:subs,metric:$('#ch_metric').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawSeries(r.rows||[]);}catch(e){$('#ch_out').textContent=String(e);}}
 async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'});let h='';
@@ -491,7 +525,7 @@ async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'
  const B=r.bad_edges||[];if(B.length)h+='<div style="margin-top:6px">hidden links (× in a path): '+B.map(e=>`<span class="pill off">${esc(e[0])} → ${esc(e[1])} <button data-f="${esc(e[0])}" data-t="${esc(e[1])}">restore</button></span>`).join(' ')+'</div>';
  $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(b.dataset.f!==undefined){await post('/api/feedback',{kind:'path_up',question:'',from:b.dataset.f,to:b.dataset.t});}else{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});}learnedList();});}catch(e){$('#learned').textContent=String(e);}}
 async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
-document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#ch_go').onclick=chart;$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
+document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#ch_go').onclick=chart;$('#pf_go').onclick=profileSheet;$('#pf_subject').addEventListener('keydown',e=>{if(e.key==='Enter')profileSheet();});$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
 $('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();learnedList();});
 async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
  const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
@@ -510,6 +544,7 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  w.querySelectorAll('.path .pd').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_down',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling&&el.previousElementSibling.classList&&el.previousElementSibling.classList.contains('pill')?el.previousElementSibling.remove():null;el.textContent='hidden';el.disabled=true;});
  w.querySelectorAll('.acts button').forEach(el=>el.onclick=async()=>{const a=r.actions[+el.dataset.i];
   if(a.kind==='chart'){document.querySelector('nav button[data-t="charts"]').click();$('#ch_subjects').value=a.subject;$('#ch_metric').value='';chart();}
+  else if(a.kind==='profile'){document.querySelector('nav button[data-t="charts"]').click();$('#pf_subject').value=a.subject;$('#pf_peers').value='';profileSheet();}
   else if(a.kind==='inspect'){const ww=add('',`<span class="mut">inspecting ${esc(a.subject)} as ${esc(a.frame)}…</span>`);const rr=await post('/api/inspect',{frame:a.frame,subject:a.subject});ww.innerHTML=`<div class="tag"><b>${esc(a.frame)} inspection</b> · ${esc(a.subject)}</div>`+esc(rr.text||rr.error||'');}
   else if(a.kind==='synth'){$('#o_synth').checked=true;$('#q').value='what is '+a.subject;ask();}});
  w.querySelectorAll('.rd button').forEach(b=>b.onclick=async()=>{const body={kind:'parse',question:q,type:w.querySelector('.rd_t').value,subject:w.querySelector('.rd_s').value.trim(),attribute:w.querySelector('.rd_a').value.trim()};if(!body.type||!body.subject){alert('choose a type and give the subject');return;}const rr=await post('/api/feedback',body);b.textContent=rr.ok?`learned shape “${rr.template}” (bank: ${rr.bank.user} yours)`:(rr.reason||rr.error||'not accepted');b.disabled=!!rr.ok;});

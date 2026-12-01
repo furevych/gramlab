@@ -47,3 +47,17 @@ Sources: Federal Reserve History (federalreservehistory.org), FDIC, BIS, IMF, NB
 **Per episode:** dates, trigger, peak-to-trough numbers (index declines, rate moves, defaults, GDP loss, unemployment
 peak), policy response with dates, duration of recovery, what indicators preceded it — each as a sentence with numbers
 and years, nothing interpretive beyond what the source states.
+
+## Block E — `regional-indicators` (city / metro / state indicator sheets)
+**Scope:** New York City, New York State, Long Island, Northern New Jersey, Boston, Philadelphia, Chicago, Los Angeles,
+San Francisco Bay Area, Miami, Hong Kong, Singapore, London, Tokyo — monthly or annual 2000–2026 as published.
+Sources: BLS (metro employment, unemployment rate, CPI by metro), state labor departments (NYSDOL, NJDOL), Census
+Bureau (population, median household income, bachelor's share), BEA (metro GDP), FHFA house price index (public
+domain; Zillow ZHVI/ZORI only if their terms allow research copying, else leave out), HK Census and Statistics
+Department, Singapore DOS, ONS, Japan Statistics Bureau.
+**Record shape:** one record per area per indicator: definition, source, unit, frequency, then one sentence per
+observation: "New York City total nonfarm employment was 4,819 thousand in October 2026 (BLS, seasonally adjusted)."
+"The New York City unemployment rate was 4.7% in October 2026." "Finance employment in New York City was 507 thousand
+in 2025." Sector employment (finance; leisure and hospitality; professional and business services; education and
+health), labor force, population, median home price, rent index, metro GDP, 10-year population growth, 5-year job
+growth. Give the area name in every sentence exactly as the article title ("New York City", not "the city").

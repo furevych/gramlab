@@ -622,6 +622,7 @@ class Chat:
             if rows:
                 out.append({"kind": "chart", "subject": _ct(title), "metrics": metrics[:8], "n": len(rows),
                             "label": f"chart {len(rows)} dated numbers: " + ", ".join(metrics[:5]) + (" …" if len(metrics) > 5 else "")})
+                out.append({"kind": "profile", "subject": _ct(title), "label": "indicator sheet (overview, latest values, trends, sources)"})
                 low = " ".join(metrics).lower()
                 if re.search(r"revenue|net income|debt|cash|assets|margin|employees|shares", low):
                     out.append({"kind": "inspect", "frame": "asset", "subject": _ct(title), "label": "inspect as an asset (business, financial conditions, dependencies, trends)"})

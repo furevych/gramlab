@@ -1451,3 +1451,14 @@ two rules the misses exposed ("how many employees does X have", attribute synony
 revenue/border) — the loop found real gaps on its first pass. A teacher batch of 6: 4 shapes learned, 1 label rejected
 (subject not in the question), 1 unsure flagged. Aspect/quantity questions whose subject has no article in any shard
 now say so instead of drifting to a passage that shares a word.
+
+## Indicator sheets, 2026-12-01 (series.profile)
+Modelled on a regional-economy chart pack: one-paragraph overview, a latest-values table (subject vs peers, same
+indicators), latest/previous/change per indicator with the number of points, small trend charts per indicator, and
+the sources with tiers. `/api/profile`, Charts tab "Indicator sheet", and a "go deeper" action under answers whose
+subject has dated numbers. On the collector's modules: NVIDIA CORP vs AMD — revenue, gross margin, operating income,
+R&D expense, cash, assets, liabilities, shares, geographic shares (share of revenue: Taiwan 15.77% FY2025), 7 fiscal
+years each; Afghanistan from country-profiles — population, GDP, GDP per capita, inflation, life expectancy (one
+year). Metric naming fixed on the way: expenses, "share of revenue: <area>", World Bank phrasing. City/metro
+indicators (the New York Fed sheet's content: employment, unemployment, sector employment, housing) need the
+regional-indicators collector block (GPT_TASK_FINANCE.md, Block E).
