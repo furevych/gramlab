@@ -112,6 +112,21 @@ class QueryMemory:
             self.data["subjects"].pop(_norm(subject), None)
         self.save()
 
+    def bad_edges(self):
+        return {tuple(e) for e in self.data.get("bad_edges", [])}
+
+    def mark_edge(self, a: str, b: str, good: bool):
+        """👎 on a path link (a → b) hides it from the analysis path of a; 👍 removes the mark."""
+        edges = [tuple(e) for e in self.data.get("bad_edges", [])]
+        e = (a, b)
+        if not good and e not in edges:
+            edges.append(e)
+        if good and e in edges:
+            edges.remove(e)
+        self.data["bad_edges"] = [list(x) for x in edges]
+        self.save()
+        return len(edges)
+
     def lookup(self, question: str, subject: str = ""):
         """(title, why) or None. Exact question first; then a subject rule (≥2 questions agreed)."""
         e = self.data["queries"].get(_norm(question))

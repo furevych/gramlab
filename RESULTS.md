@@ -1421,3 +1421,15 @@ branches are clickable). Fixes found by the real data: 'Subject — FY2019 … F
 latest year answers "revenue of nvidia corp" (130,497,000,000 USD, fiscal 2025); finance/medical/nutrition attributes
 added to the question parser; `USD`/`dollars` amounts recognised by the fact reader; trends compare like units only.
 Series: Nvidia vs AMD revenue FY2019–2025 and the federal funds rate 2000–2012 chart straight from the modules.
+
+## From the chat log of 2026-11-30 night (analysis path, penalties, go-deeper)
+Log findings: "tell me about Hong Kong" → *He Hong* and "South China" → a footballer named China: the biography-by-name
+rule ran before the exact title. Fixed: an exact title wins unless the namesake person is >3× more talked about.
+Path branches showed function words and sentence-initial capitals ("The", "Following", "About", "January", "COinS" for
+"coins"): branches are now filtered (stop list, ≥4 letters, the article title must be the word itself, no disambiguation
+or list pages), ranked by prominence, and separated in the UI. Synthesis on "Hong Kong" read Hong Kong dollar / Hong
+Kong Watch / Hong Kong Americans as the subject: multi-word alias containment now accepts only extra *middle* names
+(marie skłodowska curie), not suffixes (hong kong dollar). New: 👎 on a path link or the spine hides that edge for the
+subject (query_memory bad_edges) and logs it; "go deeper" actions under answers — chart (when the subject has dated
+numbers; lists the metrics), inspect as asset / drug / food (when the metrics fit), synthesize — in both passage and
+synthesize modes. Synthesis answers now carry the structured path (clickable) instead of a text line.

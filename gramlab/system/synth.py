@@ -44,7 +44,9 @@ def _alias_of(label_c: str, subject_c: str) -> bool:
         return True
     # a one-word subject inside a longer label is a different thing ("magnesium transporter", "magnesium oxide");
     # a multi-word name inside a longer label is the same person/thing with more names ("marie curie" in "marie skłodowska curie")
-    return len(sw) > 1 and f" {subject_c} " in f" {label_c} "
+    # … but only with the extra names in the middle: "marie skłodowska curie" yes, "hong kong dollar" / "hong kong watch" no
+    lw = label_c.split()
+    return len(sw) > 1 and len(lw) > len(sw) and lw[0] == sw[0] and lw[-1] == sw[-1] and f" {subject_c} " in f" {label_c} " and not any(x in lw[1:-1] for x in sw[1:-1] or []) if len(sw) > 2 else (len(sw) == 2 and len(lw) > 2 and lw[0] == sw[0] and lw[-1] == sw[-1])
 
 
 @dataclass

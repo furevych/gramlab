@@ -138,7 +138,7 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE["ask_lock"]:
                     a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
                 return self._send(200, {"text": a.text, "kind": a.kind, "qtype": a.qtype, "title": a.title, "why": a.why,
-                                        "evidence": a.evidence, "direction": a.direction, "path": getattr(a, "path", {}), "trace": getattr(chat, "last_trace", []),
+                                        "evidence": a.evidence, "direction": a.direction, "path": getattr(a, "path", {}), "actions": getattr(a, "actions", []), "trace": getattr(chat, "last_trace", []),
                                         "seconds": round(time.time() - t, 2)})
             if self.path == "/api/analyze":
                 with STATE["ask_lock"]:
@@ -253,6 +253,10 @@ class Handler(BaseHTTPRequestHandler):
                     if j.get("ok"):
                         remount("chat", data_dir() / "bm25_chat", 1.1, 3)
                     return self._send(200, j)
+                if kind in ("path_down", "path_up"):
+                    learn.log(d, {"kind": kind, "question": q, "from": body.get("from", ""), "to": body.get("to", "")})
+                    n = chat.memory.mark_edge(body.get("from", ""), body.get("to", ""), kind == "path_up") if getattr(chat, "memory", None) else 0
+                    return self._send(200, {"logged": True, "bad_edges": n})
                 if kind == "list":
                     qm = getattr(chat, "memory", None)
                     return self._send(200, {"facts": learn.read_facts(d), "queries": qm.data["queries"] if qm else {}, "subjects": qm.data["subjects"] if qm else {}, "feedback": learn.read_log(d, 30)})
@@ -296,7 +300,7 @@ section{display:none;flex:1;overflow:auto;padding:16px}section.on{display:flex;f
 .dir-supported{color:var(--ok)}.dir-reversed{color:var(--bad)}.dir-negated{color:var(--warn)}
 .ask{display:flex;gap:8px;margin-top:8px}.ask input{flex:1}
 #chat .ask{max-width:860px;width:100%;margin:12px auto 28px;gap:10px}#chat .ask input{font-size:17px;padding:14px 18px;border-radius:12px;border:1px solid var(--acc);background:var(--panel)}#chat .ask button{font-size:15px;padding:0 22px;border-radius:12px}
-.path{word-break:break-word}.path .pill{cursor:pointer}
+.path{word-break:break-word;line-height:1.9}.path .pill{cursor:pointer;margin:0 2px 0 6px}.path .pd{font-size:10px;padding:0 5px;margin-right:4px;background:transparent;color:var(--mut);border:1px solid var(--line)}.acts button{font-size:12px;margin:2px 4px 2px 0}
 table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}th{color:var(--mut);font-weight:500}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}.card h3{margin:0 0 8px;font-size:13px}
 .pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#0b0d12;border:1px solid var(--line);margin:1px}.pill.on{border-color:var(--ok);color:var(--ok)}.pill.off{color:var(--mut)}
@@ -424,12 +428,18 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  if(r.error){w.innerHTML=`<span class="dir-reversed">${esc(r.error)}</span>`;return}
  let h=`<div class="tag"><b>${esc(r.kind)}</b> · ${esc(r.qtype)}${r.title?' · read: <b>'+esc(r.title)+'</b> · '+esc(r.why):''} · ${r.seconds}s</div>${esc(r.text)}`;
  if(r.direction)h+=`<div class="ev">direction: <span class="dir-${r.direction}">${r.direction}</span></div>`;
- if(r.path&&r.path.spine&&(r.path.spine.length>1||(r.path.branches||[]).length))h+=`<div class="ev path">path: <b>${r.path.spine.map(esc).join(' → ')}</b>${(r.path.branches||[]).length?' &nbsp;|&nbsp; '+r.path.branches.map(b=>`<span class="pill on" data-q="${esc(b[1])}">${esc(b[0])} → ${esc(b[1])}</span>`).join(''):''}</div>`;
+ if(r.path&&r.path.spine&&(r.path.spine.length>1||(r.path.branches||[]).length))h+=`<div class="ev path">path: <b>${r.path.spine.map(esc).join(' → ')}</b> <button class="pd" data-from="${esc(r.path.spine[0])}" data-to="${esc(r.path.spine[1]||'')}" title="this chain is wrong — hide it and log">👎</button>${(r.path.branches||[]).length?'<br>related: '+r.path.branches.map(b=>`<span class="pill on" data-q="${esc(b[1])}">${esc(b[1])}</span><button class="pd" data-from="${esc(b[0])}" data-to="${esc(b[1])}" title="irrelevant link — hide it and log">×</button>`).join(' '):''}</div>`;
+ if(r.actions&&r.actions.length)h+=`<div class="ev acts">go deeper: ${r.actions.map((a,i)=>`<button data-i="${i}">${esc(a.label)}</button>`).join(' ')}</div>`;
  if(r.evidence&&r.evidence.length)h+=`<div class="ev">evidence: ${r.evidence.map(e=>`<span>${esc(e[0])} → ${esc(e[1])} → ${esc(e[2])}${e[3]!=='asserted'?' ['+esc(e[3])+']':''}</span>`).join('')}</div>`;
  if(r.trace&&r.trace.length)h+=`<div class="ev">ran: ${r.trace.map(t=>`<span class="pill ${String(t[1]).startsWith('skipped')?'off':'on'}">${esc(t[0])} ${t[2]?t[2]+'s':''}</span>`).join('')}</div>`;
  h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Zohran Mamdani became mayor of New York City in 2026.'"><input type="text" class="fbs" placeholder="source URL (optional)" size="18"><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
  w.innerHTML=h;
  w.querySelectorAll('.path .pill').forEach(el=>el.onclick=()=>{$('#q').value='tell me about '+el.dataset.q;ask();});
+ w.querySelectorAll('.path .pd').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_down',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling&&el.previousElementSibling.classList&&el.previousElementSibling.classList.contains('pill')?el.previousElementSibling.remove():null;el.textContent='hidden';el.disabled=true;});
+ w.querySelectorAll('.acts button').forEach(el=>el.onclick=async()=>{const a=r.actions[+el.dataset.i];
+  if(a.kind==='chart'){document.querySelector('nav button[data-t="charts"]').click();$('#ch_subjects').value=a.subject;$('#ch_metric').value='';chart();}
+  else if(a.kind==='inspect'){const ww=add('',`<span class="mut">inspecting ${esc(a.subject)} as ${esc(a.frame)}…</span>`);const rr=await post('/api/inspect',{frame:a.frame,subject:a.subject});ww.innerHTML=`<div class="tag"><b>${esc(a.frame)} inspection</b> · ${esc(a.subject)}</div>`+esc(rr.text||rr.error||'');}
+  else if(a.kind==='synth'){$('#o_synth').checked=true;$('#q').value='what is '+a.subject;ask();}});
  w.querySelectorAll('.fb button').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;const body={kind:k,question:q,title:r.title,why:r.why};
   if(k==='pick'){body.title=w.querySelector('.fbt').value.trim();if(!body.title)return;}
   if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();if(!body.text)return;}

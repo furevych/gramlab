@@ -21,6 +21,17 @@ from dataclasses import dataclass, field
 from .questions import understand, answer_local, pick_by_shape, Question
 
 
+PATH_STOP = set("""the a an of in on at to for and or is are was were be been by with from as that this it its into than then
+which who where when also most more very large small new old first following about often known many some such other
+january february march april may june july august september october november december
+institute academy research engineering department university company process series region people republic state
+city town country area group member members term terms time year years form forms part parts type types""".split())
+
+
+def bad_for(bad, title):
+    return {b.lower() for a, b in bad if a.lower() == title.lower()}
+
+
 @dataclass
 class Answer:
     text: str
@@ -31,6 +42,7 @@ class Answer:
     evidence: list = field(default_factory=list)   # records from the passage that touch the question
     direction: str = ""             # "" | "supported" | "reversed" | "negated"
     path: dict = field(default_factory=dict)       # analysis path: {"spine": [...], "branches": [[a, b], ...]}
+    actions: list = field(default_factory=list)    # ways to go deeper: chart / inspect / synthesize, with their args
 
     def __str__(self):
         tag = f"[{self.kind}: {self.qtype}" + (f" · read: {self.title} · {self.why}" if self.title else "") + "]"
@@ -299,6 +311,12 @@ class Chat:
                 import math
                 prom = getattr(self.bm25, "prominence", lambda t: 0)
                 bios.sort(key=lambda p: (-bio_score(p["text"]), -math.log1p(prom(p["title"])), len(str(p["title"]))))
+                if exact_i is not None:
+                    # "tell me about Hong Kong": the article titled exactly so (a city) beats a person who merely shares
+                    # the words (He Hong) unless the person is far more talked about
+                    hit = self.by_title(u.subject)
+                    if hit and prom(hit["title"]) * 3 >= prom(bios[0]["title"]):
+                        return u, hit, "title"
                 others = "; ".join(f"{b['title']} (bio {bio_score(b['text'])}, {prom(b['title']):,})" for b in bios[1:4])
                 return u, bios[0], f"most prominent biography titled with the name ({prom(bios[0]['title']):,} mentions; bio score {bio_score(bios[0]['text'])})" + (f" — next: {others}" if others else "")
             if exact_i is None and 2 <= len(u.subject.strip()) <= 6 and u.subject.strip().isalpha():
@@ -475,8 +493,9 @@ class Chat:
                     ans_path = self.concept_path(str(self.by_title(res["subject"])["title"]))
             except Exception:
                 pass
-            return Answer(syn.render(res) + ("\npath: " + self.render_path(ans_path) if ans_path.get("spine") and len(ans_path["spine"]) + len(ans_path.get("branches", [])) > 1 else ""), "synthesis", res["type"], f"{len(res['articles'])} articles",
-                          f"{n_ag} statements agreed across articles, {n_si} single-source" + (f", {len(res['disputed'])} disputed" if res["disputed"] else ""), ev)
+            return Answer(syn.render(res), "synthesis", res["type"], f"{len(res['articles'])} articles",
+                          f"{n_ag} statements agreed across articles, {n_si} single-source" + (f", {len(res['disputed'])} disputed" if res["disputed"] else ""), ev,
+                          path=ans_path, actions=self.actions(res.get("subject") or ""))
         u, p, why = self.route(q)
         if p is None:
             return Answer("No passage found.", "none", u.type)
@@ -508,9 +527,39 @@ class Chat:
         if self.opts.get("enrich") and p.get("title"):
             try:
                 ans.path = self.concept_path(str(p["title"]))
+                ans.actions = self.actions(str(p["title"]))
             except Exception:
                 pass
         return ans
+
+    def actions(self, title: str):
+        """Ways to go deeper from an answer, offered only when the data for them exists: chart the subject's dated
+        numbers (metrics found), inspect it as an asset / drug / food (frame slots that would fill), synthesize."""
+        out = []
+        if not title:
+            return out
+        try:
+            from . import series as _series
+            from ..retrieval import clean_title as _ct
+            rows = _series.collect(self, [_ct(title)], max_passages=120)
+            metrics = []
+            for r in rows:
+                if r["metric"] not in metrics:
+                    metrics.append(r["metric"])
+            if rows:
+                out.append({"kind": "chart", "subject": _ct(title), "metrics": metrics[:8], "n": len(rows),
+                            "label": f"chart {len(rows)} dated numbers: " + ", ".join(metrics[:5]) + (" …" if len(metrics) > 5 else "")})
+                low = " ".join(metrics).lower()
+                if re.search(r"revenue|net income|debt|cash|assets|margin|employees|shares", low):
+                    out.append({"kind": "inspect", "frame": "asset", "subject": _ct(title), "label": "inspect as an asset (business, financial conditions, dependencies, trends)"})
+                if re.search(r"dose|half-life|mg|patients|incidence", low):
+                    out.append({"kind": "inspect", "frame": "drug", "subject": _ct(title), "label": "inspect as a drug (class, indications, mechanism, adverse effects, doses)"})
+                if re.search(r"protein|fat|carbohydrate|potassium|magnesium|calcium|sodium|fiber|calories|vitamin", low):
+                    out.append({"kind": "inspect", "frame": "food", "subject": _ct(title), "label": "inspect as a food (composition, roles, intakes)"})
+        except Exception:
+            pass
+        out.append({"kind": "synth", "subject": title, "label": "synthesize across all articles about it"})
+        return out
 
     # ------------------------------------------------------------------ instances of a class
     def _synonyms(self, word):
@@ -630,7 +679,7 @@ class Chat:
             base = cur.lower().split(" (")[0]
             # "<Subject> is a|an|the <noun phrase>" on the first sentence, any noun phrase (facts.py's is_a has a
             # closed class list; the spine needs the open one: settlement, community, substance, study …)
-            m = re.search(r"^(?:the\s+|a\s+|an\s+)?" + re.escape(base) + r"\b[^.]{0,60}?\b(?:is|was|are|were)\s+(?:a|an|the|one of the|the largest|the most populous)?\s*((?:[a-z][a-z\-]*\s){0,4}[a-z][a-z\-]*)", fs.lower())
+            m = re.search(r"^(?:the\s+|a\s+|an\s+)?" + re.escape(base) + r"\b[^.]{0,160}?\b(?:is|was|are|were)\s+(?:a|an|the|one of the|the largest|the most populous)?\s*((?:[a-z][a-z\-]*\s){0,4}[a-z][a-z\-]*)", fs.lower())
             if m:
                 cls = m.group(1).strip()
                 cls = re.sub(r"\s+(?:in|of|on|at|for|with|that|which|who|and|or|from|by|to)\b.*$", "", cls)
@@ -673,14 +722,27 @@ class Chat:
                             continue
                         if self._title.get(ph) is not None:
                             cands.append(ph); break
+                prom = getattr(self.bm25, "prominence", lambda t: 0)
+                bad = getattr(getattr(self, "memory", None), "bad_edges", lambda: set())()
+                ranked = []
                 for c in cands:
-                    cl = c.lower()
-                    if cl in seen or cl == title.lower():
+                    cl = c.lower().strip()
+                    if cl in seen or cl == title.lower() or cl in PATH_STOP or len(cl) < 4:
                         continue
-                    if self._title.get(cl) is not None:
-                        out_br.append([title, str(self.index.titles[self._title[cl]])]); seen.add(cl)
-                    if len(out_br) >= branches:
-                        break
+                    if cl in bad_for(bad, title):
+                        continue
+                    key = cl if self._title.get(cl) is not None else (cl.rstrip("s") if self._title.get(cl.rstrip("s")) is not None else None)
+                    if key is None:
+                        continue
+                    t2 = str(self.index.titles[self._title[key]])
+                    if t2.lower() != key and t2.lower().replace("-", " ") != key:
+                        continue                                  # 'coins' → 'COinS': the title must be the word itself
+                    if re.search(r"\(disambiguation\)|^list of ", t2.lower()):
+                        continue
+                    seen.add(cl)
+                    ranked.append((prom(t2), t2))
+                ranked.sort(key=lambda x: -x[0])
+                out_br = [[title, t2] for _, t2 in ranked[:branches] if _ > 0 or len(ranked) <= branches]
         except Exception:
             pass
         return {"spine": spine, "branches": out_br}
