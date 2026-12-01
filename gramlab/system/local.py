@@ -84,6 +84,7 @@ def load(models=True, index=True, writer=None):
         gen = hf_generator(writer, max_new_tokens=120)
     chat = Chat(index=idx, system=system, generate=gen, wordnet=wn)
     chat.data_dir = d
+    chat.models_dir = d / "models"
     try:
         from .learn import QueryMemory
         chat.memory = QueryMemory(d)                              # learned relevance (chat corrections), see learn.py

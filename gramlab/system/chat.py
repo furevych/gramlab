@@ -566,7 +566,18 @@ class Chat:
                     ans_path = self.concept_path(str(self.by_title(res["subject"])["title"]))
             except Exception:
                 pass
-            return Answer(syn.render(res), "synthesis", res["type"], f"{len(res['articles'])} articles",
+            summary = ""
+            try:
+                from .summarizer import default_scorer, render as _srender
+                sc = getattr(self, "summarizer", None) or default_scorer(getattr(self, "models_dir", None))
+                self.summarizer = sc
+                pas = [p for p in syn.passages(q, subject or None)][:60]
+                got = sc.summarize(q, [{"title": str(p.get("title", "")), "text": p["text"], "tier": self.index.tier_of_title(str(p.get("title", ""))) if hasattr(self.index, "tier_of_title") else 2} for p in pas], k=5)
+                if got:
+                    summary = "Summary (extract, " + ("trained" if sc.idf else "prior") + " scorer):\n" + _srender(got) + "\n\n"
+            except Exception:
+                summary = ""
+            return Answer(summary + syn.render(res), "synthesis", res["type"], f"{len(res['articles'])} articles",
                           f"{n_ag} statements agreed across articles, {n_si} single-source" + (f", {len(res['disputed'])} disputed" if res["disputed"] else ""), ev,
                           path=ans_path, actions=self.actions(res.get("subject") or ""))
         u, p, why = self.route(q)
@@ -633,6 +644,7 @@ class Chat:
         except Exception:
             pass
         out.append({"kind": "synth", "subject": title, "label": "synthesize across all articles about it"})
+        out.append({"kind": "summarize", "subject": title, "label": "summarize (traceable extract of the most important sentences)"})
         return out
 
     # ------------------------------------------------------------------ instances of a class

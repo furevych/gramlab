@@ -254,6 +254,23 @@ class Handler(BaseHTTPRequestHandler):
                 elif act == "build":
                     pr.build(); remount_modules()
                 return self._send(200, {"status": pr.status()})
+            if self.path == "/api/summarize":
+                # traceable extract: the most important sentences of the subject's article(s), question-aware
+                from .summarizer import default_scorer, render as srender
+                from .synth import Synthesizer
+                chat, _ = ensure_loaded(None)
+                q = (body.get("question") or "").strip(); subj = (body.get("subject") or "").strip()
+                with STATE["ask_lock"]:
+                    sc = getattr(chat, "summarizer", None) or default_scorer(getattr(chat, "models_dir", None)); chat.summarizer = sc
+                    syn = Synthesizer(chat.index, chat.system, title_map=chat._title, k_articles=8, per_article_words=100000)
+                    if subj and not q:
+                        q = f"tell me about {subj}"
+                    hit = chat.route(subj or q)[1] if (subj or q) else None
+                    name = str(hit.get("title", "")) if hit else subj
+                    from ..retrieval import section_base
+                    pas = syn.passages(q, section_base(name) if name else None)[:80]
+                    items = sc.summarize(q, [{"title": str(p.get("title", "")), "text": p["text"], "tier": chat.index.tier_of_title(str(p.get("title", ""))) if hasattr(chat.index, "tier_of_title") else 2} for p in pas], k=int(body.get("k", 6)))
+                return self._send(200, {"subject": name, "items": items, "text": srender(items, 4000), "scorer": "trained" if sc.idf else "prior", "read": len(pas)})
             if self.path == "/api/fetch_debug":
                 from . import library as lib
                 return self._send(200, lib.fetch_debug((body.get("url") or "").strip()))
@@ -631,7 +648,8 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
   if(a.kind==='chart'){document.querySelector('nav button[data-t="charts"]').click();$('#ch_subjects').value=a.subject;$('#ch_metric').value='';chart();}
   else if(a.kind==='profile'){document.querySelector('nav button[data-t="charts"]').click();$('#pf_subject').value=a.subject;$('#pf_peers').value='';profileSheet();}
   else if(a.kind==='inspect'){const ww=add('',`<span class="mut">inspecting ${esc(a.subject)} as ${esc(a.frame)}…</span>`);const rr=await post('/api/inspect',{frame:a.frame,subject:a.subject});ww.innerHTML=`<div class="tag"><b>${esc(a.frame)} inspection</b> · ${esc(a.subject)}</div>`+esc(rr.text||rr.error||'');}
-  else if(a.kind==='synth'){$('#o_synth').checked=true;$('#q').value='what is '+a.subject;ask();}});
+  else if(a.kind==='synth'){$('#o_synth').checked=true;$('#q').value='what is '+a.subject;ask();}
+  else if(a.kind==='summarize'){const ww=add('',`<span class="mut">summarizing ${esc(a.subject)}…</span>`);const rr=await post('/api/summarize',{subject:a.subject,question:q});ww.innerHTML=`<div class="tag"><b>summary</b> · ${esc(rr.subject||a.subject)} · ${rr.read} passages · ${esc(rr.scorer)} scorer</div>`+(rr.items||[]).map(it=>`<div>${esc(it.sentence)} <small class="mut">[${esc(it.title)} · ${it.score}: ${esc(it.why)}]</small></div>`).join('');}});
  w.querySelectorAll('.rd button').forEach(b=>b.onclick=async()=>{const body={kind:'parse',question:q,type:w.querySelector('.rd_t').value,subject:w.querySelector('.rd_s').value.trim(),attribute:w.querySelector('.rd_a').value.trim()};if(!body.type||!body.subject){alert('choose a type and give the subject');return;}const rr=await post('/api/feedback',body);b.textContent=rr.ok?`learned shape “${rr.template}” (bank: ${rr.bank.user} yours)`:(rr.reason||rr.error||'not accepted');b.disabled=!!rr.ok;});
  w.querySelectorAll('.fb button').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;const body={kind:k,question:q,title:r.title,why:r.why};
   if(k==='pick'){body.title=w.querySelector('.fbt').value.trim();if(!body.title)return;}

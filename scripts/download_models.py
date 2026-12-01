@@ -38,9 +38,19 @@ def main():
     # 1) models: shipped in the repo (models/*.pkl, 75 MB); the gramlab-corpus output has a newer about.pkl if reachable
     repo_models = Path(__file__).resolve().parent.parent / "models"
     m = D / "models"; m.mkdir(exist_ok=True)
-    for f in ("frontend.pkl", "linker.pkl", "typer.pkl", "about.pkl"):
+    for f in ("frontend.pkl", "linker.pkl", "typer.pkl", "about.pkl", "summarizer.pkl"):
         if (repo_models / f).exists():
             shutil.copy(repo_models / f, m / f); print("  ", f, "(repo)")
+    if not (m / "summarizer.pkl").exists():
+        # the trained sentence scorer, when the gramlab-summarizer run has finished (a few KB); silent if not yet
+        tmp0 = D / "_summ"
+        try:
+            r = subprocess.run([sys.executable, "-m", "kaggle", "kernels", "output", f"{USER}/gramlab-summarizer", "-p", str(tmp0)], capture_output=True)
+            src = next(tmp0.rglob("summarizer.pkl"), None)
+            if src: shutil.copy(src, m / "summarizer.pkl"); print("   summarizer.pkl (gramlab-summarizer)")
+        except Exception:
+            pass
+        shutil.rmtree(tmp0, ignore_errors=True)
     if a.shards:
         tmp2 = D / "_corpus"; kaggle_output("gramlab-corpus", tmp2)
         src = next(tmp2.rglob("about.pkl"), None)
