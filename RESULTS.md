@@ -1462,3 +1462,11 @@ years each; Afghanistan from country-profiles — population, GDP, GDP per capit
 year). Metric naming fixed on the way: expenses, "share of revenue: <area>", World Bank phrasing. City/metro
 indicators (the New York Fed sheet's content: employment, unemployment, sector employment, housing) need the
 regional-indicators collector block (GPT_TASK_FINANCE.md, Block E).
+
+## Projects — permanent focused collector, 2026-12-01 (project.py, docs/PROJECTS.md)
+Seeds → Wikipedia search → fetch → relevance gate (seed bigrams + learned distinctive words − rejected words) →
+accepted pages become a live data-module shard with tiers by domain → links and allowed external references expand
+the queue → learned terms become searches. Offline test with a fake Wikipedia and a fake tax-department page: four
+seeds → Inheritance tax (1.18), Housing in NYC (0.90), Economy of NYC (0.82), New York City (0.65) accepted, the
+estate-tax page reached through a reference link (0.85, tier 1), an unreadable page logged as an error, 👎 on a page
+removes it and adds only non-seed words to the negatives. Runs in a background thread while the app is up.

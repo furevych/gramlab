@@ -1,0 +1,26 @@
+# Projects — a permanent, focused collector that learns relevance
+
+Projects tab → name + seed phrases ("new york real estate - nyc housing - inheritance tax rates 2026 - taxes new york")
+→ **start**. While the app runs and the project is on, a background loop takes one step every few seconds:
+
+1. **Find.** Wikipedia search for each seed (later: seed + the heaviest learned terms) → candidates.
+2. **Judge.** The candidate page is fetched (any allowed domain; Wikipedia through its API) and scored against the
+   project vocabulary: seed words (bigrams such as "real estate" weigh most) + distinctive words of accepted pages
+   (small weights, capped) − words of rejected pages. Score ≥ threshold (0.18 default) → accepted.
+3. **Keep.** Accepted pages are records of the project's own data module (`<data>/modules/<project>/`): tier 2 for
+   Wikipedia, 1 for statistics / government / central-bank / regulator sites, 3 for the rest; the shard is rebuilt
+   every five pages and mounted live, so chat, synthesis, charts and indicator sheets read it at once.
+4. **Expand.** The accepted article's outgoing links and its external references on allowed domains join the queue,
+   ranked by the gate; learned terms become new searches when the queue runs dry.
+
+Politeness and scope: one request per domain per `delay` seconds (10 default), robots.txt honoured, nothing fetched
+twice, only allowed domains (Wikipedia + BLS, Census, BEA, FRED, Federal Reserve, IRS, NY tax, nyc.gov, SEC, FHFA, HUD,
+World Bank, IMF, OECD, ECB, ONS, HK C&SD, NIH, FDA, CDC, WHO, NBER … — add your own in the create box), `max_pages`
+(400 default) then it switches itself off.
+
+Learning is visible: the learned terms and the against-terms are shown per project; 👍/👎 on a found page moves them
+(👎 also removes the page); a rejected page never turns the seed words against the topic; right-click any path link
+under an answer to add it as a seed. Files: `<data>/projects/<name>/project.json` (state + vocabulary),
+`frontier.jsonl` (queue), `visited.jsonl` (every verdict with its score).
+
+CLI-free control via API: `POST /api/projects {"action": "create|start|stop|step|feedback|add_seed|build|list", …}`.

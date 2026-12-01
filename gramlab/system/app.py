@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .local import load, data_dir
 
-STATE = {"chat": None, "system": None, "writer_name": None, "lock": threading.Lock(), "ask_lock": threading.Lock()}
+STATE = {"runner": None, "chat": None, "system": None, "writer_name": None, "lock": threading.Lock(), "ask_lock": threading.Lock()}
 
 
 def remount(name, path, weight, tier):
@@ -212,6 +212,48 @@ class Handler(BaseHTTPRequestHandler):
                 learn_mod = __import__("gramlab.system.learn", fromlist=["log"])
                 learn_mod.log(d, {"kind": "teach_batch", "n": len(out), "learned": sum(1 for r in out if r.get("learned")), "agree": sum(1 for r in out if r.get("agree"))})
                 return self._send(200, {"items": out, "bank": get_bank(d).stats()})
+            if self.path == "/api/projects":
+                # focused permanent collector (project.py): create / set / start / stop / step / feedback / status
+                from . import project as prj
+                d = data_dir(); act = body.get("action", "list"); name = (body.get("name") or "").strip()
+                if act == "list":
+                    return self._send(200, {"projects": prj.list_projects(d)})
+                if not name:
+                    return self._send(400, {"error": "name required"})
+                pr = prj.Project(d, name)
+                if act == "create":
+                    seeds = body.get("seeds") or []
+                    if isinstance(seeds, str):
+                        seeds = [x.strip() for x in re.split(r"[,;\n]|\s+-\s+", seeds) if x.strip()]
+                    pr.state["seeds"] = list(dict.fromkeys(pr.state["seeds"] + seeds))
+                    extra = body.get("domains") or []
+                    if isinstance(extra, str):
+                        extra = [x.strip().lower() for x in re.split(r"[,;\s]+", extra) if x.strip()]
+                    pr.state["domains"] = list(dict.fromkeys(pr.state["domains"] + extra))
+                    for k in ("threshold", "delay", "max_pages"):
+                        if body.get(k) not in (None, ""):
+                            pr.state[k] = type(pr.state[k])(body[k])
+                    pr.save()
+                elif act in ("start", "stop"):
+                    pr.state["enabled"] = act == "start"; pr.log("switched " + ("on" if act == "start" else "off")); pr.save()
+                    if act == "start" and STATE.get("runner"):
+                        STATE["runner"].start()
+                elif act == "step":
+                    lk = STATE["runner"].lock if STATE.get("runner") else STATE["lock"]
+                    with lk:
+                        r = pr.step()
+                    remount_modules()
+                    return self._send(200, {"step": r, "status": pr.status()})
+                elif act == "feedback":
+                    pr.feedback(body.get("url", ""), bool(body.get("good")))
+                    remount_modules()
+                elif act == "add_seed":
+                    sd = (body.get("seed") or "").strip()
+                    if sd and sd not in pr.state["seeds"]:
+                        pr.state["seeds"].append(sd); pr.log(f"seed added: {sd}"); pr.save()
+                elif act == "build":
+                    pr.build(); remount_modules()
+                return self._send(200, {"status": pr.status()})
             if self.path == "/api/profile":
                 # indicator sheet: overview, latest values vs peers, trend charts, sources
                 from . import series
@@ -405,7 +447,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <select id="o_upto"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select>
 </aside>
 <main>
- <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button><button data-t="charts">Charts</button></nav>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button><button data-t="charts">Charts</button><button data-t="projects">Projects</button></nav>
  <section id="chat" class="on">
   <div id="log"></div>
   <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
@@ -426,6 +468,12 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <div class="ask"><input type="file" id="mod_file" accept=".zip,.jsonl" multiple><button id="mod_upload">Upload zip / jsonl</button><span id="mod_up_status" class="mut"></span></div>
   <p class="mut">Upload: a zip with one or several module folders (each with its .jsonl and module.json, as the collector delivers them) or a single .jsonl. It is unpacked into the data folder, validated by scan, indexed and mounted at once — no restart.</p>
   <h2>Modules</h2><div id="mod_list" class="mut">…</div>
+ </section>
+ <section id="projects">
+  <p class="mut">A project is a topic the system collects on its own while switched on: seed phrases → Wikipedia search → each candidate page is read and judged against the project's vocabulary (seeds + the distinctive words of accepted pages; rejected pages count against) → accepted pages become a data module shard (tier 2 Wikipedia, 1 official statistics/government, 3 other) → the article's links and its references on allowed domains join the queue → the learned terms become new searches. One request per domain per 10 s, robots.txt honoured, only allowed domains. 👍/👎 on a page moves what it learns; right-click a path link to send it here as a seed.</p>
+  <div class="ask"><input type="text" id="pj_name" placeholder="project name, e.g. nyc-housing" size="18"><input type="text" id="pj_seeds" placeholder="seeds: new york real estate - nyc housing - inheritance tax rates 2026 - taxes new york"><button id="pj_create">Create / add seeds</button></div>
+  <div class="ask"><input type="text" id="pj_domains" placeholder="extra allowed domains (optional): nyc.gov tax.ny.gov furmancenter.org"><input type="number" id="pj_threshold" placeholder="threshold 0.18" step="0.01" style="width:110px"><input type="number" id="pj_delay" placeholder="delay s" style="width:80px"></div>
+  <div id="pj_list" class="mut">…</div>
  </section>
  <section id="charts">
   <p class="mut">Numbers over time, read from sentences in every mounted shard ("US CPI inflation was 3.4% in December 2023", "Nvidia reported revenue of US$60.9 billion in fiscal 2024"). One line per subject × metric; the table under the chart shows every point with its source and tier. Nothing is interpolated.</p>
@@ -518,6 +566,23 @@ async function profileSheet(){const s=$('#pf_subject').value.trim();if(!s)return
  try{const r=await post('/api/profile',{subject:s,peers:$('#pf_peers').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawProfile(r);}catch(e){$('#ch_out').textContent=String(e);}}
 async function chart(){const subs=$('#ch_subjects').value.trim();if(!subs)return;$('#ch_out').innerHTML='…';
  try{const r=await post('/api/series',{subjects:subs,metric:$('#ch_metric').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawSeries(r.rows||[]);}catch(e){$('#ch_out').textContent=String(e);}}
+async function pjList(){try{const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){$('#pj_list').innerHTML='<div>no projects yet</div>';return;}
+ $('#pj_list').innerHTML=P.map(p=>`<div class="pj" data-n="${esc(p.name)}" style="border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0">
+  <div><b>${esc(p.name)}</b> ${p.enabled?'<span class="pill on">running</span>':'<span class="pill off">off</span>'} · accepted ${p.accepted} · rejected ${p.rejected} · queue ${p.frontier} · last ${esc(p.last||'—')}
+   <button data-a="${p.enabled?'stop':'start'}">${p.enabled?'stop':'start'}</button> <button data-a="step">one step</button> <button data-a="build">rebuild shard</button> <button data-a="sheet">indicator sheet</button></div>
+  <div class="mut">seeds: ${p.seeds.map(esc).join(' · ')}</div>
+  <div class="mut">learned terms: ${p.learned_terms.map(t=>esc(t[0])+' '+t[1]).join(', ')||'—'}${p.negative_terms.length?' · against: '+p.negative_terms.map(t=>esc(t[0])).join(', '):''}</div>
+  ${p.pages.length?'<div style="margin-top:6px">found:</div>'+p.pages.map(g=>`<div>· <a href="${esc(g.url)}" target="_blank">${esc(g.title)}</a> <small>tier ${g.tier}, ${g.words} words</small> <button data-a="up" data-u="${esc(g.url)}">👍</button><button data-a="down" data-u="${esc(g.url)}">👎</button> <button data-a="ask" data-q="${esc(g.title)}">ask</button></div>`).join(''):''}
+  ${p.next.length?'<div style="margin-top:6px" class="mut">next in queue: '+p.next.map(n=>esc(n.title||n.url)+' ('+n.score+')').join(' · ')+'</div>':''}
+  <details><summary class="mut">log</summary><pre style="font-size:11px">${esc(p.log.join('\n'))}</pre></details></div>`).join('');
+ $('#pj_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{const n=b.closest('.pj').dataset.n;const a=b.dataset.a;
+  if(a==='ask'){document.querySelector('nav button[data-t="chat"]').click();$('#q').value='tell me about '+b.dataset.q;ask();return;}
+  if(a==='sheet'){document.querySelector('nav button[data-t="charts"]').click();$('#pf_subject').value=n;profileSheet();return;}
+  if(a==='up'||a==='down'){await post('/api/projects',{action:'feedback',name:n,url:b.dataset.u,good:a==='up'});}
+  else{b.textContent='…';await post('/api/projects',{action:a,name:n});}
+  pjList();});}catch(e){$('#pj_list').textContent=String(e);}}
+async function pjCreate(){const name=$('#pj_name').value.trim();if(!name)return;const r=await post('/api/projects',{action:'create',name,seeds:$('#pj_seeds').value,domains:$('#pj_domains').value,threshold:$('#pj_threshold').value||null,delay:$('#pj_delay').value||null});if(r.error)alert(r.error);$('#pj_seeds').value='';pjList();}
+setInterval(()=>{if(document.querySelector('#projects.on'))pjList();},15000);
 async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'});let h='';
  h+=(r.facts||[]).map(f=>`<div>${f.superseded?'<s>':''}${esc(f.text)}${f.superseded?'</s>':''} <small>(${esc(f.status)}, tier ${f.tier}${f.year?', '+f.year:''}${f.source?', <a href="'+esc(f.source)+'">source</a>':''})</small> <button data-x="${esc(f.text)}">forget</button></div>`).join('')||'<div>no facts yet</div>';
  const Q=r.queries||{};h+=Object.keys(Q).map(k=>`<div>“${esc(k)}” → ${esc(Q[k].title)} <small>(${Q[k].n}×)</small></div>`).join('');
@@ -525,7 +590,7 @@ async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'
  const B=r.bad_edges||[];if(B.length)h+='<div style="margin-top:6px">hidden links (× in a path): '+B.map(e=>`<span class="pill off">${esc(e[0])} → ${esc(e[1])} <button data-f="${esc(e[0])}" data-t="${esc(e[1])}">restore</button></span>`).join(' ')+'</div>';
  $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(b.dataset.f!==undefined){await post('/api/feedback',{kind:'path_up',question:'',from:b.dataset.f,to:b.dataset.t});}else{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});}learnedList();});}catch(e){$('#learned').textContent=String(e);}}
 async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
-document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#ch_go').onclick=chart;$('#pf_go').onclick=profileSheet;$('#pf_subject').addEventListener('keydown',e=>{if(e.key==='Enter')profileSheet();});$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
+document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#pj_create').onclick=pjCreate;pjList();$('#ch_go').onclick=chart;$('#pf_go').onclick=profileSheet;$('#pf_subject').addEventListener('keydown',e=>{if(e.key==='Enter')profileSheet();});$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
 $('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();learnedList();});
 async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
  const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
@@ -539,7 +604,8 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  if(r.parse&&r.parse.type)h+=`<div class="ev rd">read as: <b>${esc(r.parse.type)}</b>${r.parse.attribute?' · '+esc(r.parse.attribute):''}${r.parse.subject?' · subject “'+esc(r.parse.subject)+'”':''} <span class="mut">(${r.parse.confidence>=1?'rule':r.parse.confidence>=0.8?'learned shape':r.parse.confidence>=0.6?'guess':'not understood'})</span> — wrong? <select class="rd_t"><option value="">type…</option>${['definition','identity','quantity','aspect','place','distance','instances','manner','reason','yesno','pathway'].map(t=>`<option>${t}</option>`).join('')}</select><input class="rd_s" placeholder="subject" size="14"><input class="rd_a" placeholder="attribute (population, border, revenue…)" size="22"><button data-k="parse">read it so</button></div>`;
  h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Hong Kong's GDP grew by 3.1% in the third quarter of 2026.'"><input type="text" class="fbs" placeholder="source URL — fetched, stored, and the fact is checked against it" size="18"><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
  w.innerHTML=h;
- w.querySelectorAll('.path .pill').forEach(el=>el.onclick=()=>{const t=el.dataset.q;$('#q').value=(/ of /.test(t)?'what is the '+t:'tell me about '+t);ask();});
+ w.querySelectorAll('.path .pill').forEach(el=>{el.onclick=()=>{const t=el.dataset.q;$('#q').value=(/ of /.test(t)?'what is the '+t:'tell me about '+t);ask();};
+  el.oncontextmenu=async ev=>{ev.preventDefault();const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){alert('create a project first (Projects tab)');return;}const n=P.length===1?P[0].name:prompt('add “'+el.dataset.q+'” as a seed to which project? '+P.map(p=>p.name).join(', '),P[0].name);if(!n)return;await post('/api/projects',{action:'add_seed',name:n,seed:el.dataset.q});el.title='seed added to '+n;el.style.outline='1px solid var(--acc)';};});
  w.querySelectorAll('.path .pu').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_up',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling.style.textDecoration='none';el.previousElementSibling.classList.remove('off');el.previousElementSibling.classList.add('on');el.remove();});
  w.querySelectorAll('.path .pd').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_down',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling&&el.previousElementSibling.classList&&el.previousElementSibling.classList.contains('pill')?el.previousElementSibling.remove():null;el.textContent='hidden';el.disabled=true;});
  w.querySelectorAll('.acts button').forEach(el=>el.onclick=async()=>{const a=r.actions[+el.dataset.i];
@@ -576,6 +642,9 @@ def main(argv=None):
     ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=8765); ap.add_argument("--writer", default=None); ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args(argv)
     ensure_loaded(a.writer)
+    from . import project as prj
+    STATE["runner"] = prj.Runner(data_dir(), on_built=remount_modules)
+    STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://127.0.0.1:{a.port}"
     print(f"gramlab app -> {url}   (data: {data_dir()})", flush=True)

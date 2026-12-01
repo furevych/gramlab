@@ -1,0 +1,398 @@
+"""Projects — a focused, permanent collector that learns what is relevant.
+
+A project is a topic you describe with a few seed phrases ("new york real estate", "nyc housing", "inheritance tax
+rates 2026", "taxes new york"). While it is switched on, a background loop:
+
+  1. asks Wikipedia's search for each seed (and later for learned terms) → candidate articles;
+  2. reads a candidate; a relevance gate scores it against the project's vocabulary (seed words plus the distinctive
+     words of pages already accepted; words from pages you rejected count against);
+  3. keeps an accepted page as a record of the project's data module (<data>/modules/<project>/<project>.jsonl, so it
+     is a shard like any other: tier 2 for Wikipedia, 1 for official statistics/government/central-bank sites, 3 else),
+     rebuilds the shard every few pages, and
+  4. expands: the article's outgoing links and its external references on allowed domains join the frontier, ranked
+     by the gate's score of their anchor/title, and the new distinctive words become search terms.
+
+Learning is explicit and inspectable: the vocabulary (term → weight) is stored with the project; 👍/👎 on a found
+page moves it; the frontier and the visited log are files you can read. Nothing is fetched twice; one request per
+domain per `delay` seconds; robots.txt is honoured; only allowed domains are fetched (Wikipedia and an allow-list of
+statistics, government, central-bank and regulator sites by default — add your own).
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import threading
+import time
+import urllib.parse
+import urllib.request
+import urllib.robotparser
+from collections import Counter
+from pathlib import Path
+
+STOP = set("""the a an of in on at to for and or is are was were be been by with from as that this it its into than then
+which who where when also most more very large small new old first about often known many some such other has have had
+not no but if so than too can may will would should could their there these those they them he she his her we our you
+your i one two three per cent percent year years over under between after before during within without while each
+all any both few more most other some such only own same so than too very s t just don now d ll m o re ve y ain
+aren couldn didn doesn hadn hasn haven isn ma mightn mustn needn shan shouldn wasn weren won wouldn""".split())
+
+DEFAULT_DOMAINS = [
+    "wikipedia.org", "bls.gov", "census.gov", "bea.gov", "fred.stlouisfed.org", "federalreserve.gov", "newyorkfed.org",
+    "irs.gov", "tax.ny.gov", "nyc.gov", "ny.gov", "labor.ny.gov", "osc.state.ny.us", "cbo.gov", "treasury.gov", "sec.gov",
+    "fhfa.gov", "hud.gov", "huduser.gov", "worldbank.org", "imf.org", "oecd.org", "ecb.europa.eu", "bankofengland.co.uk",
+    "ons.gov.uk", "eurostat.ec.europa.eu", "censtatd.gov.hk", "singstat.gov.sg", "stat.go.jp", "nih.gov", "fda.gov",
+    "cdc.gov", "who.int", "europa.eu", "nber.org", "brookings.edu", "urban.org", "taxpolicycenter.org", "taxfoundation.org",
+]
+TIER1 = re.compile(r"\.gov(\.|$)|\.gov\.|stlouisfed|federalreserve|newyorkfed|ecb\.europa|bankofengland|ons\.gov|eurostat|worldbank|imf\.org|oecd\.org|sec\.gov|who\.int|europa\.eu", re.I)
+UA = {"User-Agent": "gramlab/0.1 project collector (personal research tool; polite: 1 request per domain per 10 s)"}
+
+
+def words(text: str):
+    return [w for w in re.findall(r"[a-z][a-z'-]{2,}", text.lower()) if w not in STOP]
+
+
+def domain_of(url: str) -> str:
+    return urllib.parse.urlparse(url).netloc.lower().split(":")[0]
+
+
+def allowed(url: str, domains) -> bool:
+    d = domain_of(url)
+    return any(d == x or d.endswith("." + x) for x in domains)
+
+
+class Project:
+    def __init__(self, data_dir: Path, name: str):
+        self.d = Path(data_dir)
+        self.name = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
+        self.dir = self.d / "projects" / self.name
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.mod_dir = self.d / "modules" / self.name
+        self.state_path = self.dir / "project.json"
+        self.state = {"name": self.name, "seeds": [], "domains": list(DEFAULT_DOMAINS), "enabled": False, "delay": 10,
+                      "threshold": 0.18, "max_pages": 400, "vocab": {}, "negative": {}, "accepted": 0, "rejected": 0,
+                      "fetched": 0, "created": time.strftime("%Y-%m-%d %H:%M"), "last": "", "log": []}
+        if self.state_path.exists():
+            self.state.update(json.load(open(self.state_path, encoding="utf-8")))
+        self.frontier_path, self.visited_path = self.dir / "frontier.jsonl", self.dir / "visited.jsonl"
+        self._last_hit = {}
+        self._robots = {}
+
+    # ------------------------------------------------------------------ persistence
+    def save(self):
+        self.state["log"] = self.state["log"][-60:]
+        json.dump(self.state, open(self.state_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+    def log(self, msg):
+        self.state["log"].append(f"{time.strftime('%H:%M:%S')} {msg}")
+        self.state["last"] = time.strftime("%Y-%m-%d %H:%M")
+
+    def frontier(self):
+        if not self.frontier_path.exists():
+            return []
+        return [json.loads(l) for l in open(self.frontier_path, encoding="utf-8") if l.strip()]
+
+    def visited(self):
+        if not self.visited_path.exists():
+            return set()
+        return {json.loads(l)["url"] for l in open(self.visited_path, encoding="utf-8") if l.strip()}
+
+    def push(self, items):
+        """Add candidates (url, title, why) not seen before; the frontier is re-ranked on each tick."""
+        seen = self.visited() | {f["url"] for f in self.frontier()}
+        new = []
+        for it in items:
+            u = it["url"].split("#")[0]
+            if u in seen or not allowed(u, self.state["domains"]):
+                continue
+            seen.add(u)
+            it = dict(it, url=u, score=self.gate_text(it.get("title", "") + " " + it.get("why", ""))["score"])
+            new.append(it)
+        if new:
+            with open(self.frontier_path, "a", encoding="utf-8") as f:
+                for it in new:
+                    f.write(json.dumps(it, ensure_ascii=False) + "\n")
+        return len(new)
+
+    def pop(self):
+        fr = self.frontier()
+        if not fr:
+            return None
+        for it in fr:                                     # re-score with the current vocabulary
+            it["score"] = self.gate_text(it.get("title", "") + " " + it.get("why", ""))["score"]
+        fr.sort(key=lambda x: -x["score"])
+        top, rest = fr[0], fr[1:]
+        with open(self.frontier_path, "w", encoding="utf-8") as f:
+            for it in rest:
+                f.write(json.dumps(it, ensure_ascii=False) + "\n")
+        return top
+
+    def mark_visited(self, url, verdict, score, title=""):
+        with open(self.visited_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"url": url, "verdict": verdict, "score": round(score, 3), "title": title, "ts": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False) + "\n")
+
+    # ------------------------------------------------------------------ relevance gate
+    def seed_vocab(self):
+        v = Counter()
+        for s in self.state["seeds"]:
+            for w in words(s):
+                v[w] += 2.0
+            for a, b in zip(words(s), words(s)[1:]):
+                v[a + " " + b] += 3.0                     # bigrams carry the topic ("real estate", "inheritance tax")
+        return v
+
+    def vocab(self):
+        v = self.seed_vocab()
+        for w, x in self.state["vocab"].items():
+            v[w] += float(x)
+        return v
+
+    def gate_text(self, text: str):
+        """Relevance of a text: weighted overlap with the project vocabulary (bigrams count double), minus negatives,
+        normalised by the vocabulary mass — 0..1-ish; the threshold decides."""
+        v = self.vocab()
+        if not v:
+            return {"score": 0.0, "hits": []}
+        ws = words(text)
+        bag = Counter(ws)
+        for a, b in zip(ws, ws[1:]):
+            bag[a + " " + b] += 1
+        hits = [(w, v[w]) for w in v if bag.get(w)]
+        pos = sum(x * min(3, bag[w]) for w, x in hits)
+        neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
+        mass = sum(v.values()) + 1e-9
+        score = max(0.0, (pos - neg) / mass)
+        return {"score": round(score, 3), "hits": sorted(hits, key=lambda h: -h[1])[:12]}
+
+    def learn_from(self, text: str, good: bool, weight: float = 1.0):
+        """Distinctive words of a page move the vocabulary: accepted pages add their top terms (small weights, capped),
+        rejected or 👎 pages add to the negatives. Seeds never change."""
+        ws = words(text)
+        if not ws:
+            return []
+        c = Counter(ws)
+        top = [w for w, n in c.most_common(60) if n >= 2 and len(w) > 3][:20]
+        tgt = self.state["vocab"] if good else self.state["negative"]
+        if not good:
+            seed = self.seed_vocab()
+            top = [w for w in top if w not in seed and w not in self.state["vocab"]]   # a rejected page never turns the topic's own words against it
+        for w in top:
+            tgt[w] = round(min(2.0, float(tgt.get(w, 0)) + 0.15 * weight), 3)
+        if good:
+            for w in top:
+                self.state["negative"].pop(w, None)
+        self.save()
+        return top
+
+    # ------------------------------------------------------------------ fetching
+    def _polite(self, url):
+        d = domain_of(url)
+        wait = self.state["delay"] - (time.time() - self._last_hit.get(d, 0))
+        if wait > 0:
+            time.sleep(min(wait, 60))
+        self._last_hit[d] = time.time()
+        rp = self._robots.get(d)
+        if rp is None:
+            rp = urllib.robotparser.RobotFileParser()
+            try:
+                rp.set_url(f"https://{d}/robots.txt"); rp.read()
+            except Exception:
+                rp = False
+            self._robots[d] = rp
+        if rp and not rp.can_fetch(UA["User-Agent"], url):
+            raise PermissionError("robots.txt disallows")
+
+    def wiki_search(self, query, n=8):
+        q = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": query, "srlimit": n, "format": "json"})
+        self._polite("https://en.wikipedia.org/w/api.php")
+        data = json.load(urllib.request.urlopen(urllib.request.Request(f"https://en.wikipedia.org/w/api.php?{q}", headers=UA), timeout=30))
+        out = []
+        for r in data.get("query", {}).get("search", []):
+            t = r["title"]
+            out.append({"url": "https://en.wikipedia.org/wiki/" + urllib.parse.quote(t.replace(" ", "_")), "title": t,
+                        "why": re.sub(r"<[^>]+>", "", r.get("snippet", "")), "from": f"search:{query}"})
+        return out
+
+    def wiki_links(self, title, n=60):
+        """Outgoing article links and external references of a Wikipedia article."""
+        out = []
+        q = urllib.parse.urlencode({"action": "query", "prop": "links|extlinks", "pllimit": n, "ellimit": n, "plnamespace": 0, "titles": title, "format": "json"})
+        self._polite("https://en.wikipedia.org/w/api.php")
+        data = json.load(urllib.request.urlopen(urllib.request.Request(f"https://en.wikipedia.org/w/api.php?{q}", headers=UA), timeout=30))
+        for page in data.get("query", {}).get("pages", {}).values():
+            for l in page.get("links", []):
+                out.append({"url": "https://en.wikipedia.org/wiki/" + urllib.parse.quote(l["title"].replace(" ", "_")), "title": l["title"], "why": "", "from": f"links:{title}"})
+            for e in page.get("extlinks", []):
+                u = e.get("*") or e.get("url") or ""
+                if u.startswith("http") and allowed(u, self.state["domains"]):
+                    out.append({"url": u, "title": domain_of(u) + " " + u.rsplit("/", 1)[-1][:60], "why": "", "from": f"refs:{title}"})
+        return out
+
+    def fetch(self, url):
+        from .library import fetch_url
+        self._polite(url)
+        return fetch_url(url)
+
+    # ------------------------------------------------------------------ records
+    def record(self, title, text, url):
+        d = domain_of(url)
+        tier = 2 if "wikipedia.org" in d else (1 if TIER1.search(d) else 3)
+        rec = {"title": title, "text": text, "source": url, "publisher": d, "date": time.strftime("%Y-%m-%d"), "type": "reference" if tier == 2 else ("statistics" if tier == 1 else "web"),
+               "domain": "general", "tier": tier, "license": "CC BY-SA 4.0" if tier == 2 else ("public domain" if ".gov" in d else "unknown"), "language": "en", "project": self.name}
+        self.mod_dir.mkdir(parents=True, exist_ok=True)
+        with open(self.mod_dir / f"{self.name}.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        if not (self.mod_dir / "module.json").exists():
+            json.dump({"name": self.name, "domain": "general", "tier": 2, "weight": 1.2, "language": "en", "chunk_words": 100, "date": time.strftime("%Y-%m"),
+                       "notes": f"project collector '{self.name}': seeds {self.state['seeds']}", "enabled": True}, open(self.mod_dir / "module.json", "w", encoding="utf-8"), indent=1)
+        return rec
+
+    def build(self):
+        from . import modules as mod
+        try:
+            if not any(m.get("name") == self.name for m in mod.load_registry(self.d).values()):
+                mod.scan(self.d, str(self.mod_dir))
+            return mod.build(self.d, self.name)
+        except Exception as e:
+            self.log(f"build failed: {e}")
+            return None
+
+    # ------------------------------------------------------------------ one step
+    def seed_frontier(self):
+        n = 0
+        for s in self.state["seeds"]:
+            try:
+                n += self.push(self.wiki_search(s))
+            except Exception as e:
+                self.log(f"search '{s}' failed: {e}")
+        self.log(f"seeded frontier: {n} candidates from {len(self.state['seeds'])} seeds")
+        self.save()
+        return n
+
+    def step(self):
+        """Fetch one candidate, judge it, store or discard, expand. Returns a dict describing what happened."""
+        if self.state["accepted"] >= self.state["max_pages"]:
+            self.state["enabled"] = False; self.log("max_pages reached; switched off"); self.save()
+            return {"done": True}
+        it = self.pop()
+        if it is None:
+            if self.seed_frontier() == 0:
+                # expand by learned terms: the heaviest learned words combined with each seed
+                terms = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:6]
+                for s in self.state["seeds"]:
+                    for w, _ in terms:
+                        try:
+                            self.push(self.wiki_search(f"{s} {w}", 5))
+                        except Exception:
+                            pass
+            return {"seeded": True}
+        url = it["url"]
+        try:
+            title, text, src = self.fetch(url)
+        except Exception as e:
+            self.mark_visited(url, f"error: {e}", it.get("score", 0), it.get("title", ""))
+            self.log(f"skip {url[:70]}: {e}")
+            self.save()
+            return {"url": url, "error": str(e)}
+        self.state["fetched"] += 1
+        g = self.gate_text(title + " " + text[:4000])
+        if g["score"] >= self.state["threshold"]:
+            self.record(title, text, src)
+            self.state["accepted"] += 1
+            self.learn_from(text, True)
+            self.mark_visited(url, "accepted", g["score"], title)
+            self.log(f"accepted ({g['score']}) {title[:60]}")
+            if "/wiki/" in url:
+                try:
+                    n = self.push(self.wiki_links(title))
+                    self.log(f"  +{n} candidates from its links/references")
+                except Exception as e:
+                    self.log(f"  links failed: {e}")
+            if self.state["accepted"] % 5 == 0:
+                self.build()
+        else:
+            self.state["rejected"] += 1
+            self.learn_from(text, False, 0.3)
+            self.mark_visited(url, "rejected", g["score"], title)
+            self.log(f"rejected ({g['score']}) {title[:60]}")
+        self.save()
+        return {"url": url, "title": title, "score": g["score"], "hits": g["hits"][:6], "accepted": g["score"] >= self.state["threshold"]}
+
+    def feedback(self, url: str, good: bool):
+        """👍 / 👎 on a found page: re-learn from its stored text with full weight (👎 also removes the record)."""
+        recs = []
+        p = self.mod_dir / f"{self.name}.jsonl"
+        if p.exists():
+            recs = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+        hit = next((r for r in recs if r["source"] == url), None)
+        if hit:
+            self.learn_from(hit["text"], good, 2.0)
+            if not good:
+                recs = [r for r in recs if r["source"] != url]
+                with open(p, "w", encoding="utf-8") as f:
+                    for r in recs:
+                        f.write(json.dumps(r, ensure_ascii=False) + "\n")
+                self.state["accepted"] = max(0, self.state["accepted"] - 1)
+                self.build()
+        self.log(f"{'👍' if good else '👎'} {url[:70]}")
+        self.save()
+        return bool(hit)
+
+    def status(self):
+        fr = self.frontier()
+        recs = []
+        p = self.mod_dir / f"{self.name}.jsonl"
+        if p.exists():
+            recs = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+        vocab = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:25]
+        return {"name": self.name, "seeds": self.state["seeds"], "enabled": self.state["enabled"], "threshold": self.state["threshold"], "delay": self.state["delay"],
+                "accepted": self.state["accepted"], "rejected": self.state["rejected"], "fetched": self.state["fetched"], "frontier": len(fr),
+                "next": [{"title": f.get("title"), "score": f.get("score"), "url": f["url"]} for f in sorted(fr, key=lambda x: -x.get("score", 0))[:8]],
+                "pages": [{"title": r["title"], "url": r["source"], "tier": r["tier"], "words": len(r["text"].split()), "date": r["date"]} for r in recs[-30:]][::-1],
+                "learned_terms": vocab, "negative_terms": sorted(self.state["negative"].items(), key=lambda kv: -kv[1])[:12], "log": self.state["log"][-25:][::-1],
+                "domains": self.state["domains"], "last": self.state["last"]}
+
+
+# ---------------------------------------------------------------------- registry + background runner
+def list_projects(d: Path):
+    root = Path(d) / "projects"
+    if not root.exists():
+        return []
+    return [Project(d, p.name).status() for p in sorted(root.iterdir()) if (p / "project.json").exists()]
+
+
+class Runner:
+    """One background thread per app; runs enabled projects round-robin, one step at a time."""
+
+    def __init__(self, d: Path, on_built=None):
+        self.d, self.on_built = Path(d), on_built
+        self.thread, self.stop = None, False
+        self.lock = threading.Lock()
+
+    def start(self):
+        if self.thread and self.thread.is_alive():
+            return
+        self.stop = False
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _loop(self):
+        while not self.stop:
+            ran = False
+            for st in list_projects(self.d):
+                if not st["enabled"]:
+                    continue
+                pr = Project(self.d, st["name"])
+                before = pr.state["accepted"] // 5
+                try:
+                    with self.lock:
+                        pr.step()
+                except Exception as e:
+                    pr.log(f"step failed: {e}"); pr.save()
+                if pr.state["accepted"] // 5 != before and self.on_built:
+                    try:
+                        self.on_built()
+                    except Exception:
+                        pass
+                ran = True
+            time.sleep(2 if ran else 10)
