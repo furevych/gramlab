@@ -182,7 +182,8 @@ class Project:
         # "real estate" alone would admit every real-estate article on earth
         shared = [w for w, c in counts.items() if c >= 2]
         shared_hit = any(bag.get(w) for w in shared) or any(bag.get(a + " " + b) for sd in seeds for a, b in zip(words(sd), words(sd)[1:]) if counts[a] >= 2 and counts[b] >= 2)
-        ok = (shared_hit and (seed_hits >= 1 or bigram_hit)) or seed_hits >= 2 if shared else (seed_hits >= 2 or bigram_hit)
+        # with a place facet present, the place is required: "Taxation in Colombia" hits two tax seeds and is not ours
+        ok = (shared_hit and (seed_hits >= 1 or bigram_hit)) if shared else (seed_hits >= 2 or bigram_hit)
         if not ok:
             pos *= 0.15
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
@@ -203,7 +204,8 @@ class Project:
             # a word steers the search only once two accepted pages share it (one odd page cannot set the course),
             # and never when it is the topic's background — present in most accepted pages (york, city) — or a seed word
             pend = self.state.setdefault("pending", {})
-            n_acc = max(1, self.state.get("accepted", 0))
+            self.state["learn_pages"] = self.state.get("learn_pages", 0) + 1
+            n_acc = max(1, self.state["learn_pages"])            # pages that have fed the vocabulary since the last reset
             seedw = {w for sd in self.state["seeds"] for w in words(sd)}
             top2 = []
             for w in top:
@@ -350,10 +352,20 @@ class Project:
             self.state["enabled"] = False; self.log("max_pages reached; switched off"); self.save()
             return {"done": True}
         it = self.pop()
-        if it is not None and it.get("score", 0) < self.state["threshold"] / 3 and time.time() - self.state.get("last_search", 0) > 600:
-            # the queue holds only weak candidates: search again (seeds + learned terms) before grinding through them
+        if it is not None and it.get("score", 0) < self.state["threshold"] / 3 and time.time() - self.state.get("last_search", 0) > 1800:
+            # the queue holds only weak candidates: search again (seeds + learned terms); if that finds nothing, go on
+            # with the queue anyway — never stall on a full queue
             self.state["last_search"] = time.time()
-            self.push([it]); it = None
+            n = self.seed_frontier()
+            terms = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:4]
+            for sd in self.state["seeds"]:
+                for w, _ in terms:
+                    try:
+                        n += self.push(self.wiki_search(f"{sd} {w}", 5))
+                    except Exception:
+                        pass
+            if n:
+                self.push([it]); it = self.pop()
             if time.time() < self.state.get("sleep_until", 0):
                 return {"waiting": True}
             if self.seed_frontier() == 0:
@@ -430,6 +442,10 @@ class Project:
             self.save()
             return {"duplicate_of": t, "novelty": dd.novelty(text)}
         self.record(title, text, url)
+        recs = self.records(); recs[-1]["by_hand"] = True
+        with open(self.mod_dir / f"{self.name}.jsonl", "w", encoding="utf-8") as f:
+            for r in recs:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
         self.state["accepted"] += 1
         top = self.learn_from(text, True, 2.0)
         self.mark_visited(url, "added by hand", 1.0, title)
@@ -443,6 +459,28 @@ class Project:
         self.save()
         self.build()
         return {"learned": top[:10], "candidates": n}
+
+    def rejudge(self):
+        """Re-score every stored record with the current gate; records below the threshold move to
+        <project>/demoted.jsonl (kept, not indexed) and the shard is rebuilt. Used after a gate change."""
+        recs = self.records()
+        keep, drop = [], []
+        for r in recs:
+            sc = self.gate_text(r.get("title", "") + " " + r.get("text", "")[:4000])["score"]
+            (keep if sc >= self.state["threshold"] or r.get("by_hand") else drop).append((sc, r))
+        p = self.mod_dir / f"{self.name}.jsonl"
+        with open(p, "w", encoding="utf-8") as f:
+            for _, r in keep:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        if drop:
+            with open(self.dir / "demoted.jsonl", "a", encoding="utf-8") as f:
+                for sc, r in drop:
+                    f.write(json.dumps({**r, "demoted_score": sc, "demoted": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False) + "\n")
+        self.state["accepted"] = len(keep)
+        self.log(f"re-judged {len(recs)} records with the current gate: kept {len(keep)}, demoted {len(drop)}")
+        self.save()
+        self.build()
+        return {"kept": len(keep), "demoted": [r["title"] for _, r in drop]}
 
     def feedback(self, url: str, good: bool):
         """👍 / 👎 on a found page: re-learn from its stored text with full weight (👎 also removes the record)."""

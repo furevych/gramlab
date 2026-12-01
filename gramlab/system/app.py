@@ -253,6 +253,14 @@ class Handler(BaseHTTPRequestHandler):
                         pr.state["seeds"].append(sd); pr.log(f"seed added: {sd}"); pr.save()
                 elif act == "build":
                     pr.build(); remount_modules()
+                elif act == "rejudge":
+                    with STATE["runner"].lock:
+                        r = pr.rejudge()
+                    remount_modules()
+                    return self._send(200, {"rejudge": r, "status": pr.status()})
+                elif act == "reset_learning":
+                    pr.state["vocab"] = {}; pr.state["negative"] = {}; pr.state.pop("pending", None); pr.state["learn_pages"] = 0
+                    pr.log("learned terms reset"); pr.save()
                 return self._send(200, {"status": pr.status()})
             if self.path == "/api/summarize":
                 # traceable extract: the most important sentences of the subject's article(s), question-aware
@@ -604,7 +612,7 @@ async function chart(){const subs=$('#ch_subjects').value.trim();if(!subs)return
 async function pjList(){try{const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){$('#pj_list').innerHTML='<div>no projects yet</div>';return;}
  $('#pj_list').innerHTML=P.map(p=>`<div class="pj" data-n="${esc(p.name)}" style="border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0">
   <div><b>${esc(p.name)}</b> ${p.enabled?'<span class="pill on">running</span>':'<span class="pill off">off</span>'} · accepted ${p.accepted} · rejected ${p.rejected} · queue ${p.frontier} · last ${esc(p.last||'—')}
-   <button data-a="${p.enabled?'stop':'start'}">${p.enabled?'stop':'start'}</button> <button data-a="step">one step</button> <button data-a="build">rebuild shard</button> <button data-a="sheet">indicator sheet</button></div>
+   <button data-a="${p.enabled?'stop':'start'}">${p.enabled?'stop':'start'}</button> <button data-a="step">one step</button> <button data-a="build">rebuild shard</button> <button data-a="rejudge" title="re-score stored pages with the current gate; demote the ones that fail">re-judge</button> <button data-a="reset_learning">reset learned terms</button> <button data-a="sheet">indicator sheet</button></div>
   <div class="mut">seeds: ${p.seeds.map(esc).join(' · ')}</div>
   <div class="mut">learned terms: ${p.learned_terms.map(t=>esc(t[0])+' '+t[1]).join(', ')||'—'}${p.negative_terms.length?' · against: '+p.negative_terms.map(t=>esc(t[0])).join(', '):''}</div>
   ${p.pages.length?'<div style="margin-top:6px">found:</div>'+p.pages.map(g=>`<div>· <a href="${esc(g.url)}" target="_blank">${esc(g.title)}</a> <small>tier ${g.tier}, ${g.words} words</small> <button data-a="up" data-u="${esc(g.url)}">👍</button><button data-a="down" data-u="${esc(g.url)}">👎</button> <button data-a="ask" data-q="${esc(g.title)}">ask</button></div>`).join(''):''}
