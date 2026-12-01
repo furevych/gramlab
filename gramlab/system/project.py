@@ -97,9 +97,16 @@ class Project:
         return [json.loads(l) for l in open(self.frontier_path, encoding="utf-8") if l.strip()]
 
     def visited(self):
+        """Judged pages (accepted / rejected / duplicate / added). Fetch errors are not final: they may be retried."""
         if not self.visited_path.exists():
             return set()
-        return {json.loads(l)["url"] for l in open(self.visited_path, encoding="utf-8") if l.strip()}
+        out = set()
+        for l in open(self.visited_path, encoding="utf-8"):
+            if l.strip():
+                r = json.loads(l)
+                if not str(r.get("verdict", "")).startswith("error"):
+                    out.add(r["url"])
+        return out
 
     def push(self, items):
         """Add candidates (url, title, why) not seen before; the frontier is re-ranked on each tick."""
@@ -163,6 +170,13 @@ class Project:
             bag[a + " " + b] += 1
         hits = [(w, v[w]) for w in v if bag.get(w)]
         pos = sum(x * min(3, bag[w]) for w, x in hits)
+        # anchor: a page must touch the seeds themselves — a seed bigram ("real estate", "inheritance tax") or words
+        # from two different seeds — before learned words can carry it
+        seeds = self.state["seeds"]
+        bigram_hit = any(bag.get(a + " " + b) for sd in seeds for a, b in zip(words(sd), words(sd)[1:]))
+        seed_hits = sum(1 for sd in seeds if any(bag.get(w) for w in words(sd)))
+        if not bigram_hit and seed_hits < 2:
+            pos *= 0.25
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
         mass = sum(v.values()) + 1e-9
         score = max(0.0, (pos - neg) / mass)
@@ -177,6 +191,15 @@ class Project:
         c = Counter(ws)
         top = [w for w, n in c.most_common(60) if n >= 2 and len(w) > 3][:20]
         tgt = self.state["vocab"] if good else self.state["negative"]
+        if good and weight < 2.0:
+            # a word steers the search only once two accepted pages share it (one odd page cannot set the course)
+            pend = self.state.setdefault("pending", {})
+            top2 = []
+            for w in top:
+                pend[w] = pend.get(w, 0) + 1
+                if pend[w] >= 2 or w in self.state["vocab"]:
+                    top2.append(w)
+            top = top2
         if not good:
             seed = self.seed_vocab()
             top = [w for w in top if w not in seed and w not in self.state["vocab"]]   # a rejected page never turns the topic's own words against it
