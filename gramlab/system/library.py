@@ -66,6 +66,7 @@ def fetch_wikipedia(title_or_url: str, lang="en"):
 
 
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+WIKI_UA = "gramlab/0.1 (https://github.com/furevych/gramlab; personal research tool)"
 
 
 def fetch_debug(url: str):
@@ -102,7 +103,8 @@ def fetch_url(url: str, max_words: int = 6000):
         raise ValueError("a source must be an http(s) URL")
     # a browser-like User-Agent: statistics sites (BLS, Census) answer 403 to anything else; fetches stay rate-limited
     # and robots.txt-checked in the project collector, and one-off here
-    req = urllib.request.Request(url, headers={"User-Agent": BROWSER_UA, "Accept": "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "en-US,en;q=0.8"})
+    ua = WIKI_UA if re.search(r"wikimedia|wikipedia|wiktionary|wikidata", url) else BROWSER_UA
+    req = urllib.request.Request(url, headers={"User-Agent": ua, "Accept": "text/html,application/pdf,text/plain;q=0.9,*/*;q=0.5", "Accept-Language": "en-US,en;q=0.8"})
     with urllib.request.urlopen(req, timeout=40) as r:
         ctype = (r.headers.get("Content-Type") or "").lower()
         raw = r.read(12_000_000)
@@ -127,11 +129,14 @@ def fetch_url(url: str, max_words: int = 6000):
     tm = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
     title = re.sub(r"\s+", " ", _unescape(tm.group(1))).strip() if tm else url
     title = re.split(r"\s+[|–—-]\s+", title)[0].strip() or url
-    body = re.sub(r"<(script|style|noscript|svg|iframe|form|nav|header|footer|aside)[^>]*>.*?</\1>", " ", html, flags=re.S | re.I)
-    body = re.sub(r"<!--.*?-->", " ", body, flags=re.S)
-    # prefer the main content container when the page marks one
-    mm = re.search(r"<(article|main)[^>]*>(.*?)</\1>", body, re.S | re.I)
-    if mm and len(re.sub(r"<[^>]+>", "", mm.group(2))) > 800:
+    body = re.sub(r"<!--.*?-->", " ", html, flags=re.S)
+    for tag in ("script", "style", "noscript", "template", "svg", "iframe", "form", "nav", "header", "footer", "aside"):
+        body = re.sub(r"<" + tag + r"\b[^>]*>[\s\S]*?</" + tag + r"\s*>", " ", body, flags=re.I)
+    body = re.sub(r"<script\b[^>]*/>", " ", body, flags=re.I)
+    # prefer the main content container when the page marks one and it holds most of the text
+    whole_len = len(re.sub(r"<[^>]+>", " ", body))
+    mm = re.search(r"<(article|main)\b[^>]*>([\s\S]*?)</\1\s*>", body, re.I)
+    if mm and len(re.sub(r"<[^>]+>", " ", mm.group(2))) > max(800, 0.3 * whole_len):
         body = mm.group(2)
     body = re.sub(r"<br\s*/?>|</p>|</div>|</h\d>|</li>|</tr>|</section>", "\n", body, flags=re.I)
     body = re.sub(r"<td[^>]*>|<th[^>]*>", " | ", body, flags=re.I)
@@ -149,6 +154,11 @@ def fetch_url(url: str, max_words: int = 6000):
         lines.append(ln)
     text = "\n".join(lines)
     words = text.split()
+    if len(words) < 40:
+        # looser pass: keep any line with 3+ words (tables, short paragraphs), still without menus of one or two words
+        lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in _unescape(re.sub(r"<[^>]+>", " ", body)).splitlines()]
+        lines = [ln for ln in lines if len(ln.split()) >= 3]
+        text = "\n".join(lines); words = text.split()
     if len(words) < 40:
         raise ValueError("the page has no readable text (login wall, script-rendered page, or an image/PDF link) — paste the text instead")
     return title, " ".join(words[:max_words]), url

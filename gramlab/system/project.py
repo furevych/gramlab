@@ -45,7 +45,10 @@ DEFAULT_DOMAINS = [
     "cdc.gov", "who.int", "europa.eu", "nber.org", "brookings.edu", "urban.org", "taxpolicycenter.org", "taxfoundation.org",
 ]
 TIER1 = re.compile(r"\.gov(\.|$)|\.gov\.|stlouisfed|federalreserve|newyorkfed|ecb\.europa|bankofengland|ons\.gov|eurostat|worldbank|imf\.org|oecd\.org|sec\.gov|who\.int|europa\.eu", re.I)
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 gramlab-collector/0.1"}
+# Wikimedia wants a descriptive User-Agent with a contact and rejects browser-like strings from scripts (429);
+# statistics sites do the opposite (403 to anything that is not a browser). Two agents, chosen by host.
+UA = {"User-Agent": "gramlab-collector/0.1 (https://github.com/furevych/gramlab; personal research tool; one request per 10 s)"}
+UA_BROWSER = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.8"}
 
 
 def words(text: str):
@@ -288,6 +291,8 @@ class Project:
             except Exception as e:
                 self.log(f"search '{s}' failed: {e}")
         self.log(f"seeded frontier: {n} candidates from {len(self.state['seeds'])} seeds")
+        if n:
+            self.state["backoff"] = 60; self.state["sleep_until"] = 0
         self.save()
         return n
 
@@ -298,7 +303,13 @@ class Project:
             return {"done": True}
         it = self.pop()
         if it is None:
+            if time.time() < self.state.get("sleep_until", 0):
+                return {"waiting": True}
             if self.seed_frontier() == 0:
+                # nothing found (or the search refused): wait before asking again instead of hammering
+                self.state["backoff"] = min(3600, max(60, int(self.state.get("backoff", 60)) * 2))
+                self.state["sleep_until"] = time.time() + self.state["backoff"]
+                self.log(f"no candidates; waiting {self.state['backoff'] // 60} min before searching again"); self.save()
                 # expand by learned terms: the heaviest learned words combined with each seed
                 terms = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:6]
                 for s in self.state["seeds"]:
