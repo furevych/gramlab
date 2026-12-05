@@ -80,6 +80,14 @@ def ensure_loaded(writer=None):
     return STATE["chat"], STATE["system"]
 
 
+def _has(mod):
+    import importlib.util
+    try:
+        return importlib.util.find_spec(mod) is not None
+    except Exception:
+        return False
+
+
 def status_payload():
     chat, system = ensure_loaded()
     d = data_dir()
@@ -90,7 +98,7 @@ def status_payload():
                           "benchmark": c.benchmark_name, "value": c.benchmark_value, "date": c.benchmark_date})
     return {"data_dir": str(d), "models": system is not None, "index": chat.index is not None,
             "index_size": len(chat.index) if chat.index else 0, "retriever": type(chat.index).__name__ if chat.index else None, "wordnet": chat.wn is not None,
-            "writer": STATE["writer_name"], "components": comps, "opts": chat.opts}
+            "writer": STATE["writer_name"], "torch": _has("torch"), "components": comps, "opts": chat.opts}
 
 
 def analyze_payload(text, only, upto):
@@ -502,16 +510,19 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <h2>Chat functions</h2>
  <label class="row"><input type="checkbox" id="o_synth"> synthesize across articles <small>records counted over many articles</small></label>
  <label class="row"><input type="checkbox" id="o_exact" checked> exact solvers <small>math · units · dates · WordNet</small></label>
+ <label class="row"><input type="checkbox" id="o_evid" checked> evidence + direction <small>records · reversal</small></label>
+ <details id="adv"><summary class="mut" style="cursor:pointer;margin:8px 0 4px">Advanced</summary>
  <label class="row"><input type="checkbox" id="o_title" checked> exact title first <small>what is X → article X</small></label>
  <label class="row"><input type="checkbox" id="o_shape" checked> answer-shape check <small>pick a passage that can answer</small></label>
- <label class="row"><input type="checkbox" id="o_evid" checked> evidence + direction <small>records · reversal</small></label>
- <label class="row"><input type="checkbox" id="o_writer"> writer (prose) <small>needs torch</small></label>
- <input type="text" id="o_wmodel" value="Qwen/Qwen2.5-0.5B-Instruct" placeholder="HF model id" style="margin:4px 0 8px;font-size:12px">
- <h2>Tuning</h2>
- <label class="row">candidates <small id="v_cand">6</small></label><input type="range" id="o_cand" min="1" max="20" value="6">
- <label class="row">passage words <small id="v_words">90</small></label><input type="range" id="o_words" min="30" max="300" step="10" value="90">
- <h2>Analysis depth</h2>
- <select id="o_upto"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select>
+ <label class="row" id="row_writer" style="display:none"><input type="checkbox" id="o_writer"> writer (prose) <small>rewrites the passage with a small LM</small></label>
+ <input type="text" id="o_wmodel" value="Qwen/Qwen2.5-0.5B-Instruct" placeholder="HF model id" style="display:none;margin:4px 0 8px;font-size:12px">
+ <label class="row">passages searched <small id="v_cand">6</small></label><input type="range" id="o_cand" min="1" max="20" value="6">
+ <div class="mut" style="font-size:11px;margin:-2px 0 6px">how many passages are read before one is chosen; more = slower, catches rarer phrasing</div>
+ <label class="row">quoted words <small id="v_words">90</small></label><input type="range" id="o_words" min="30" max="300" step="10" value="90">
+ <div class="mut" style="font-size:11px;margin:-2px 0 6px">length of the passage quoted in a passage answer</div>
+ <label class="row">Analyze-text depth <select id="o_upto" style="margin-left:6px"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select></label>
+ <div class="mut" style="font-size:11px;margin:-2px 0 6px">applies to the Analyze text tab only</div>
+ </details>
 </aside>
 <main>
  <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button><button data-t="charts">Charts</button><button data-t="projects">Projects</button></nav>
@@ -577,6 +588,7 @@ $('#sm_run').onclick=async()=>{const t=$('#sm_txt').value.trim();if(!t)return;$(
 $('#o_cand').oninput=e=>$('#v_cand').textContent=e.target.value;$('#o_words').oninput=e=>$('#v_words').textContent=e.target.value;
 async function status(){const s=await (await fetch('/api/status')).json();COMPS=s.components;
  $('#sys').innerHTML=`data: <code>${esc(s.data_dir)}</code><br>models ${s.models?'✓':'✗'} · index ${s.index?'✓ '+s.index_size.toLocaleString()+' passages':'✗'} · WordNet ${s.wordnet?'✓':'✗'} · writer ${s.writer?esc(s.writer):'off'}`;
+ if(s.torch||s.writer){$('#row_writer').style.display='';$('#o_wmodel').style.display='';}
  $('#comps').innerHTML=s.components.map(c=>`<label class="row"><input type="checkbox" id="c_${c.name}" ${c.name==='writer'?'':'checked'}> ${c.name}<small title="${esc(c.benchmark)}">${esc(c.value??'')}</small></label>`).join('');
  $('#board_out').innerHTML=`<table><tr><th>component</th><th>version</th><th>reads → writes</th><th>benchmark</th><th>value</th><th>date</th></tr>`+s.components.map(c=>`<tr><td>${c.name}</td><td>${esc(c.version)}</td><td>${esc(c.reads.join(','))||'-'} → ${esc(c.writes)}</td><td>${esc(c.benchmark)}</td><td>${esc(c.value??'')}</td><td>${esc(c.date)}</td></tr>`).join('')+'</table>'}
 function add(cls,html){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
