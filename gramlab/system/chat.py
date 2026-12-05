@@ -821,6 +821,19 @@ class Chat:
                 mentions = other in sl or (other_words and all(w in sl for w in other_words))
                 if mentions and (self.CONTRAST.search(sent) or len(contrasts) < 2):
                     contrasts.append((0 if self.CONTRAST.search(sent) else 1, t, sent.strip()))
+        # the main index keeps one lead per article, so also look across the index for passages that mention both
+        if len(contrasts) < 2:
+            try:
+                for pp in self.retrieve(f"{titles[0]} {titles[1]} difference unlike", 12):
+                    txt = pp.get("text", ""); tl = txt.lower()
+                    a_l, b_l = titles[0].lower(), titles[1].lower()
+                    if a_l in tl and b_l in tl:
+                        for sent in fsents(txt):
+                            sl = sent.lower()
+                            if (a_l in sl or b_l in sl) and self.CONTRAST.search(sent) and len(sent.split()) >= 8:
+                                contrasts.append((0, clean_title(str(pp.get("title", ""))), sent.strip()))
+            except Exception:
+                pass
         contrasts.sort(key=lambda x: x[0])
         seen, picked = set(), []
         for _, t, sent in contrasts:
