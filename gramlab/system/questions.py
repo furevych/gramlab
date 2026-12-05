@@ -157,6 +157,8 @@ def understand(text: str) -> Question:
     weak = False
     if not m:
         m = re.match(r"(?:what(?: is|'s| was)?\s+)?(.+?)(?:'s)?\s+" + ATTR + r"$", ql)
+        if m and m.group(1).strip() in ("is", "are", "was", "were", "what", "the", "a", "an", "about", "define", "explain", "describe"):
+            m = None                                                      # "what is magnesium" is a definition, not "<is>'s magnesium"
         if m:
             attr, subj = m.group(2), m.group(1); weak = True              # "<anything> <attribute>": the bank may know better
     if not m:
@@ -180,6 +182,18 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:who|whom)\s+(?:is|was|are|were)\s+(.+)$", ql)
     if m:
         return Question("identity", q, subject=m.group(1), shape=SHAPES["identity"])
+    # compare: "what is the difference between X and Y", "X vs Y", "compare X and Y", "how does X differ from Y"
+    m = (re.match(r"^(?:what(?:'s| is| are)\s+)?(?:the\s+)?(?:main\s+|key\s+|real\s+)?differences?\s+(?:between\s+|of\s+)?(?:a |an |the )?(.+?)\s+(?:and|vs\.?|versus|from)\s+(?:a |an |the )?(.+?)\??$", ql)
+         or re.match(r"^(?:compare|contrast)\s+(?:a |an |the )?(.+?)\s+(?:and|with|to|vs\.?|versus|against)\s+(?:a |an |the )?(.+?)\??$", ql)
+         or re.match(r"^how\s+(?:does|do|is|are)\s+(?:a |an |the )?(.+?)\s+differ(?:ent)?\s+from\s+(?:a |an |the )?(.+?)\??$", ql)
+         or re.match(r"^(?:a |an |the )?([a-z0-9][a-z0-9' .-]{1,40}?)\s+(?:vs\.?|versus)\s+(?:a |an |the )?([a-z0-9][a-z0-9' .-]{1,40}?)\??$", ql))
+    if m and m.group(1).strip() != m.group(2).strip():
+        return Question("compare", q, subject=_alias(m.group(1).strip()), patient=_alias(m.group(2).strip()), shape=SHAPES["definition"])
+    # a sense by context: "nlp in psychology", "python in biology", "mercury in astronomy" — the article about X whose
+    # text is about the domain
+    m = re.match(r"^(?:what is |what's |tell me about )?(?:a |an |the )?([a-z0-9][a-z0-9' .-]{1,30}?)\s+in\s+(?:the\s+)?(?:field of\s+|context of\s+)?([a-z][a-z -]{2,30})\??$", ql)
+    if m and not re.search(r"\d", m.group(2)) and m.group(2).split()[-1] not in ("city", "county", "state", "country", "world") and m.group(1).split()[-1] not in ("born", "made", "built", "founded", "events", "happened"):
+        return Question("definition", q, subject=m.group(1).strip(), extra={"context": m.group(2).strip()}, shape=SHAPES["definition"])
     # a bare name or term ("Einstein?", "Marie Curie", "gravity") — up to 4 words, no verb-like function words
     if 1 <= len(ql.split()) <= 4 and not re.search(r"\b(is|are|was|were|do|does|did|can|how|why|when|where|which|what|who|the|of|in|on|to|tell|about|describe|explain|define|me|us)\b", ql) and re.fullmatch(r"[a-z0-9' .-]+\??", ql):
         subj = ql.rstrip("? ").strip()

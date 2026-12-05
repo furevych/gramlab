@@ -244,8 +244,6 @@ class Chat:
             attr = canon_attr(attr); u.extra["attribute"] = attr
         if u.type == "instances" and attr:
             u.type = "aspect"                                  # "foods rich in X": the passage in X's article about food
-        if u.type == "compare":
-            u.type = "definition"; u.extra = dict(u.extra or {}, compare=u.patient)
         if u.type == "identity" and attr in ("ceo", "head", "chief executive"):
             u.type = "aspect"; u.extra["attribute"] = attr = "chief executive"
         self.last_parse = {"type": u.type, "subject": u.subject, "attribute": attr, "confidence": conf, "how": how}
@@ -277,7 +275,7 @@ class Chat:
             return self.route_subject(u)
         return self._route_rest(u, q)
 
-    def by_acronym(self, acr):
+    def by_acronym(self, acr, all_hits=False):
         """LLM → Large language model: the article whose lead introduces the acronym in brackets, most mentioned first."""
         from ..retrieval import cut_words
         a = acr.upper().strip()
@@ -296,10 +294,51 @@ class Chat:
             if pat.search(p["text"][:400]):
                 hits.append((initials != a, -(prom(t) if prom else 0), -sc, j, p))
         if not hits:
-            return None
+            return [] if all_hits else None
         hits.sort(key=lambda x: x[:4])
+        if all_hits:
+            out, seen = [], set()
+            for h in hits:
+                if h[4]["title"] in seen:
+                    continue
+                seen.add(h[4]["title"]); h[4]["index"] = h[3]; out.append(h[4])
+            return out
         p = hits[0][4]; p["text"] = cut_words(p["text"], self.max_words); p["score"] = 98.0; p["index"] = hits[0][3]
         return p
+
+    def by_context(self, name, context):
+        """'nlp in psychology', 'mercury in astronomy': among the articles that answer to the name (exact title,
+        namesakes, acronym expansions), the one whose text is most about the context words. Returns (passage, why)."""
+        from ..retrieval import cut_words, analyze, clean_title
+        ctx = [t for t in analyze(context) if len(t) > 2]
+        if not ctx:
+            return None, ""
+        cands = []
+        seen = set()
+        for p in (self.by_acronym(name, all_hits=True) or []) + self.by_name(name, limit=25):
+            t = str(p.get("title", ""))
+            if t in seen:
+                continue
+            seen.add(t); cands.append(p)
+        if not cands:
+            return None, ""
+        scored = []
+        for p in cands:
+            t = str(p["title"])
+            body = " ".join(x.get("text", "") for x in (self.article_passages(t, limit=20) or [p])).lower()
+            words = body.split()
+            n = max(1, len(words))
+            hits = sum(body.count(c) for c in ctx)
+            title_hit = any(c in clean_title(t).lower() for c in ctx)
+            dens = hits / n * 1000
+            scored.append((dens + (5 if title_hit else 0), hits, p, t))
+        scored.sort(key=lambda x: -x[0])
+        best = scored[0]
+        if best[1] == 0:
+            return None, ""
+        p = dict(best[2]); p["text"] = cut_words(p["text"], self.max_words); p["score"] = 97.0
+        runner = f"; next: {scored[1][3]} ({scored[1][1]} hits)" if len(scored) > 1 else ""
+        return p, f"sense by context — '{best[3]}' mentions {'/'.join(ctx)} {best[1]}× in its article{runner}"
 
     def route_subject(self, u):
         """who/what is X, tell me about X: exact title → prominent biography → namesake, with honest labels."""
@@ -313,6 +352,11 @@ class Chat:
             from .questions import looks_biographical, bio_score
             from ..retrieval import clean_title
             exact_i = self._title.get(u.subject.lower().strip())
+            ctx = (u.extra or {}).get("context")
+            if ctx:
+                hit, why = self.by_context(u.subject, ctx)
+                if hit is not None:
+                    return u, hit, why
             # an initial and a surname ("z mamdani", "jf kennedy"): biographies titled with the surname whose first
             # name(s) start with those letters, most prominent first
             mi = re.match(r"^([a-z]{1,2})\.?\s+([a-z][a-z'-]{2,})$", u.subject.lower().strip())
@@ -681,6 +725,9 @@ class Chat:
             return Answer(summary + syn.render(res), "synthesis", res["type"], f"{len(res['articles'])} articles",
                           f"{n_ag} statements agreed across articles, {n_si} single-source" + (f", {len(res['disputed'])} disputed" if res["disputed"] else ""), ev,
                           path=ans_path, actions=self.actions(res.get("subject") or ""))
+        u_c = self.parse(q)
+        if u_c.type == "compare" and u_c.subject and u_c.patient:
+            return self.compare(u_c)
         u, p, why = self.route(q)
         if p is None:
             return Answer("No passage found." + (f" {why}" if why else ""), "none", u.type, "", why or "")
@@ -715,6 +762,77 @@ class Chat:
                 ans.actions = self.actions(str(p["title"]))
             except Exception:
                 pass
+        return ans
+
+    CONTRAST = re.compile(r"\b(?:unlike|whereas|while|in contrast|by contrast|differs?|different|difference|compared (?:to|with)|rather than|as opposed to|instead of|however|on the other hand)\b", re.I)
+
+    def compare(self, u):
+        """'difference between X and Y': each side's own article (definition sentence), what they have in common (the
+        is-a head of each definition), and the sentences in either article that set one against the other."""
+        from .questions import Question
+        from .facts import first_sentence, sentences as fsents
+        from ..retrieval import clean_title
+        sides = []
+        for name in (u.subject, u.patient):
+            uu = Question("definition", f"what is {name}", subject=name)
+            try:
+                _, hit, why = self.route_subject(uu)
+            except Exception:
+                hit, why = None, ""
+            sides.append((name, hit, why))
+        if any(h is None for _, h, _ in sides):
+            missing = [n for n, h, _ in sides if h is None]
+            return Answer(f"No article found for {', '.join(missing)}.", "none", "compare", "", "compare: one side unresolved")
+        heads, lines, titles, defs = [], [], [], []
+        for name, hit, why in sides:
+            t = clean_title(str(hit["title"])); titles.append(t)
+            body = " ".join(x.get("text", "") for x in (self.article_passages(str(hit["title"]), limit=30) or [hit]))
+            d = first_sentence(hit["text"]); defs.append((t, d, body))
+            m = re.search(r"\b(?:is|are|was|were)\s+(?:a|an|the)?\s*([a-z][a-z\- ]{2,60}?)(?:\s+(?:that|which|who|used|developed|of|in|for|,)|\.)", d, re.I)
+            heads.append(m.group(1).strip().lower() if m else "")
+            lines.append(f"{t}: {d}")
+        common = ""
+        if heads[0] and heads[1]:
+            a, b = set(heads[0].split()), set(heads[1].split())
+            shared = [w for w in heads[0].split() if w in b and len(w) > 3]
+            if heads[0] == heads[1]:
+                common = f"Both are {heads[0]}s." if not heads[0].endswith("s") else f"Both are {heads[0]}."
+            elif shared:
+                common = f"Both are kinds of {' '.join(shared)} ({titles[0]}: {heads[0]}; {titles[1]}: {heads[1]})."
+            else:
+                common = f"{titles[0]} is {heads[0]}; {titles[1]} is {heads[1]}."
+        # sentences that mention the other side, contrast cues first
+        contrasts = []
+        for i, (t, d, body) in enumerate(defs):
+            other = defs[1 - i][0].lower(); other_words = [w for w in re.findall(r"[a-z]{3,}", other) if w not in ("the", "and")]
+            for sent in fsents(body)[:400]:
+                sl = sent.lower()
+                if len(sent.split()) < 6 or sent == d:
+                    continue
+                mentions = other in sl or (other_words and all(w in sl for w in other_words))
+                if mentions and (self.CONTRAST.search(sent) or len(contrasts) < 2):
+                    contrasts.append((0 if self.CONTRAST.search(sent) else 1, t, sent.strip()))
+        contrasts.sort(key=lambda x: x[0])
+        seen, picked = set(), []
+        for _, t, sent in contrasts:
+            k = sent[:80]
+            if k in seen:
+                continue
+            seen.add(k); picked.append(f"  • [{t}] {sent}")
+            if len(picked) >= 4:
+                break
+        out = lines + ([common] if common else [])
+        if picked:
+            out.append("Where they differ:"); out += picked
+        else:
+            out.append("Neither article sets the two against each other directly; the definitions above are the contrast.")
+        why = f"compare — {titles[0]} ({sides[0][2]}); {titles[1]} ({sides[1][2]}); {len(picked)} contrast sentences"
+        ans = Answer("\n".join(out), "compare", "compare", f"{titles[0]} vs {titles[1]}", why)
+        try:
+            ans.path = {"spine": [titles[0], titles[1]], "branches": [[titles[0], heads[0]], [titles[1], heads[1]]] if heads[0] and heads[1] else []}
+            ans.actions = self.actions(titles[0])
+        except Exception:
+            pass
         return ans
 
     def actions(self, title: str):
