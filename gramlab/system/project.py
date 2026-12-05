@@ -90,7 +90,8 @@ class Project:
         """project.json, or its last good copy if the file is damaged (a crash mid-write used to kill the collector)."""
         for path in (self.state_path, self.state_path.with_suffix(".json.bak")):
             try:
-                return json.load(open(path, encoding="utf-8"))
+                with open(path, encoding="utf-8") as f:          # closed at once: an open handle blocks os.replace on Windows
+                    return json.load(f)
             except FileNotFoundError:
                 continue
             except Exception as e:
@@ -116,7 +117,19 @@ class Project:
                     os.replace(self.state_path, self.state_path.with_suffix(".json.bak"))
                 except Exception:
                     pass
-            os.replace(tmp, self.state_path)
+            for attempt in range(6):                      # Windows: a reader holding the file for a moment → retry
+                try:
+                    os.replace(tmp, self.state_path); break
+                except PermissionError:
+                    if attempt == 5:
+                        with open(self.state_path, "w", encoding="utf-8") as f:
+                            json.dump(self.state, f, ensure_ascii=False, indent=1)
+                        try:
+                            os.remove(tmp)
+                        except Exception:
+                            pass
+                    else:
+                        time.sleep(0.25)
 
     def log(self, msg):
         self.state["log"].append(f"{time.strftime('%H:%M:%S')} {msg}")
@@ -125,14 +138,16 @@ class Project:
     def frontier(self):
         if not self.frontier_path.exists():
             return []
-        return [json.loads(l) for l in open(self.frontier_path, encoding="utf-8") if l.strip()]
+        with open(self.frontier_path, encoding="utf-8") as f:
+            return [json.loads(l) for l in f if l.strip()]
 
     def visited(self):
         """Judged pages (accepted / rejected / duplicate / added). Fetch errors are not final: they may be retried."""
         if not self.visited_path.exists():
             return set()
         out = set()
-        for l in open(self.visited_path, encoding="utf-8"):
+        with open(self.visited_path, encoding="utf-8") as fv:
+          for l in fv:
             if l.strip():
                 r = json.loads(l)
                 if not str(r.get("verdict", "")).startswith("error"):
@@ -619,7 +634,10 @@ class Runner:
             for st in projects:
                 if not st["enabled"]:
                     continue
-                pr = Project(self.d, st["name"])
+                try:
+                    pr = Project(self.d, st["name"])
+                except Exception as e:
+                    print(f"[runner] {st.get('name')}: cannot open ({e})", flush=True); continue
                 before = pr.state["accepted"] // 5
                 self._wait_idle()
                 if self.stop:
@@ -628,7 +646,10 @@ class Runner:
                     with self.lock:
                         pr.step()
                 except Exception as e:
-                    pr.log(f"step failed: {e}"); pr.save()
+                    try:
+                        pr.log(f"step failed: {e}"); pr.save()
+                    except Exception as e2:                 # never let a save failure kill the collector thread
+                        print(f"[runner] {pr.name}: save failed ({e2})", flush=True)
                 if pr.state["accepted"] // 5 != before and self.on_built:
                     try:
                         self.on_built()
