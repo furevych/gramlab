@@ -945,8 +945,13 @@ class Chat:
             arts = self.article_passages(str(hit["title"]), limit=40) or [hit]
             body = " ".join(x.get("text", "") for x in arts)
             d = first_sentence(arts[0].get("text", hit["text"]), limit=400); defs.append((t, d, body))
-            m = re.search(r"\b(?:is|are|was|were)\s+(?:a|an|the)?\s*([a-z][a-z\- ,]{2,120}?)(?:\s+(?:that|which|who|whose|concerned|used|developed|designed|named|located|based)\b|[.;:]|$)", d, re.I)
-            heads.append(re.sub(r"\s+", " ", m.group(1)).strip(" ,").lower() if m else "")
+            m = (re.search(r"\b(?:is|are|was|were)\s+(?:a|an|the)?\s*([a-z][a-z\- ,]{2,120}?)(?:\s+(?:that|which|who|whose|concerned|used|developed|designed|named|located|based)\b|[.;:]|$)", d, re.I)
+                 or re.search(r"\bconsists?\s+of\s+(?:all\s+)?(?:the\s+)?([a-z][a-z\- ,]{2,80}?)(?:\s+(?:that|which|by|of)\b|[.;:]|$)", d, re.I))
+            head = re.sub(r"\s+", " ", m.group(1)).strip(" ,").lower() if m else ""
+            head = re.sub(r"\s+(?:under|in|of|for|with|by|to|on|at|from|as)$", "", head)       # "security under" → "security"
+            if re.fullmatch(r"[a-z]+ed", head) or head in ("divided", "known", "called", "defined", "considered"):
+                head = ""                                                                      # "is divided" is not a kind
+            heads.append(head)
             lines.append(f"{t}: {d}")
         common = ""
         if heads[0] and heads[1]:
