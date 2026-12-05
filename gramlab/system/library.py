@@ -172,8 +172,9 @@ def clean_html(html: str):
     the text, and each stage falls back to the next when it yields too little."""
     stages = {}
     body = html
-    for tag in ("script", "style", "noscript", "template", "svg", "iframe", "form"):
+    for tag in ("script", "style", "noscript", "template", "svg", "iframe", "select", "button", "textarea"):
         body = re.sub(r"<" + tag + r"\b[^>]*>[\s\S]*?</" + tag + r"\s*>", " ", body, flags=re.I)
+    # not <form>: ASP.NET sites (NIH ODS, many .gov pages) wrap the whole page in one form
     body = re.sub(r"<script\b[^>]*/>", " ", body, flags=re.I)
     body = re.sub(r"<!--[\s\S]*?-->", " ", body)
     for tag in ("nav", "header", "footer", "aside"):

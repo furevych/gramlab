@@ -287,7 +287,7 @@ class Chat:
         for sc, j in self.bm25.search(a, k=80):
             p = self.index.passage(j)
             t = str(p["title"])
-            words = re.findall(r"[A-Za-z][\w'-]*", t)
+            words = re.findall(r"[A-Za-z][\w']*", t)              # hyphens split: Neuro-linguistic programming → N L P
             if any(w.upper() == a for w in words):            # "LLM Lettering": a namesake, not the expansion
                 continue
             initials = "".join(w[0] for w in words if w.lower() not in ("of", "the", "and", "for", "in", "on", "a", "an", "de", "la")).upper()
@@ -299,7 +299,7 @@ class Chat:
         if all_hits:
             out, seen = [], set()
             for h in hits:
-                if h[4]["title"] in seen:
+                if h[0] or h[4]["title"] in seen:              # expansions only: titles whose initials spell the acronym
                     continue
                 seen.add(h[4]["title"]); h[4]["index"] = h[3]; out.append(h[4])
             return out
