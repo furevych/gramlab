@@ -306,7 +306,7 @@ class Chat:
         p = hits[0][4]; p["text"] = cut_words(p["text"], self.max_words); p["score"] = 98.0; p["index"] = hits[0][3]
         return p
 
-    def by_context(self, name, context):
+    def by_context(self, name, context, debug=None):
         """'nlp in psychology', 'mercury in astronomy': among the articles that answer to the name (exact title,
         namesakes, acronym expansions), the one whose text is most about the context words. Returns (passage, why)."""
         from ..retrieval import cut_words, analyze, clean_title
@@ -335,6 +335,8 @@ class Chat:
             title_hit = any(any(w.startswith(st) for st in stems) for w in re.findall(r"[a-z][a-z-]+", clean_title(t).lower()))
             dens = hits / n * 1000
             scored.append((dens + (5 if title_hit else 0), hits, p, t))
+            if debug is not None:
+                debug.append({"title": t, "hits": hits, "words": n, "head": body[:120]})
         scored.sort(key=lambda x: -x[0])
         best = scored[0]
         if best[1] == 0:
@@ -770,6 +772,58 @@ class Chat:
                 pass
         return ans
 
+    def _sense_pool(self, name, limit=8):
+        """Candidate articles for a name: exact title, acronym expansions, namesakes — each as (passage, how)."""
+        from ..retrieval import clean_title
+        out, seen = [], set()
+        def add(p, how):
+            if p is None:
+                return
+            t = str(p.get("title", ""))
+            if t in seen:
+                return
+            seen.add(t); out.append((p, how))
+        if self._title.get(name.lower().strip()) is not None:
+            add(self.by_title(name), "title")
+        for p in (self.by_acronym(name, all_hits=True) or [])[:limit]:
+            add(p, f"acronym expansion")
+        for p in self.by_name(name, limit=limit):
+            add(p, "namesake")
+        return out
+
+    def _compare_sides(self, a, b):
+        """Pick one article per side so that the two fit each other: among each side's candidate senses, the pair
+        whose leads share the most content words wins (RAM/ROM → the two kinds of computer memory, not a poet and an
+        album). Falls back to the usual single-subject route when no pair shares anything."""
+        from .questions import Question
+        from ..retrieval import analyze
+        STOPW = {"the", "and", "of", "in", "for", "with", "that", "which", "from", "into", "is", "was", "are", "were", "by", "to", "on", "as", "at", "or", "an", "a", "its", "it", "also", "be", "been", "has", "have", "had", "his", "her", "their", "one", "two", "first", "second", "new", "used", "use"}
+        pools = [self._sense_pool(a), self._sense_pool(b)]
+        def bag(p):
+            return set(w for w in analyze(p.get("text", "")[:900]) if len(w) > 3 and w not in STOPW)
+        best = None
+        if pools[0] and pools[1]:
+            bags = [[(p, how, bag(p)) for p, how in pool] for pool in pools]
+            for pa, ha, wa in bags[0]:
+                for pb, hb, wb in bags[1]:
+                    shared = wa & wb
+                    sc = len(shared)
+                    if best is None or sc > best[0]:
+                        best = (sc, pa, ha, pb, hb, sorted(shared)[:6])
+        if best and best[0] >= 2:
+            sc, pa, ha, pb, hb, shared = best
+            why = f"senses chosen to fit each other (leads share: {', '.join(shared)})"
+            return [(a, pa, f"{ha}; {why}"), (b, pb, f"{hb}; {why}")]
+        sides = []
+        for name in (a, b):
+            uu = Question("definition", f"what is {name}", subject=name)
+            try:
+                _, hit, why = self.route_subject(uu)
+            except Exception:
+                hit, why = None, ""
+            sides.append((name, hit, why))
+        return sides
+
     CONTRAST = re.compile(r"\b(?:unlike|whereas|while|in contrast|by contrast|differs?|different|difference|compared (?:to|with)|rather than|as opposed to|instead of|however|on the other hand)\b", re.I)
 
     def compare(self, u):
@@ -779,14 +833,7 @@ class Chat:
         from .facts import first_sentence, SENT
         from ..retrieval import clean_title
         fsents = lambda txt: [x.strip() for x in SENT.split(txt.strip()) if x.strip()]
-        sides = []
-        for name in (u.subject, u.patient):
-            uu = Question("definition", f"what is {name}", subject=name)
-            try:
-                _, hit, why = self.route_subject(uu)
-            except Exception:
-                hit, why = None, ""
-            sides.append((name, hit, why))
+        sides = self._compare_sides(u.subject, u.patient)
         if any(h is None for _, h, _ in sides):
             missing = [n for n, h, _ in sides if h is None]
             return Answer(f"No article found for {', '.join(missing)}.", "none", "compare", "", "compare: one side unresolved")

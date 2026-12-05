@@ -180,8 +180,9 @@ class Handler(BaseHTTPRequestHandler):
                         out["probe"] = probe
                         if (u.extra or {}).get("context"):
                             try:
-                                hit, why = chat.by_context(u.subject, u.extra["context"])
-                                out["by_context"] = {"title": hit and str(hit["title"]), "why": why}
+                                dbg = []
+                                hit, why = chat.by_context(u.subject, u.extra["context"], debug=dbg)
+                                out["by_context"] = {"title": hit and str(hit["title"]), "why": why, "scored": dbg}
                             except Exception as e:
                                 out["by_context"] = {"error": repr(e)}
                     out["exact_title"] = chat._title.get(u.subject.lower().strip())
