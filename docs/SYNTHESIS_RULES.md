@@ -176,3 +176,15 @@ other way round — vague opener, evidence in the middle, claim at the end — s
 - Genre is decided by the first-person rate (≥ 25 % of sentences → essay) or a claim cue in the last three sentences;
   expository text keeps the article-style weights.
 - Every pick shows centrality, specificity, cues and the penalty it took, so a wrong pick can be read and corrected.
+
+### 11a. Condensing (added Dec 5)
+
+Selection alone copies sentences; the condensed summary rewrites the chosen ones with rules, never generation:
+ellipses and dashes → commas; discourse openers (*But, Actually, Instead*), fillers (*that's been on my mind*), hedges
+(*I think, maybe, to me*) and intensifiers (*very, beautifully, profoundly*) dropped — but not meaning-bearing words
+(*just, even*); questions → clauses (*Is it concerning when…?* → *the question is whether it is concerning when…*);
+first person → *the author* (*I don't believe X* → *the author does not believe X*; *The idea that X sounds fair to
+me* → *the author accepts that X*). A negated claim takes the contrast that follows it (*I don't believe X. But Y…*);
+a short first line that is a question becomes the topic. Bare opinions (*I don't believe AI will kill us*) are not
+evidence, so they are demoted as support; a question in the body and the sentence answering it (*depends on*) are
+promoted. Every rewrite is listed under "how it was made" with the rules that produced it.
