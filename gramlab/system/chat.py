@@ -276,11 +276,21 @@ class Chat:
         return self._route_rest(u, q)
 
     def by_acronym(self, acr, all_hits=False):
-        """LLM → Large language model: the article whose lead introduces the acronym in brackets, most mentioned first."""
+        """LLM → Large language model: the article whose lead introduces the acronym in brackets, most mentioned first.
+        A WordNet expansion whose article exists (RAM → Random-access memory) comes first."""
         from ..retrieval import cut_words
         a = acr.upper().strip()
         if not (2 <= len(a) <= 6 and a.isalpha()):
             return None
+        wn_hits = []
+        for exp in self.wordnet_expansions(acr):
+            if self._title.get(exp.lower()) is not None:
+                p = self.by_title(exp)
+                if p is not None:
+                    p["text"] = cut_words(p["text"], self.max_words); p["score"] = 98.0
+                    wn_hits.append(p)
+        if wn_hits and not all_hits:
+            return wn_hits[0]
         pat = re.compile(r"\(\s*(?:the\s+)?" + re.escape(a) + r"s?\s*[;,)]")
         prom = getattr(self.bm25, "prominence", lambda t: 0)
         hits = []
@@ -293,16 +303,21 @@ class Chat:
             initials = "".join(w[0] for w in words if w.lower() not in ("of", "the", "and", "for", "in", "on", "a", "an", "de", "la")).upper()
             if pat.search(p["text"][:400]):
                 hits.append((initials != a, -(prom(t) if prom else 0), -sc, j, p))
-        if not hits:
+        if not hits and not wn_hits:
             return [] if all_hits else None
         hits.sort(key=lambda x: x[:4])
         if all_hits:
             out, seen = [], set()
+            for p in wn_hits:
+                if p["title"] not in seen:
+                    seen.add(p["title"]); out.append(p)
             for h in hits:
                 if h[0] or h[4]["title"] in seen:              # expansions only: titles whose initials spell the acronym
                     continue
                 seen.add(h[4]["title"]); h[4]["index"] = h[3]; out.append(h[4])
             return out
+        if not hits:
+            return wn_hits[0]
         p = hits[0][4]; p["text"] = cut_words(p["text"], self.max_words); p["score"] = 98.0; p["index"] = hits[0][3]
         return p
 
@@ -408,7 +423,8 @@ class Chat:
             if exact_i is None and 2 <= len(u.subject.strip()) <= 6 and u.subject.strip().isalpha():
                 hit = self.by_acronym(u.subject)
                 if hit:
-                    return u, hit, f"acronym — '{hit['title']}' introduces ({u.subject.upper()}) in its lead"
+                    wx = [e for e in self.wordnet_expansions(u.subject) if e.lower() == str(hit["title"]).lower()]
+                    return u, hit, (f"acronym — WordNet gives {u.subject.upper()} = {wx[0]}" if wx else f"acronym — '{hit['title']}' introduces ({u.subject.upper()}) in its lead")
             if exact_i is None and hasattr(self.bm25, "correct") and not getattr(u, "_corrected", False):
                 words = u.subject.lower().split()
                 fixed = [self.bm25.correct(w) if len(w) >= 4 else w for w in words]
@@ -772,10 +788,39 @@ class Chat:
                 pass
         return ans
 
+    def wordnet_expansions(self, acr):
+        """RAM → ['random-access memory', 'random access memory', 'read/write memory']: WordNet's multi-word lemmas
+        for an acronym — the expansions a dictionary gives, independent of what BM25 happens to rank."""
+        wn = getattr(self, "wn", None)
+        a = acr.lower().strip()
+        if wn is None or not (2 <= len(a) <= 6 and a.isalpha()):
+            return []
+        out = []
+        for pos in ("n", "v", "a"):
+            for off in wn.synsets(a, pos):
+                try:
+                    names = wn.lemmas(pos, off)
+                except Exception:
+                    continue
+                for nm in names:
+                    nm2 = nm.replace("_", " ")
+                    words = re.findall(r"[A-Za-z][A-Za-z']*", nm2)
+                    if len(words) >= 2 and "".join(w[0] for w in words).lower() == a and nm2 not in out:
+                        out.append(nm2)
+        return out
+
     def _sense_pool(self, name, limit=8):
-        """Candidate articles for a name: exact title, acronym expansions, namesakes — each as (passage, how)."""
+        """Candidate articles for a name: exact title, WordNet expansions, acronym expansions, namesakes — each as
+        (passage, how)."""
         from ..retrieval import clean_title
         out, seen = [], set()
+        for exp in self.wordnet_expansions(name):
+            if self._title.get(exp.lower()) is not None:
+                p = self.by_title(exp)
+                if p is not None:
+                    t = str(p.get("title", ""))
+                    if t not in seen:
+                        seen.add(t); out.append((p, f"WordNet: {name.upper()} = {exp}"))
         def add(p, how):
             if p is None:
                 return
