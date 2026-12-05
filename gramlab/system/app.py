@@ -293,6 +293,15 @@ class Handler(BaseHTTPRequestHandler):
                     pas = syn.passages(q, section_base(name) if name else None)[:80]
                     items = sc.summarize(q, [{"title": str(p.get("title", "")), "text": p["text"], "tier": chat.index.tier_of_title(str(p.get("title", ""))) if hasattr(chat.index, "tier_of_title") else 2} for p in pas], k=int(body.get("k", 6)))
                 return self._send(200, {"subject": name, "items": items, "text": srender(items, 4000), "scorer": "trained" if sc.idf else "prior", "read": len(pas)})
+            if self.path == "/api/summarize_text":
+                # role-based extract of one pasted/uploaded text (claim + support + keywords), every score shown
+                from .summarizer import default_scorer, summarize_text
+                chat, _ = ensure_loaded(None)
+                with STATE["ask_lock"]:
+                    sc = getattr(chat, "summarizer", None) or default_scorer(getattr(chat, "models_dir", None)); chat.summarizer = sc
+                r = summarize_text(str(body.get("text", ""))[:200000], sc, k=max(1, min(10, int(body.get("k", 3)))), title=str(body.get("title", "")))
+                r["scorer"] = "trained" if sc.idf else "prior"
+                return self._send(200, r)
             if self.path == "/api/fetch_debug":
                 from . import library as lib
                 return self._send(200, lib.fetch_debug((body.get("url") or "").strip()))
@@ -544,6 +553,11 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <textarea id="txt" rows="8" placeholder="paste a paragraph, an abstract, a chapter…"></textarea>
   <div style="margin:8px 0"><button id="run">Run board</button> <span id="an_t" class="mut"></span></div>
   <div id="an_out" class="grid"></div>
+  <h3 style="margin-top:22px">Summarize a text</h3>
+  <div class="mut" style="margin-bottom:6px">Upload a .txt/.md or paste below. The extract is by role — <b>claim</b> (the most connected sentence with a claim cue), <b>support</b> (specific sentences that share its vocabulary) — and every pick shows its scores.</div>
+  <div class="row"><input type="file" id="sm_file" accept=".txt,.md,.text"> <label>sentences <select id="sm_k"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>7</option></select></label> <button id="sm_run">Summarize</button> <span id="sm_t" class="mut"></span></div>
+  <textarea id="sm_txt" rows="7" placeholder="…or paste the text here"></textarea>
+  <div id="sm_out"></div>
  </section>
  <section id="board"><div id="board_out"></div></section>
 </main>
@@ -554,6 +568,9 @@ function opts(){const comps=COMPS.filter(c=>$('#c_'+c.name).checked).map(c=>c.na
  return {mode:$('#o_synth').checked?'synthesize':'passage',exact:$('#o_exact').checked,title_first:$('#o_title').checked,shape_check:$('#o_shape').checked,evidence:$('#o_evid').checked,writer:$('#o_writer').checked,
   candidates:+$('#o_cand').value,max_words:+$('#o_words').value,components:comps.length===COMPS.length?null:comps}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on')});
+$('#sm_file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{$('#sm_txt').value=rd.result;$('#sm_t').textContent=f.name+' · '+rd.result.split(/\s+/).length+' words'};rd.readAsText(f);};
+$('#sm_run').onclick=async()=>{const t=$('#sm_txt').value.trim();if(!t)return;$('#sm_t').textContent='…';const r=await post('/api/summarize_text',{text:t,k:+$('#sm_k').value,title:($('#sm_file').files[0]||{}).name||''});$('#sm_t').textContent=`${r.genre} · ${r.sentences} sentences · ${r.scorer} scorer`;
+ $('#sm_out').innerHTML=`<div class="card"><div><b>Summary</b></div><div style="margin:6px 0">${esc(r.abstract)}</div>`+(r.items||[]).map(it=>`<div><span class="tag">${esc(it.role)}</span> ${esc(it.sentence)} <small class="mut">[${esc(it.why)}]</small></div>`).join('')+`<div class="mut" style="margin-top:6px">keywords: ${(r.keywords||[]).map(esc).join(', ')}<br>${esc(r.why)}</div></div>`;};
 $('#o_cand').oninput=e=>$('#v_cand').textContent=e.target.value;$('#o_words').oninput=e=>$('#v_words').textContent=e.target.value;
 async function status(){const s=await (await fetch('/api/status')).json();COMPS=s.components;
  $('#sys').innerHTML=`data: <code>${esc(s.data_dir)}</code><br>models ${s.models?'✓':'✗'} · index ${s.index?'✓ '+s.index_size.toLocaleString()+' passages':'✗'} · WordNet ${s.wordnet?'✓':'✗'} · writer ${s.writer?esc(s.writer):'off'}`;

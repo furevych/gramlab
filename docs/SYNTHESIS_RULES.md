@@ -162,3 +162,17 @@ Three things a conversation may change, each behind a gate; nothing is retrained
   stores its readable text in the personal shard with the URL, and checks the fact against it: all content words and
   every number must be on the page → *verified by source*, tier 1. Words there but a different figure → rejected with
   the reason (confirm stores it as *stated*, tier 3). "My material → Fetch & add" takes any URL the same way.
+
+## 11. Summarizing a free text (Analyze text → Summarize a text)
+
+The trained scorer learned what a Wikipedia lead keeps: first sentence, definitions, numbers. An essay is built the
+other way round — vague opener, evidence in the middle, claim at the end — so a free text is summarized by role:
+
+- **claim**: the sentence most connected to all the others (TextRank centrality over idf-weighted overlap) that
+  carries a claim cue (*I realized, this makes, it isn't just … it's about, therefore*), with a bonus for the last
+  paragraph; a claim that opens with a pronoun pulls in the sentence before it.
+- **support**: specific sentences (numbers, named things, rare words) that share the claim's vocabulary, non-redundant.
+- **vague** openers (*a very particular asset, until now, something*) are penalized, not rewarded.
+- Genre is decided by the first-person rate (≥ 25 % of sentences → essay) or a claim cue in the last three sentences;
+  expository text keeps the article-style weights.
+- Every pick shows centrality, specificity, cues and the penalty it took, so a wrong pick can be read and corrected.

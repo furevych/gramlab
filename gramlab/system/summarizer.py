@@ -180,3 +180,138 @@ def default_scorer(models_dir=None):
     w.update({"pos": -1.2, "first": 0.8, "idf_mean": 0.6, "n_num": 0.5, "n_year": 0.3, "subject": 0.9, "subject_first": 0.4, "cue": 0.6, "n_cue": 0.3,
               "rel": 0.6, "caps_ratio": -0.4, "pron": -0.8, "hedge": -0.4, "listy": -0.6, "short": -0.7, "long": -0.5, "len_w": 0.2})
     return Scorer([w[n] for n in FEATURE_NAMES], -0.8)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Free text (an essay, a memo, a post) — not an encyclopedia article. The trained scorer learned "what a Wikipedia
+# lead keeps": first sentence, definitions, numbers. An argumentative text is built the other way round: a vague
+# opener, evidence in the middle, the claim at the end. So here the extract is organised by ROLE, each role with its
+# own inspectable score, and the scorer's importance is only one term:
+#   claim   — the sentence most connected to all others (TextRank centrality) that carries a claim cue
+#             ("I realized", "this makes", "isn't just … it's about", "therefore"), with a conclusion-paragraph bonus
+#   support — specific sentences (numbers, named things, rare words) that share vocabulary with the claim
+#   vague   — openers made of abstract words ("a very particular asset", "until now") are penalised, not rewarded
+CLAIM = re.compile(r"\b(?:i realized|i realised|i learned|i found|i believe|i think|the point is|this means|this makes|that makes|which makes|so,|therefore|thus|hence|in short|in other words|it(?:'s| is)n'?t (?:just|only) about|it'?s about|isn'?t just|is not just|what matters|the lesson|the takeaway|the key|the real|turns out|because of this|as a result|that is why|this is why|the benefit|the advantage|the problem|the issue)\b", re.I)
+VAGUE = re.compile(r"\b(?:very particular|particular|certain|something|thing|things|stuff|recently|until now|even to me|in general|a lot|kind of|sort of|interesting|various|quite)\b", re.I)
+STOP2 = set("""i me my myself we our us you your he she it its they them their this that these those there here what which who whom
+when where why how all any both each few more most other some such no nor not only own same so than too very can will just
+also even still yet ever never often always now then once about above after again against because before below between
+during into through under until while would could should might must may shall do does did done doing have has had having
+be been being am is are was were get got make makes made know knew known think thought say said see saw way ways thing things
+one two many much lot people person time year years day days new old good well back come came go went take took give gave
+use used using offers offer process""".split())
+FIRST_PERSON = re.compile(r"\b(?:i|i'm|i've|i'd|me|my|myself|we|our|us)\b", re.I)
+
+
+def _vec(tt, idf, n_docs):
+    v = {}
+    for t in tt:
+        v[t] = v.get(t, 0.0) + idf.get(t, math.log(n_docs + 1))
+    return v
+
+
+def _cos(a, b):
+    if not a or not b:
+        return 0.0
+    num = sum(w * b.get(t, 0.0) for t, w in a.items())
+    da = math.sqrt(sum(w * w for w in a.values())); db = math.sqrt(sum(w * w for w in b.values()))
+    return num / (da * db) if da and db else 0.0
+
+
+def centrality(vecs, iters: int = 20, d: float = 0.85):
+    n = len(vecs)
+    if n == 0:
+        return []
+    sim = [[_cos(vecs[i], vecs[j]) if i != j else 0.0 for j in range(n)] for i in range(n)]
+    rows = [sum(r) or 1.0 for r in sim]
+    r = [1.0 / n] * n
+    for _ in range(iters):
+        r = [(1 - d) / n + d * sum(sim[j][i] / rows[j] * r[j] for j in range(n)) for i in range(n)]
+    m = max(r) or 1.0
+    return [x / m for x in r]
+
+
+def summarize_text(text: str, scorer: "Scorer", k: int = 3, title: str = ""):
+    """Role-based extract of one free text. Returns {"genre", "claim", "support", "items", "keywords", "abstract", "why"}."""
+    paras = [p.strip() for p in text.split("\n") if len(p.strip().split()) >= 4]
+    sents, para_of = [], []
+    for pi, para in enumerate(paras):
+        for s in SENT.split(para):
+            s = s.strip()
+            if len(s.split()) >= 4:
+                sents.append(s); para_of.append(pi)
+    n = len(sents)
+    if n == 0:
+        return {"genre": "empty", "items": [], "keywords": [], "abstract": "", "why": "no sentence of 4+ words"}
+    toks_all = [[t for t in toks(s) if t not in STOP2] for s in sents]
+    # idf: the trained table when present, blended with a within-text idf so that words repeated across the text's own
+    # sentences (its topic) weigh more than words that occur once; with no table the within-text idf stands alone
+    df = {}
+    for tt in toks_all:
+        for t in set(tt):
+            df[t] = df.get(t, 0) + 1
+    local = {t: math.log((n + 1) / (c + 0.5)) for t, c in df.items()}
+    nd = scorer.n_docs if scorer.idf else 1.0
+    g = scorer.idf or {}
+    idf = {t: (0.5 * g.get(t, math.log(nd + 1)) / 10.0 + 0.5 * (1.0 + 1.0 / (1.0 + local[t]))) if g else (1.0 + 1.0 / (1.0 + local[t])) for t in df}
+    vecs = [_vec(tt, idf, nd) for tt in toks_all]
+    cent = centrality(vecs)
+    fp = sum(1 for s in sents if FIRST_PERSON.search(s)) / n
+    genre = "essay" if fp >= 0.25 or any(CLAIM.search(s) for s in sents[-3:]) else "expository"
+    last_para = max(para_of) if para_of else 0
+    rows = []
+    for i, s in enumerate(sents):
+        f = features(s, i, n, title, idf, nd)
+        imp = scorer.score(f)
+        tt = toks_all[i]
+        idfs = [idf.get(t, math.log(nd + 1)) for t in tt] or [0.0]
+        spec = min(1.0, (min(3, len(NUM.findall(s))) * 0.25 + min(4, len(re.findall(r"\b[A-Z][a-z]+", s[1:]))) * 0.1 + (sum(idfs) / len(idfs)) / 12.0))
+        vague = min(1.0, len(VAGUE.findall(s)) * 0.35) * (1.0 if spec < 0.4 else 0.3)
+        claim_cue = 1.0 if CLAIM.search(s) else 0.0
+        concl = 1.0 if (para_of[i] == last_para and last_para > 0) else 0.0
+        opener = 1.0 if i == 0 else 0.0
+        if genre == "essay":
+            claim = 1.2 * cent[i] + 1.0 * claim_cue + 0.5 * concl - 1.0 * vague - 0.3 * opener * (1 - spec) + 0.2 * imp
+            support = 1.0 * cent[i] + 1.2 * spec - 0.8 * vague - 0.5 * claim_cue + 0.3 * imp
+        else:
+            claim = 1.0 * cent[i] + 0.8 * imp + 0.4 * claim_cue - 0.8 * vague
+            support = 0.8 * cent[i] + 1.0 * spec + 0.5 * imp - 0.8 * vague
+        rows.append({"i": i, "sentence": s, "para": para_of[i], "centrality": round(cent[i], 2), "specificity": round(spec, 2), "vague": round(vague, 2),
+                     "claim_cue": int(claim_cue), "conclusion": int(concl), "importance": round(imp, 2), "claim_score": round(claim, 3), "support_score": round(support, 3)})
+    c = max(rows, key=lambda r: r["claim_score"])
+    cv = vecs[c["i"]]
+    chosen = [dict(c, role="claim")]
+    # a claim that opens with a pronoun ("It isn't just about…") leans on the sentence before it: attach that one
+    if c["i"] > 0 and PRON.match(c["sentence"]) and (CLAIM.search(sents[c["i"] - 1]) or para_of[c["i"] - 1] == c["para"]):
+        prev = rows[c["i"] - 1]
+        chosen.insert(0, dict(prev, role="claim"))
+        for t, w in vecs[prev["i"]].items():
+            cv[t] = cv.get(t, 0.0) + w
+    for r in sorted(rows, key=lambda r: -(r["support_score"] + 0.6 * _cos(vecs[r["i"]], cv))):
+        if r["i"] == c["i"]:
+            continue
+        if any(_cos(vecs[r["i"]], vecs[d["i"]]) > 0.6 for d in chosen):
+            continue
+        chosen.append(dict(r, role="support"))
+        if len(chosen) >= k:
+            break
+    chosen.sort(key=lambda r: r["i"])
+    freq = {}
+    for tt in toks_all:
+        for t in set(tt):
+            freq[t] = freq.get(t, 0) + 1
+    named = set(t.lower() for t in re.findall(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+", text, re.M))
+    kw = sorted((t for t in freq if not VAGUE.fullmatch(t) and not (NUM.fullmatch(t) and not YEAR.fullmatch(t))), key=lambda t: -(freq[t] * idf.get(t, 1.0) * (2.0 if t in named or NUM.fullmatch(t) else 1.0)))[:8]
+    for r in chosen:
+        parts = [f"centrality {r['centrality']}", f"specific {r['specificity']}"]
+        if r["claim_cue"]:
+            parts.append("claim cue")
+        if r["conclusion"]:
+            parts.append("conclusion ¶")
+        if r["vague"]:
+            parts.append(f"vague −{r['vague']}")
+        r["why"] = ", ".join(parts)
+    abstract = " ".join(r["sentence"] for r in chosen)
+    return {"genre": genre, "first_person": round(fp, 2), "sentences": n, "claim": c["sentence"], "support": [r["sentence"] for r in chosen if r["role"] == "support"],
+            "items": chosen, "keywords": kw, "abstract": abstract, "all": rows,
+            "why": f"{genre}: claim = most central sentence with a claim cue ({'last' if c['conclusion'] else 'body'} paragraph); support = specific sentences sharing its vocabulary"}
