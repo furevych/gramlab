@@ -8,6 +8,8 @@ if not exist "%USERPROFILE%\gramlab-data" mkdir "%USERPROFILE%\gramlab-data"
 REM stop a previous server first (it holds the log file and port 8765)
 for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":8765 " ^| findstr LISTENING') do taskkill /f /pid %%p >nul 2>&1
 set LOG=%USERPROFILE%\gramlab-data\gramlab.log
+REM keep the previous run's log so a crash can still be read after a relaunch
+if exist "%LOG%" copy /y "%LOG%" "%USERPROFILE%\gramlab-data\gramlab-prev.log" >nul 2>&1
 (echo ===== gramlab local setup %DATE% %TIME% =====) > "%LOG%" 2>nul || set LOG=%USERPROFILE%\gramlab-data\gramlab-%RANDOM%.log
 echo ===== gramlab local setup %DATE% %TIME% ===== > "%LOG%"
 echo ===== gramlab local setup =====
@@ -158,5 +160,21 @@ for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":8765 " ^| findstr LISTENING
   echo stopping previous server pid %%p >> "%LOG%"
   taskkill /f /pid %%p >nul 2>&1
 )
-echo app start >> "%LOG%"
+set CRASHES=0
+:run
+echo app start %DATE% %TIME% >> "%LOG%"
 "!PY!" -m gramlab.system.app 2>> "%LOG%"
+set RC=!ERRORLEVEL!
+echo app exit code !RC! %DATE% %TIME% >> "%LOG%"
+if "!RC!"=="0" goto done
+REM a crash (MemoryError, a bad shard, …): restart up to 5 times, 15 s apart; the trace is in the log and gramlab-crash.log
+set /a CRASHES+=1
+if !CRASHES! GTR 5 (
+  echo The app crashed 5 times in a row - see %LOG% and %USERPROFILE%\gramlab-data\gramlab-crash.log
+  pause
+  goto done
+)
+echo app crashed (exit !RC!) - restarting in 15 s (attempt !CRASHES! of 5) ...
+timeout /t 15 /nobreak >nul
+goto run
+:done

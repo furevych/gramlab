@@ -561,10 +561,15 @@ def list_projects(d: Path):
 class Runner:
     """One background thread per app; runs enabled projects round-robin, one step at a time."""
 
-    def __init__(self, d: Path, on_built=None):
+    def __init__(self, d: Path, on_built=None, busy=None):
         self.d, self.on_built = Path(d), on_built
         self.thread, self.stop = None, False
         self.lock = threading.Lock()
+        self.busy = busy            # callable → True while the app is (re)mounting shards: the collector waits then
+
+    def _wait_idle(self):
+        while not self.stop and self.busy and self.busy():
+            time.sleep(1)
 
     def start(self):
         if self.thread and self.thread.is_alive():
@@ -581,6 +586,9 @@ class Runner:
                     continue
                 pr = Project(self.d, st["name"])
                 before = pr.state["accepted"] // 5
+                self._wait_idle()
+                if self.stop:
+                    break
                 try:
                     with self.lock:
                         pr.step()

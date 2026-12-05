@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import webbrowser
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .local import load, data_dir
@@ -719,9 +720,17 @@ status();
 def main(argv=None):
     ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=8765); ap.add_argument("--writer", default=None); ap.add_argument("--no-browser", action="store_true")
     a = ap.parse_args(argv)
+    # a crash (MemoryError while mounting shards, a hard fault in numpy) leaves its trace in gramlab-crash.log
+    import faulthandler, traceback
+    crash = open(Path(data_dir()) / "gramlab-crash.log", "a", buffering=1)
+    faulthandler.enable(file=crash, all_threads=True)
+    def _hook(t, v, tb, _old=sys.excepthook):
+        crash.write(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n"); traceback.print_exception(t, v, tb, file=crash); _old(t, v, tb)
+    sys.excepthook = _hook
+    threading.excepthook = lambda args: _hook(args.exc_type, args.exc_value, args.exc_traceback)
     ensure_loaded(a.writer)
     from . import project as prj
-    STATE["runner"] = prj.Runner(data_dir(), on_built=remount_modules)
+    STATE["runner"] = prj.Runner(data_dir(), on_built=remount_modules, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
     STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://127.0.0.1:{a.port}"
