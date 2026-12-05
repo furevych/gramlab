@@ -47,7 +47,10 @@ SHAPES = {
     "distance": "passage with X, Y and a number followed by a length unit",
 }
 
-_ALIASES = {"us": "united states", "usa": "united states", "u.s.": "united states", "u.s.a.": "united states", "the us": "united states",
+_ALIASES = {"ww2": "world war ii", "wwii": "world war ii", "world war 2": "world war ii", "second world war": "world war ii", "the second world war": "world war ii",
+            "ww1": "world war i", "wwi": "world war i", "world war 1": "world war i", "first world war": "world war i", "the great war": "world war i",
+            "9/11": "september 11 attacks", "nine eleven": "september 11 attacks", "the fed": "federal reserve", "fed": "federal reserve",
+            "us": "united states", "usa": "united states", "u.s.": "united states", "u.s.a.": "united states", "the us": "united states",
             "uk": "united kingdom", "u.k.": "united kingdom", "nyc": "new york city", "la": "los angeles", "sf": "san francisco",
             "dc": "washington, d.c.", "uae": "united arab emirates", "ussr": "soviet union", "eu": "european union", "un": "united nations"}
 
@@ -56,6 +59,9 @@ def _alias(s):
     s = s.strip().rstrip("?. ")
     return _ALIASES.get(s.lower(), s)
 
+TIME_VERB_LEX = set("""end start begin attack die win lose fall happen occur invade sign land open close surrender collapse launch found establish
+born die dies ends starts begins happens finish finishes stop stops break erupt declare retire resign marry divorce graduate join leave arrive depart
+release publish premiere debut form dissolve merge split crash sink explode strike bomb liberate capture conquer independence independent""".split())
 WH = r"(?:who|whom|what|which|when|where|why|how)"
 AUX = r"(?:did|does|do|was|were|is|are|has|have|had|can|could|will|would)"
 _norm = lambda s: re.sub(r"\s+", " ", s.strip().rstrip("?.! ")).strip()
@@ -206,9 +212,23 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:what|whom|who)\s+(?:did|does|do|has|have|had)\s+(.+?)\s+(\w+)(?:\s+(?:to|at|with|for|on|in))?$", ql)
     if m:
         return Question("patient", q, subject=m.group(1), action=m.group(2), shape=SHAPES["patient"])
-    m = re.match(r"when\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+?)\s+(\w+)(?:\s+(.+))?$", ql) or re.match(r"when\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+)()()$", ql)
+    m = re.match(r"when\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+)$", ql)
     if m:
-        return Question("time", q, subject=m.group(1), action=m.group(2) or "", patient=m.group(3) or "", shape=SHAPES["time"])
+        # the verb is the first token after the subject that looks like one: "when did world war ii end" →
+        # subject 'world war ii', action 'end'; "when did the us attack iran" → 'the us' / 'attack' / 'iran'
+        toks = m.group(1).split()
+        vi = next((i for i in range(1, len(toks)) if toks[i] in TIME_VERB_LEX or (toks[i].endswith("ed") and len(toks[i]) > 4)), None)
+        if vi is None:
+            return Question("time", q, subject=_alias(m.group(1)), shape=SHAPES["time"])
+        return Question("time", q, subject=_alias(" ".join(toks[:vi])), action=toks[vi], patient=_alias(" ".join(toks[vi + 1:])), shape=SHAPES["time"])
+    if not m:
+        # no auxiliary: "when ww2 finished", "when us attacked iran", "when did the war end" handled above
+        m = re.match(r"when\s+(?:the\s+)?(.+?)\s+(\w+(?:ed|t)|began|ended|finished|started|fell|died|won|lost|happened|occurred|collapsed|surrendered|exploded|erupted|launched|landed|opened|closed)(?:\s+(.+))?\??$", ql)
+    if m:
+        return Question("time", q, subject=_alias(m.group(1)), action=m.group(2) or "", patient=_alias(m.group(3) or ""), shape=SHAPES["time"])
+    m = re.match(r"^(.+?)\s+(?:end|ending|start|starting|beginning)\s+(?:date|year)\??$", ql)
+    if m:
+        return Question("time", q, subject=_alias(m.group(1)), action="end" if "end" in ql else "start", shape=SHAPES["time"])
     m = re.match(r"where\s+(?:did|does|do|was|were|is|are)\s+(.+?)(?:\s+(born|die|live|located|situated|found|founded|held|based))?$", ql)
     if m:
         return Question("place", q, subject=m.group(1), action=m.group(2) or "", shape=SHAPES["place"])

@@ -425,9 +425,95 @@ class Chat:
         cache[year] = [str(self.index.titles[i]) for _, i in rows]
         return cache[year]
 
+    TIME_VERBS = {"end": ["end", "ended", "ending", "ends", "finish", "finished", "over", "concluded", "conclusion", "surrender", "surrendered", "armistice", "ceasefire", "victory", "defeat", "lasted", "until"],
+                  "start": ["start", "started", "begin", "began", "beginning", "outbreak", "broke", "declared", "invasion", "invaded", "launched", "founded", "established", "opened"],
+                  "attack": ["attack", "attacked", "attacks", "strike", "struck", "strikes", "bombed", "bombing", "airstrike", "airstrikes", "invaded", "invasion", "raid", "fired"],
+                  "die": ["died", "death", "dead", "killed", "assassinated"], "born": ["born", "birth"], "win": ["won", "victory", "winner"], "lose": ["lost", "defeat", "defeated"],
+                  "fall": ["fell", "fall", "collapse", "collapsed"], "happen": ["happened", "occurred", "took place"], "land": ["landed", "landing"], "sign": ["signed", "signing", "treaty"]}
+
+    def _time_words(self, verb):
+        v = (verb or "").lower()
+        for k, ws in self.TIME_VERBS.items():
+            if v == k or v in ws or v.rstrip("ed") == k or v.rstrip("s") in ws:
+                return set(ws)
+        return {v, v.rstrip("ed"), v + "ed", v + "d"} if v else set()
+
+    def time_answer(self, u):
+        """'when ww2 finished', 'when us attacked iran': the subject's article (or, with two parties, passages that
+        name both) → the sentence that carries a year and the event verb (or its synonyms). Returns (passage, why) or None."""
+        import re as _re
+        from .facts import SENT
+        subj, verb, pat = (u.subject or "").strip(), u.action or "", (u.patient or "").strip()
+        vw = self._time_words(verb)
+        YEAR = _re.compile(r"\b(?:1[0-9]|20)\d\d\b")
+        def best_sentence(text):
+            best = None
+            for sent in SENT.split(text):
+                sl = sent.lower()
+                if not YEAR.search(sent):
+                    continue
+                score = (2 if any(w in sl for w in vw) else 0) + (1 if pat and pat.lower() in sl else 0) + (1 if subj and subj.lower().split()[-1] in sl else 0)
+                if best is None or score > best[0]:
+                    best = (score, sent.strip())
+            return best
+        # 1) the subject's own article(s): walk its passages
+        for name in ([subj] if subj else []) + ([pat] if pat else []):
+            hit = self.by_title(name) if self._title.get(name.lower()) is not None else None
+            if not hit and name:
+                cands = self.title_candidates(name) if hasattr(self, "title_candidates") else []
+                hit = self.by_title(str(self.index.titles[cands[0]])) if cands else None
+            if not hit:
+                continue
+            best = None; best_p = None
+            for p in self.article_passages(str(hit["title"]), limit=80):
+                b = best_sentence(p["text"])
+                if b and (best is None or b[0] > best[0]):
+                    best, best_p = b, p
+                    if b[0] >= 3:
+                        break
+            if best and best[0] >= 1:
+                out = dict(best_p); out["text"] = best[1]; out["score"] = 95.0
+                return out, f"'{hit['title']}' — the sentence with the date and '{verb or 'the event'}'"
+        # 2) no article: passages that name all parties, the verb and a year
+        terms = " ".join(x for x in (subj, verb, pat) if x)
+        for sc, i in self.index.search(terms, k=12):
+            p = self.index.passage(i)
+            tl = p["text"].lower()
+            if subj and subj.lower().split()[-1] not in tl:
+                continue
+            if pat and pat.lower().split()[-1] not in tl:
+                continue
+            b = best_sentence(p["text"])
+            if b and b[0] >= 2:
+                out = dict(p); out["text"] = b[1]; out["index"] = i; out["score"] = float(sc)
+                return out, "passage naming all parties with the event and a date"
+        return None
+
+    def article_passages(self, title, limit=80):
+        """All passages stored under a title (its run in each shard), in order."""
+        titles = getattr(self.index, "titles", None)
+        if titles is None:
+            return []
+        out = []
+        for i in self.bm25.title_matches(title) if hasattr(self.bm25, "title_matches") else []:
+            if str(titles[i]).lower() != title.lower():
+                continue
+            j = i
+            while j > 0 and str(titles[j - 1]).lower() == title.lower():
+                j -= 1
+            k = j
+            while k < len(titles) and str(titles[k]).lower() == title.lower() and len(out) < limit:
+                p = self.index.passage(k); p["index"] = k; out.append(p); k += 1
+            break
+        return out
+
     def _route_rest(self, u, q):
         o = self.opts
         attr = (u.extra or {}).get("attribute")
+        if u.type == "time" and (u.subject or u.patient):
+            got = self.time_answer(u)
+            if got:
+                return u, got[0], got[1]
         if attr == "events" and u.subject and re.fullmatch(r"(?:1[0-9]|20)\d\d", u.subject.strip()):
             # "events in 1990": the year article, then its '1990 in …' articles. The general index holds leads only,
             # so the dated events list lives in the year article's body (a full-text shard or a module); without it
@@ -681,7 +767,7 @@ class Chat:
     def instances(self, cls, purpose="", k=300, limit=5):
         """Articles whose lead says 'X is a <class> … (for) <purpose>': the reverse of is_a. Class and purpose words are
         expanded with WordNet synonyms; results ranked by prominence."""
-        from .facts import first_sentence
+        from .facts import SENT, first_sentence
         from ..retrieval import analyze
         cls_words = [w for w in re.findall(r"[a-z]+", cls.lower()) if w not in ("the", "a", "an", "some", "of", "for", "to", "and", "or", "most", "popular", "main", "best")]
         cls_words = [w[:-1] if w.endswith("s") and len(w) > 4 else w for w in cls_words]
