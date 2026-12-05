@@ -1,10 +1,15 @@
 @echo off
 if not "%~1"=="inner" (
+  REM retire earlier launcher windows first: their restart loops would otherwise revive the old server
+  taskkill /F /T /FI "WINDOWTITLE eq gramlab setup*" >nul 2>&1
   start "gramlab setup" cmd /k ""%~f0" inner %~1 %~2"
   exit /b
 )
 setlocal EnableDelayedExpansion
 if not exist "%USERPROFILE%\gramlab-data" mkdir "%USERPROFILE%\gramlab-data"
+REM this launch's id: a later launch overwrites it, and this window's restart loop then stops instead of competing
+set MYID=%RANDOM%%RANDOM%
+echo !MYID!> "%USERPROFILE%\gramlab-data\launcher.id"
 REM stop a previous server first (it holds the log file and port 8765)
 for /f "tokens=5" %%p in ('netstat -ano ^| findstr ":8765 " ^| findstr LISTENING') do taskkill /f /pid %%p >nul 2>&1
 set LOG=%USERPROFILE%\gramlab-data\gramlab.log
@@ -173,6 +178,11 @@ echo app start %DATE% %TIME% >> "%LOG%"
 set RC=!ERRORLEVEL!
 echo app exit code !RC! %DATE% %TIME% >> "%LOG%"
 if "!RC!"=="0" goto done
+set /p CURID=<"%USERPROFILE%\gramlab-data\launcher.id"
+if not "!CURID!"=="!MYID!" (
+  echo a newer gramlab launch took over - this window is done.
+  goto done
+)
 REM a crash (MemoryError, a bad shard, …): restart up to 5 times, 15 s apart; the trace is in the log and gramlab-crash.log
 set /a CRASHES+=1
 if !CRASHES! GTR 5 (
