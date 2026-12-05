@@ -770,8 +770,9 @@ class Chat:
         """'difference between X and Y': each side's own article (definition sentence), what they have in common (the
         is-a head of each definition), and the sentences in either article that set one against the other."""
         from .questions import Question
-        from .facts import first_sentence, sentences as fsents
+        from .facts import first_sentence, SENT
         from ..retrieval import clean_title
+        fsents = lambda txt: [x.strip() for x in SENT.split(txt.strip()) if x.strip()]
         sides = []
         for name in (u.subject, u.patient):
             uu = Question("definition", f"what is {name}", subject=name)
