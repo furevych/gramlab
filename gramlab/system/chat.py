@@ -284,7 +284,7 @@ class Chat:
         pat = re.compile(r"\(\s*(?:the\s+)?" + re.escape(a) + r"s?\s*[;,)]")
         prom = getattr(self.bm25, "prominence", lambda t: 0)
         hits = []
-        for sc, j in self.bm25.search(a, k=80):
+        for sc, j in self.bm25.search(a, k=300 if all_hits else 80):
             p = self.index.passage(j)
             t = str(p["title"])
             words = re.findall(r"[A-Za-z][\w']*", t)              # hyphens split: Neuro-linguistic programming → N L P
@@ -783,10 +783,25 @@ class Chat:
             if t in seen:
                 return
             seen.add(t); out.append((p, how))
-        if self._title.get(name.lower().strip()) is not None:
-            add(self.by_title(name), "title")
+        names = [name.lower().strip()]
+        if names[0].endswith("s") and len(names[0]) > 3 and self._title.get(names[0][:-1]) is not None:
+            names.append(names[0][:-1])                       # stocks → Stock, bonds → Bond
+        for nm in names:
+            if self._title.get(nm) is not None:
+                add(self.by_title(nm), "title")
         for p in (self.by_acronym(name, all_hits=True) or [])[:limit]:
-            add(p, f"acronym expansion")
+            add(p, "acronym expansion")
+        # disambiguated titles of the same name: "Stock (finance)", "Bond (finance)", "Mercury (planet)"
+        if hasattr(self.bm25, "title_matches"):
+            titles = getattr(self.index, "titles", None)
+            for nm in names:
+                k = 0
+                for i in self.bm25.title_matches(nm):
+                    t = str(titles[i]) if titles is not None else ""
+                    if t and clean_title(t).lower() == nm:
+                        add(self.by_title(t), "title (disambiguated)"); k += 1
+                    if k >= limit:
+                        break
         for p in self.by_name(name, limit=limit):
             add(p, "namesake")
         return out
@@ -810,7 +825,8 @@ class Chat:
                 for pb, hb, wb in bags[1]:
                     shared = wa & wb
                     # the thing itself (exact title, acronym expansion) beats a namesake; prominence breaks ties
-                    sc = len(shared) + sum(1.5 for h in (ha, hb) if h != "namesake") + 0.1 * (math.log1p(prom(pa["title"])) + math.log1p(prom(pb["title"])))
+                    sc = len(shared) + sum(1.5 for h in (ha, hb) if h != "namesake")
+                    sc -= sum(1.0 for h in (ha, hb) if h == "namesake")            # a namesake needs real overlap to win + 0.1 * (math.log1p(prom(pa["title"])) + math.log1p(prom(pb["title"])))
                     if best is None or sc > best[0]:
                         best = (sc, pa, ha, pb, hb, sorted(shared)[:6], len(shared))
         if best and best[6] >= 2:
