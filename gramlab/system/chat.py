@@ -538,15 +538,18 @@ class Chat:
         titles = getattr(self.index, "titles", None)
         if titles is None:
             return []
+        from ..retrieval import section_base
         out = []
+        tl = title.lower()
+        same = lambda t: section_base(str(t)).lower() == tl          # "X — History" belongs to X's run
         for i in self.bm25.title_matches(title) if hasattr(self.bm25, "title_matches") else []:
-            if str(titles[i]).lower() != title.lower():
+            if not same(titles[i]):
                 continue
             j = i
-            while j > 0 and str(titles[j - 1]).lower() == title.lower():
+            while j > 0 and same(titles[j - 1]):
                 j -= 1
             k = j
-            while k < len(titles) and str(titles[k]).lower() == title.lower() and len(out) < limit:
+            while k < len(titles) and same(titles[k]) and len(out) < limit:
                 p = self.index.passage(k); p["index"] = k; out.append(p); k += 1
             break
         return out
@@ -787,21 +790,23 @@ class Chat:
         heads, lines, titles, defs = [], [], [], []
         for name, hit, why in sides:
             t = clean_title(str(hit["title"])); titles.append(t)
-            body = " ".join(x.get("text", "") for x in (self.article_passages(str(hit["title"]), limit=30) or [hit]))
-            d = first_sentence(hit["text"]); defs.append((t, d, body))
-            m = re.search(r"\b(?:is|are|was|were)\s+(?:a|an|the)?\s*([a-z][a-z\- ]{2,60}?)(?:\s+(?:that|which|who|used|developed|of|in|for|,)|\.)", d, re.I)
-            heads.append(m.group(1).strip().lower() if m else "")
+            arts = self.article_passages(str(hit["title"]), limit=40) or [hit]
+            body = " ".join(x.get("text", "") for x in arts)
+            d = first_sentence(arts[0].get("text", hit["text"]), limit=400); defs.append((t, d, body))
+            m = re.search(r"\b(?:is|are|was|were)\s+(?:a|an|the)?\s*([a-z][a-z\- ,]{2,120}?)(?:\s+(?:that|which|who|whose|concerned|used|developed|designed|named|located|based)\b|[.;:]|$)", d, re.I)
+            heads.append(re.sub(r"\s+", " ", m.group(1)).strip(" ,").lower() if m else "")
             lines.append(f"{t}: {d}")
         common = ""
         if heads[0] and heads[1]:
-            a, b = set(heads[0].split()), set(heads[1].split())
-            shared = [w for w in heads[0].split() if w in b and len(w) > 3]
+            stop = {"the", "and", "of", "in", "for", "with", "that", "which", "from", "into", "study", "type", "kind", "form"}
+            wa = [w for w in re.findall(r"[a-z][a-z-]+", heads[0]) if w not in stop]; wb = set(w for w in re.findall(r"[a-z][a-z-]+", heads[1]) if w not in stop)
+            shared = [w for w in wa if w in wb]
             if heads[0] == heads[1]:
                 common = f"Both are {heads[0]}s." if not heads[0].endswith("s") else f"Both are {heads[0]}."
             elif shared:
-                common = f"Both are kinds of {' '.join(shared)} ({titles[0]}: {heads[0]}; {titles[1]}: {heads[1]})."
+                common = f"Common ground: {' '.join(shared)} — {titles[0]} is {heads[0]}; {titles[1]} is {heads[1]}."
             else:
-                common = f"{titles[0]} is {heads[0]}; {titles[1]} is {heads[1]}."
+                common = f"Different kinds of thing: {titles[0]} is {heads[0]}; {titles[1]} is {heads[1]}."
         # sentences that mention the other side, contrast cues first
         contrasts = []
         for i, (t, d, body) in enumerate(defs):
