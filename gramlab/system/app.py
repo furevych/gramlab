@@ -167,6 +167,15 @@ class Handler(BaseHTTPRequestHandler):
                     with STATE["ask_lock"]:
                         pool = chat.by_name(u.subject, limit=int(body.get("limit", 10)))
                     out["by_name"] = [{"title": p["title"], "bio": bio_score(p["text"]), "head": p["text"][:160]} for p in pool]
+                    with STATE["ask_lock"]:
+                        acr = chat.by_acronym(u.subject, all_hits=True) if len(u.subject.strip()) <= 6 else []
+                        out["by_acronym"] = [str(p["title"]) for p in (acr or [])]
+                        if (u.extra or {}).get("context"):
+                            try:
+                                hit, why = chat.by_context(u.subject, u.extra["context"])
+                                out["by_context"] = {"title": hit and str(hit["title"]), "why": why}
+                            except Exception as e:
+                                out["by_context"] = {"error": repr(e)}
                     out["exact_title"] = chat._title.get(u.subject.lower().strip())
                 return self._send(200, out)
             if self.path == "/api/scan":

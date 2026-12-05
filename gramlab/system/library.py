@@ -86,6 +86,10 @@ def fetch_debug(url: str):
             out["title"] = t; out["clean_words"] = len(text.split()); out["head"] = text[:400]
         except Exception as e:
             out["clean_error"] = str(e); out["raw_head"] = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))[:400]
+            try:
+                out["stages"] = clean_html(html)[2]
+            except Exception as e2:
+                out["stages_error"] = str(e2)
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {e}"
     return out
@@ -129,39 +133,73 @@ def fetch_url(url: str, max_words: int = 6000):
     tm = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
     title = re.sub(r"\s+", " ", _unescape(tm.group(1))).strip() if tm else url
     title = re.split(r"\s+[|–—-]\s+", title)[0].strip() or url
-    body = re.sub(r"<!--.*?-->", " ", html, flags=re.S)
-    for tag in ("script", "style", "noscript", "template", "svg", "iframe", "form", "nav", "header", "footer", "aside"):
-        body = re.sub(r"<" + tag + r"\b[^>]*>[\s\S]*?</" + tag + r"\s*>", " ", body, flags=re.I)
-    body = re.sub(r"<script\b[^>]*/>", " ", body, flags=re.I)
-    # prefer the main content container when the page marks one and it holds most of the text
-    whole_len = len(re.sub(r"<[^>]+>", " ", body))
-    mm = re.search(r"<(article|main)\b[^>]*>([\s\S]*?)</\1\s*>", body, re.I)
-    if mm and len(re.sub(r"<[^>]+>", " ", mm.group(2))) > max(800, 0.3 * whole_len):
-        body = mm.group(2)
-    body = re.sub(r"<br\s*/?>|</p>|</div>|</h\d>|</li>|</tr>|</section>", "\n", body, flags=re.I)
+    text, words, _stages = clean_html(html)
+    if len(words) < 40:
+        raise ValueError("the page has no readable text (login wall, script-rendered page, or an image/PDF link) — paste the text instead")
+    return title, " ".join(words[:max_words]), url
+
+
+def _strip_tags(body: str) -> str:
+    body = re.sub(r"<br\s*/?>|</p>|</div>|</h\d>|</li>|</tr>|</section>|</blockquote>|</dd>|</dt>", "\n", body, flags=re.I)
     body = re.sub(r"<td[^>]*>|<th[^>]*>", " | ", body, flags=re.I)
-    text = _unescape(re.sub(r"<[^>]+>", " ", body))
+    return _unescape(re.sub(r"<[^>]+>", " ", body))
+
+
+def _readable_lines(text: str, loose: bool = False):
     lines = []
     for ln in text.splitlines():
         ln = re.sub(r"[ \t]+", " ", ln).strip()
         if not ln:
             continue
         words = ln.split()
+        if loose:
+            if len(words) >= 3:
+                lines.append(ln)
+            continue
         if len(words) < 6 and not re.search(r"\d", ln):
             continue                                            # menus, link lists, labels
         if re.search(r"cookie|privacy policy|all rights reserved|sign in|subscribe|read more|share this|advertisement", ln, re.I) and len(words) < 25:
             continue
+        if re.search(r"[{};]\s*$|\bfunction\s*\(|\bvar\s+\w+\s*=|window\.|document\.", ln) and len(words) < 60:
+            continue                                            # a script that leaked through a broken tag
         lines.append(ln)
-    text = "\n".join(lines)
-    words = text.split()
+    return lines
+
+
+def clean_html(html: str):
+    """HTML → (text, words, stages). Scripts and styles go first (a '<!--' inside a script used to swallow the closing
+    tag and leak code into the text), then comments and chrome; the main container is used when it holds most of
+    the text, and each stage falls back to the next when it yields too little."""
+    stages = {}
+    body = html
+    for tag in ("script", "style", "noscript", "template", "svg", "iframe", "form"):
+        body = re.sub(r"<" + tag + r"\b[^>]*>[\s\S]*?</" + tag + r"\s*>", " ", body, flags=re.I)
+    body = re.sub(r"<script\b[^>]*/>", " ", body, flags=re.I)
+    body = re.sub(r"<!--[\s\S]*?-->", " ", body)
+    for tag in ("nav", "header", "footer", "aside"):
+        body = re.sub(r"<" + tag + r"\b[^>]*>[\s\S]*?</" + tag + r"\s*>", " ", body, flags=re.I)
+    whole = body
+    stages["whole_words"] = len(_strip_tags(whole).split())
+    candidates = []
+    for mm in re.finditer(r"<(article|main)\b[^>]*>([\s\S]*?)</\1\s*>", body, re.I):
+        candidates.append(mm.group(2))
+    # the largest main/article block, if it carries at least 30% of the text
+    candidates.sort(key=lambda b: -len(_strip_tags(b)))
+    tries = []
+    if candidates and len(_strip_tags(candidates[0]).split()) > max(100, 0.3 * stages["whole_words"]):
+        tries.append(("main", candidates[0]))
+    tries.append(("body", whole))
+    text, words = "", []
+    for name, b in tries:
+        lines = _readable_lines(_strip_tags(b))
+        stages[name] = len(" ".join(lines).split())
+        if stages[name] >= 40:
+            text = "\n".join(lines); words = text.split(); break
     if len(words) < 40:
-        # looser pass: keep any line with 3+ words (tables, short paragraphs), still without menus of one or two words
-        lines = [re.sub(r"[ \t]+", " ", ln).strip() for ln in _unescape(re.sub(r"<[^>]+>", " ", body)).splitlines()]
-        lines = [ln for ln in lines if len(ln.split()) >= 3]
+        lines = _readable_lines(_strip_tags(whole), loose=True)
+        stages["loose"] = len(" ".join(lines).split())
         text = "\n".join(lines); words = text.split()
-    if len(words) < 40:
-        raise ValueError("the page has no readable text (login wall, script-rendered page, or an image/PDF link) — paste the text instead")
-    return title, " ".join(words[:max_words]), url
+    return text, words, stages
 
 
 def _unescape(t):
