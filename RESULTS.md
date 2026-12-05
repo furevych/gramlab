@@ -1489,3 +1489,14 @@ held-out AUC 0.796, but top-3 ROUGE-1 recall vs the lead 0.206 — below first-3
 select heuristic (0.210); random 0.184. The ratio label rewards short generic sentences (idf_sum −3.2, len −3.2 are
 the largest weights). Run 2: greedy-oracle labels (the 3 sentences that together recover most of the lead), idf
 pruned to 150k terms (pickle 26 MB → ~3 MB).
+
+## 2026-12-04 — summarizer run 2, collector second pass, finance scan
+Summarizer v2 (greedy-oracle labels): top-3 ROUGE-1 recall vs the lead **0.273** — first-3 0.221, select 0.210,
+random 0.184 (run 1: 0.206). AUC 0.746, model 3 MB (idf pruned); the pkl is in the Kaggle output of the private
+notebook; the app uses the hand prior until it is fetched. Collector: the 400-page run ended in Long Island villages
+and school districts; added hard rules (exclude on the title/opening, must-mention, a title rule: the title must carry
+a topic word or a must phrase) and re-judge that reconsiders demoted pages; after the rules 404 stored pages → ~120
+kept, restarted with a 900-page budget. Finance scan set added (`/api/scan {"set":"finance"}`): on the modules
+article-right 0.83, answer-right 0.75, chart-data 0.92; the misses fixed on the spot were "who is the ceo of X"
+(parsed as a person named "the ceo of X") and "<series> in <year>"; the latest fiscal-year record now answers
+non-numeric attributes too ("ceo of nvidia corp" → FY2025). Deck: a week-2 results slide added.
