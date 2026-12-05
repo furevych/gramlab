@@ -1500,3 +1500,10 @@ kept, restarted with a 900-page budget. Finance scan set added (`/api/scan {"set
 article-right 0.83, answer-right 0.75, chart-data 0.92; the misses fixed on the spot were "who is the ceo of X"
 (parsed as a person named "the ceo of X") and "<series> in <year>"; the latest fiscal-year record now answers
 non-numeric attributes too ("ceo of nvidia corp" → FY2025). Deck: a week-2 results slide added.
+
+## Checkpoint v0.3-summarizer — 2026-12-05 (commit 1e796aa, branch `backup/v0.3-summarizer`)
+
+Frozen state before the argument-frame summarizer: role-based extract + rule-based condense (§11, §11a), project
+collector (nyc-housing, 213 pages), finance series/indicator sheet, upload of modules, launcher auto-restart.
+Restore: `git checkout backup/v0.3-summarizer` (code) — data lives in `gramlab-data\` and is untouched by code changes;
+the summarizer weights of this checkpoint are `gramlab-data\models\summarizer.pkl` (3,002,965 bytes, Kaggle run 2).
