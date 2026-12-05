@@ -187,9 +187,11 @@ class Project:
         if not ok:
             pos *= 0.15
         low = text.lower()
-        # hard rules you set: words/phrases that disqualify a page (school district, village, strike …) and phrases of
-        # which at least one must appear (New York City, Manhattan, Brooklyn …)
-        if any(x and x.lower() in low for x in self.state.get("exclude", [])):
+        # hard rules you set: exclude words disqualify a page when they are in its *title or opening* (what the page is
+        # about — "Greenwich Village" deep in a housing article is not a reason to drop it); must-mention phrases must
+        # appear anywhere
+        head = low[:400]
+        if any(x and x.lower() in head for x in self.state.get("exclude", [])):
             return {"score": 0.0, "hits": [], "excluded": True}
         must = [x for x in self.state.get("must", []) if x]
         if must and not any(x.lower() in low for x in must):
@@ -472,20 +474,26 @@ class Project:
         """Re-score every stored record with the current gate; records below the threshold move to
         <project>/demoted.jsonl (kept, not indexed) and the shard is rebuilt. Used after a gate change."""
         recs = self.records()
+        dem_path = self.dir / "demoted.jsonl"
+        demoted_old = [json.loads(l) for l in open(dem_path, encoding="utf-8") if l.strip()] if dem_path.exists() else []
+        seen, pool = set(), []
+        for r in recs + demoted_old:                              # demoted pages are judged again too: a rule change can bring them back
+            if r.get("source") in seen:
+                continue
+            seen.add(r.get("source")); pool.append({k: v for k, v in r.items() if k not in ("demoted_score", "demoted")})
         keep, drop = [], []
-        for r in recs:
+        for r in pool:
             sc = self.gate_text(r.get("title", "") + " " + r.get("text", "")[:4000])["score"]
             (keep if sc >= self.state["threshold"] or r.get("by_hand") else drop).append((sc, r))
         p = self.mod_dir / f"{self.name}.jsonl"
         with open(p, "w", encoding="utf-8") as f:
             for _, r in keep:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
-        if drop:
-            with open(self.dir / "demoted.jsonl", "a", encoding="utf-8") as f:
-                for sc, r in drop:
-                    f.write(json.dumps({**r, "demoted_score": sc, "demoted": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False) + "\n")
+        with open(dem_path, "w", encoding="utf-8") as f:
+            for sc, r in drop:
+                f.write(json.dumps({**r, "demoted_score": sc, "demoted": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False) + "\n")
         self.state["accepted"] = len(keep)
-        self.log(f"re-judged {len(recs)} records with the current gate: kept {len(keep)}, demoted {len(drop)}")
+        self.log(f"re-judged {len(pool)} pages with the current gate: kept {len(keep)}, demoted {len(drop)}")
         self.save()
         self.build()
         return {"kept": len(keep), "demoted": [r["title"] for _, r in drop]}
