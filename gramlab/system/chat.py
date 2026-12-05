@@ -284,7 +284,7 @@ class Chat:
         pat = re.compile(r"\(\s*(?:the\s+)?" + re.escape(a) + r"s?\s*[;,)]")
         prom = getattr(self.bm25, "prominence", lambda t: 0)
         hits = []
-        for sc, j in self.bm25.search(a, k=300 if all_hits else 80):
+        for sc, j in self.bm25.search(a, k=1200 if all_hits else 80):
             p = self.index.passage(j)
             t = str(p["title"])
             words = re.findall(r"[A-Za-z][\w']*", t)              # hyphens split: Neuro-linguistic programming → N L P
@@ -838,16 +838,20 @@ class Chat:
                     overlap = sum(rarity(w) for w in shared)
                     # the thing itself (exact title, acronym expansion) beats a namesake; prominence (how often the
                     # title is mentioned across the index) weighs in, so two obscure albums lose to the two memories
-                    sc = overlap + sum(1.0 for h in (ha, hb) if h != "namesake") - sum(1.0 for h in (ha, hb) if h == "namesake") + 0.6 * (ra + rb)
+                    # prominence counts only for the thing itself: a namesake's count is inflated by the bare word
+                    sc = overlap + sum(1.0 for h in (ha, hb) if h != "namesake") - sum(2.0 for h in (ha, hb) if h == "namesake") + 0.6 * ((ra if ha != "namesake" else 0) + (rb if hb != "namesake" else 0))
                     if best is None or sc > best[0]:
                         best = (sc, pa, ha, pb, hb, sorted(shared, key=lambda w: -rarity(w))[:6], len(shared), round(overlap, 2))
-        if best and best[6] >= 2:
+        if best and (best[6] >= 2 or (best[7] >= 0.5 and best[2] != "namesake" and best[4] != "namesake")):
             sc, pa, ha, pb, hb, shared, _, ov = best
             why = f"senses chosen to fit each other (leads share: {', '.join(shared)}; overlap {ov}, prominence {prom(pa['title']):,}/{prom(pb['title']):,})"
             return [(a, pa, f"{ha}; {why}"), (b, pb, f"{hb}; {why}")]
         sides = []
         for name in (a, b):
-            uu = Question("definition", f"what is {name}", subject=name)
+            nm = name.lower().strip()
+            if nm.endswith("s") and len(nm) > 3 and self._title.get(nm[:-1]) is not None and self._title.get(nm) is None:
+                nm = nm[:-1]                                   # bonds → Bond when only the singular is an article
+            uu = Question("definition", f"what is {nm}", subject=nm)
             try:
                 _, hit, why = self.route_subject(uu)
             except Exception:
