@@ -20,6 +20,7 @@ statistics, government, central-bank and regulator sites by default — add your
 from __future__ import annotations
 
 import json
+import os
 import math
 import re
 import threading
@@ -77,15 +78,45 @@ class Project:
                       "threshold": 0.18, "max_pages": 400, "vocab": {}, "negative": {}, "accepted": 0, "rejected": 0,
                       "fetched": 0, "created": time.strftime("%Y-%m-%d %H:%M"), "last": "", "log": []}
         if self.state_path.exists():
-            self.state.update(json.load(open(self.state_path, encoding="utf-8")))
+            self.state.update(self._load_state())
         self.frontier_path, self.visited_path = self.dir / "frontier.jsonl", self.dir / "visited.jsonl"
         self._last_hit = {}
         self._robots = {}
 
     # ------------------------------------------------------------------ persistence
+    _save_lock = threading.Lock()
+
+    def _load_state(self):
+        """project.json, or its last good copy if the file is damaged (a crash mid-write used to kill the collector)."""
+        for path in (self.state_path, self.state_path.with_suffix(".json.bak")):
+            try:
+                return json.load(open(path, encoding="utf-8"))
+            except FileNotFoundError:
+                continue
+            except Exception as e:
+                try:
+                    damaged = self.dir / f"project.damaged-{time.strftime('%Y%m%d-%H%M%S')}.json"
+                    if path == self.state_path and not damaged.exists():
+                        os.replace(path, damaged)
+                except Exception:
+                    pass
+                print(f"[project {self.name}] {path.name} unreadable ({e}); trying backup", flush=True)
+        return {}
+
     def save(self):
+        """Atomic: write a temp file, keep the previous version as .bak, then replace — a kill mid-write or two
+        threads saving at once can no longer leave a half-written project.json."""
         self.state["log"] = self.state["log"][-60:]
-        json.dump(self.state, open(self.state_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        with Project._save_lock:
+            tmp = self.state_path.with_suffix(".json.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.state, f, ensure_ascii=False, indent=1)
+            if self.state_path.exists():
+                try:
+                    os.replace(self.state_path, self.state_path.with_suffix(".json.bak"))
+                except Exception:
+                    pass
+            os.replace(tmp, self.state_path)
 
     def log(self, msg):
         self.state["log"].append(f"{time.strftime('%H:%M:%S')} {msg}")
@@ -581,7 +612,11 @@ class Runner:
     def _loop(self):
         while not self.stop:
             ran = False
-            for st in list_projects(self.d):
+            try:
+                projects = list_projects(self.d)
+            except Exception as e:          # one bad project file must not stop the collector for all of them
+                print(f"[runner] list_projects failed: {e}", flush=True); time.sleep(10); continue
+            for st in projects:
                 if not st["enabled"]:
                     continue
                 pr = Project(self.d, st["name"])
