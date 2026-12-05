@@ -792,16 +792,21 @@ class Chat:
         for p in (self.by_acronym(name, all_hits=True) or [])[:limit]:
             add(p, "acronym expansion")
         # disambiguated titles of the same name: "Stock (finance)", "Bond (finance)", "Mercury (planet)"
-        if hasattr(self.bm25, "title_matches"):
-            titles = getattr(self.index, "titles", None)
+        titles = getattr(self.index, "titles", None)
+        if hasattr(self.bm25, "title_coverage") and titles is not None:
+            from ..retrieval import analyze
+            prom = getattr(self.bm25, "prominence", lambda t: 0)
             for nm in names:
-                k = 0
-                for i in self.bm25.title_matches(nm):
-                    t = str(titles[i]) if titles is not None else ""
-                    if t and clean_title(t).lower() == nm:
-                        add(self.by_title(t), "title (disambiguated)"); k += 1
-                    if k >= limit:
-                        break
+                terms = [t for t in analyze(nm) if len(t) > 1]
+                if not terms:
+                    continue
+                cov = self.bm25.title_coverage(terms)
+                dis = [i for i, c in cov.items() if c >= 0.3 and str(titles[i]).lower().startswith(nm + " (")]
+                seen_t = set()
+                dis = [i for i in dis if not (str(titles[i]) in seen_t or seen_t.add(str(titles[i])))]
+                dis.sort(key=lambda i: -prom(str(titles[i])))
+                for i in dis[:limit]:
+                    add(self.by_title(str(titles[i])), "title (disambiguated)")
         for p in self.by_name(name, limit=limit):
             add(p, "namesake")
         return out
@@ -840,9 +845,10 @@ class Chat:
                     # title is mentioned across the index) weighs in, so two obscure albums lose to the two memories
                     # prominence counts only for the thing itself: a namesake's count is inflated by the bare word
                     sc = overlap + sum(1.0 for h in (ha, hb) if h != "namesake") - sum(2.0 for h in (ha, hb) if h == "namesake") + 0.6 * ((ra if ha != "namesake" else 0) + (rb if hb != "namesake" else 0))
-                    if best is None or sc > best[0]:
+                    qualifies = len(shared) >= 2 or (overlap >= 0.5 and ha != "namesake" and hb != "namesake")
+                    if qualifies and (best is None or sc > best[0]):
                         best = (sc, pa, ha, pb, hb, sorted(shared, key=lambda w: -rarity(w))[:6], len(shared), round(overlap, 2))
-        if best and (best[6] >= 2 or (best[7] >= 0.5 and best[2] != "namesake" and best[4] != "namesake")):
+        if best:
             sc, pa, ha, pb, hb, shared, _, ov = best
             why = f"senses chosen to fit each other (leads share: {', '.join(shared)}; overlap {ov}, prominence {prom(pa['title']):,}/{prom(pb['title']):,})"
             return [(a, pa, f"{ha}; {why}"), (b, pb, f"{hb}; {why}")]

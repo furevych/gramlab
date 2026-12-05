@@ -178,6 +178,9 @@ class Handler(BaseHTTPRequestHandler):
                             except Exception as e:
                                 probe[t] = {"error": repr(e)}
                         out["probe"] = probe
+                if u.type == "compare":
+                    with STATE["ask_lock"]:
+                        out["pools"] = {side: [(str(p["title"]), how) for p, how in chat._sense_pool(side)] for side in (u.subject, u.patient)}
                         if (u.extra or {}).get("context"):
                             try:
                                 dbg = []
