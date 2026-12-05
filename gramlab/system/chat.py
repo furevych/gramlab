@@ -322,14 +322,17 @@ class Chat:
             seen.add(t); cands.append(p)
         if not cands:
             return None, ""
+        # the main index holds one lead passage per article, so matching is on the lead: a context word counts when
+        # a word of the lead shares its stem (psychology ~ psychotherapy ~ psychological: first 6 letters)
+        stems = [c[:6] for c in ctx]
         scored = []
         for p in cands:
             t = str(p["title"])
             body = " ".join(x.get("text", "") for x in (self.article_passages(t, limit=20) or [p])).lower()
-            words = body.split()
+            words = re.findall(r"[a-z][a-z-]+", body)
             n = max(1, len(words))
-            hits = sum(body.count(c) for c in ctx)
-            title_hit = any(c in clean_title(t).lower() for c in ctx)
+            hits = sum(1 for w in words if any(w.startswith(st) for st in stems))
+            title_hit = any(any(w.startswith(st) for st in stems) for w in re.findall(r"[a-z][a-z-]+", clean_title(t).lower()))
             dens = hits / n * 1000
             scored.append((dens + (5 if title_hit else 0), hits, p, t))
         scored.sort(key=lambda x: -x[0])
@@ -338,7 +341,7 @@ class Chat:
             return None, ""
         p = dict(best[2]); p["text"] = cut_words(p["text"], self.max_words); p["score"] = 97.0
         runner = f"; next: {scored[1][3]} ({scored[1][1]} hits)" if len(scored) > 1 else ""
-        return p, f"sense by context — '{best[3]}' mentions {'/'.join(ctx)} {best[1]}× in its article{runner}"
+        return p, f"sense by context — '{best[3]}' has {best[1]} word(s) of the {'/'.join(ctx)} family in its lead{runner}"
 
     def route_subject(self, u):
         """who/what is X, tell me about X: exact title → prominent biography → namesake, with honest labels."""
