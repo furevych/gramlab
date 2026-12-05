@@ -172,13 +172,19 @@ class Chat:
             seen_titles.append(start)
             j, n = start, 0
             best = None
+            # does this run hold several records of the subject ('— FY2019' … '— FY2025')? then the latest statement wins
+            k, multi = start, False
+            while k < len(titles) and same(k) and k - start < 400:
+                if str(titles[k]) != t:
+                    multi = True; break
+                k += 1
             while j < len(titles) and same(j) and n < max(per_title, 80):
                 p = self.index.passage(j); n += 1
                 words = re.findall(r"[a-z0-9]+", p["text"].lower())
                 cue = _has(words, attr) or (attr == "used" and any(w in words for w in ("used", "treat", "treatment", "indicated", "prescribed")))
                 if cue and (NUMBER.search(p["text"]) or not need_number):
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 90.0; p["index"] = j
-                    if not need_number and str(titles[j]) == t:
+                    if not need_number and not multi:
                         return p                                  # one article: the first sentence that states it
                     # several dated records of the subject (one per fiscal year): the latest statement wins
                     yrs = [int(y) for y in re.findall(r"\b((?:19|20)\d\d)\b", p["text"])]
