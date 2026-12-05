@@ -241,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
                     for k in ("threshold", "delay", "max_pages"):
                         if body.get(k) not in (None, ""):
                             pr.state[k] = type(pr.state[k])(body[k])
-                    for k in ("exclude", "must"):
+                    for k in ("exclude", "must", "topic_words"):
                         v = body.get(k)
                         if v is not None:
                             if isinstance(v, str):
@@ -531,6 +531,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <div class="ask"><input type="text" id="pj_name" placeholder="project name, e.g. nyc-housing" size="18"><input type="text" id="pj_seeds" placeholder="seeds: new york real estate - nyc housing - inheritance tax rates 2026 - taxes new york"><button id="pj_create">Create / add seeds</button></div>
   <div class="ask"><input type="text" id="pj_domains" placeholder="extra allowed domains (optional): nyc.gov tax.ny.gov furmancenter.org"><input type="number" id="pj_threshold" placeholder="threshold 0.18" step="0.01" style="width:110px"><input type="number" id="pj_delay" placeholder="delay s" style="width:80px"><input type="number" id="pj_max" placeholder="max pages" style="width:90px"></div>
   <div class="ask"><input type="text" id="pj_exclude" placeholder="exclude — a page with any of these is dropped: school district, village, hamlet, strike, election"><input type="text" id="pj_must" placeholder="must mention one of: New York City, Manhattan, Brooklyn, Queens, Bronx, Staten Island"></div>
+  <div class="ask"><input type="text" id="pj_topic" placeholder="topic words a page TITLE may carry (besides the seeds' own): rent, landlord, tenant, property, zoning, mortgage, apartment, estate, levy"></div>
   <div id="pj_list" class="mut">…</div>
  </section>
  <section id="charts">
@@ -639,7 +640,7 @@ async function pjList(){try{const r=await post('/api/projects',{action:'list'});
   if(a==='up'||a==='down'){await post('/api/projects',{action:'feedback',name:n,url:b.dataset.u,good:a==='up'});}
   else{b.textContent='…';await post('/api/projects',{action:a,name:n});}
   pjList();});}catch(e){$('#pj_list').textContent=String(e);}}
-async function pjCreate(){const name=$('#pj_name').value.trim();if(!name)return;const body={action:'create',name,seeds:$('#pj_seeds').value,domains:$('#pj_domains').value,threshold:$('#pj_threshold').value||null,delay:$('#pj_delay').value||null,max_pages:$('#pj_max').value||null};if($('#pj_exclude').value.trim())body.exclude=$('#pj_exclude').value;if($('#pj_must').value.trim())body.must=$('#pj_must').value;const r=await post('/api/projects',body);if(r.error)alert(r.error);$('#pj_seeds').value='';pjList();}
+async function pjCreate(){const name=$('#pj_name').value.trim();if(!name)return;const body={action:'create',name,seeds:$('#pj_seeds').value,domains:$('#pj_domains').value,threshold:$('#pj_threshold').value||null,delay:$('#pj_delay').value||null,max_pages:$('#pj_max').value||null};if($('#pj_exclude').value.trim())body.exclude=$('#pj_exclude').value;if($('#pj_must').value.trim())body.must=$('#pj_must').value;if($('#pj_topic').value.trim())body.topic_words=$('#pj_topic').value;const r=await post('/api/projects',body);if(r.error)alert(r.error);$('#pj_seeds').value='';pjList();}
 setInterval(()=>{if(document.querySelector('#projects.on'))pjList();},15000);
 async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'});let h='';
  h+=(r.facts||[]).map(f=>`<div>${f.superseded?'<s>':''}${esc(f.text)}${f.superseded?'</s>':''} <small>(${esc(f.status)}, tier ${f.tier}${f.year?', '+f.year:''}${f.source?', <a href="'+esc(f.source)+'">source</a>':''})</small> <button data-x="${esc(f.text)}">forget</button></div>`).join('')||'<div>no facts yet</div>';

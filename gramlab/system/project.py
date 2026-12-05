@@ -73,7 +73,7 @@ class Project:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.mod_dir = self.d / "modules" / self.name
         self.state_path = self.dir / "project.json"
-        self.state = {"name": self.name, "seeds": [], "exclude": [], "must": [], "domains": list(DEFAULT_DOMAINS), "enabled": False, "delay": 10,
+        self.state = {"name": self.name, "seeds": [], "exclude": [], "must": [], "topic_words": [], "title_rule": True, "domains": list(DEFAULT_DOMAINS), "enabled": False, "delay": 10,
                       "threshold": 0.18, "max_pages": 400, "vocab": {}, "negative": {}, "accepted": 0, "rejected": 0,
                       "fetched": 0, "created": time.strftime("%Y-%m-%d %H:%M"), "last": "", "log": []}
         if self.state_path.exists():
@@ -158,7 +158,22 @@ class Project:
             v[w] += float(x)
         return v
 
-    def gate_text(self, text: str):
+    def title_ok(self, title: str) -> bool:
+        """What the page is *about* must be on topic: its title carries a topic word (seed words that are not the
+        shared place words, plus the `topic_words` you add: rent, landlord, property, zoning …) or a must-mention
+        phrase. 'Middletown, New York' fails; 'Rent regulation in New York' and 'Article 7A of the NYC housing code' pass."""
+        tl = (title or "").lower()
+        if not tl:
+            return True
+        seeds = self.state["seeds"]
+        counts = Counter(w for sd in seeds for w in set(words(sd)))
+        topic = {w for w, c in counts.items() if c == 1} | {w.lower() for w in self.state.get("topic_words", [])}
+        tw = set(words(tl)) | {t.rstrip("s") for t in words(tl)}
+        if any(w in tw or w.rstrip("s") in tw for w in topic):
+            return True
+        return any(m.lower() in tl for m in self.state.get("must", []) if m)
+
+    def gate_text(self, text: str, title: str = None):
         """Relevance of a text: weighted overlap with the project vocabulary (bigrams count double), minus negatives,
         normalised by the vocabulary mass — 0..1-ish; the threshold decides."""
         v = self.vocab()
@@ -193,6 +208,8 @@ class Project:
         head = low[:400]
         if any(x and x.lower() in head for x in self.state.get("exclude", [])):
             return {"score": 0.0, "hits": [], "excluded": True}
+        if title is not None and self.state.get("title_rule", True) and not self.title_ok(title):
+            return {"score": 0.0, "hits": [], "off_topic_title": True}
         must = [x for x in self.state.get("must", []) if x]
         if must and not any(x.lower() in low for x in must):
             return {"score": 0.0, "hits": [], "must_missing": True}
@@ -401,7 +418,7 @@ class Project:
             self.save()
             return {"url": url, "error": str(e)}
         self.state["fetched"] += 1
-        g = self.gate_text(title + " " + text[:4000])
+        g = self.gate_text(title + " " + text[:4000], title=title)
         if g["score"] >= self.state["threshold"]:
             # duplicates: the same text reached by another address, a mirror, or a page that only repeats what is
             # already stored is kept as a *confirmation* of the record it overlaps, never as a second record —
@@ -483,7 +500,7 @@ class Project:
             seen.add(r.get("source")); pool.append({k: v for k, v in r.items() if k not in ("demoted_score", "demoted")})
         keep, drop = [], []
         for r in pool:
-            sc = self.gate_text(r.get("title", "") + " " + r.get("text", "")[:4000])["score"]
+            sc = self.gate_text(r.get("title", "") + " " + r.get("text", "")[:4000], title=r.get("title", ""))["score"]
             (keep if sc >= self.state["threshold"] or r.get("by_hand") else drop).append((sc, r))
         p = self.mod_dir / f"{self.name}.jsonl"
         with open(p, "w", encoding="utf-8") as f:
@@ -525,7 +542,7 @@ class Project:
         if p.exists():
             recs = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
         vocab = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:25]
-        return {"name": self.name, "seeds": self.state["seeds"], "exclude": self.state.get("exclude", []), "must": self.state.get("must", []), "enabled": self.state["enabled"], "threshold": self.state["threshold"], "delay": self.state["delay"],
+        return {"name": self.name, "seeds": self.state["seeds"], "exclude": self.state.get("exclude", []), "must": self.state.get("must", []), "topic_words": self.state.get("topic_words", []), "enabled": self.state["enabled"], "threshold": self.state["threshold"], "delay": self.state["delay"],
                 "accepted": self.state["accepted"], "rejected": self.state["rejected"], "fetched": self.state["fetched"], "frontier": len(fr),
                 "next": [{"title": f.get("title"), "score": f.get("score"), "url": f["url"]} for f in sorted(fr, key=lambda x: -x.get("score", 0))[:8]],
                 "pages": [{"title": r["title"], "url": r["source"], "tier": r["tier"], "words": len(r["text"].split()), "date": r["date"]} for r in recs[-30:]][::-1],
