@@ -79,6 +79,12 @@ if not exist "%USERPROFILE%\gramlab\gramlab\system\app.py" (
   exit /b 1
 )
 echo repo ok >> "%LOG%"
+REM keep the Desktop copy of this launcher current (takes effect on the next launch; a batch file cannot be swapped while it runs)
+if /i not "%~f0"=="%USERPROFILE%\gramlab\scripts\gramlab-windows.bat" (
+  fc /b "%~f0" "%USERPROFILE%\gramlab\scripts\gramlab-windows.bat" >nul 2>&1 || (
+    copy /y "%USERPROFILE%\gramlab\scripts\gramlab-windows.bat" "%~f0" >nul 2>&1 && echo launcher updated - the new version runs from the next launch
+  )
+)
 
 REM ---------- 4. Packages (own virtual environment: does not touch your other Python projects) ----------
 if not exist "%USERPROFILE%\gramlab\.venv\Scripts\python.exe" (
