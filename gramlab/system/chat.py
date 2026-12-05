@@ -880,22 +880,38 @@ class Chat:
                 return 1.0
             c = vocab[w]; df = W.indptr[c + 1] - W.indptr[c]
             return max(0.2, math.log((n_docs + 1) / (df + 1)) / 8.0)
+        # the corpus's own context: words of passages that mention both names together ("stocks and bonds" passages
+        # talk about finance, not about punishment devices and GNOME tools) — each candidate is scored against it
+        ctx = set()
+        try:
+            wa_re = re.compile(r"\b" + re.escape(a) + r"s?\b", re.I); wb_re = re.compile(r"\b" + re.escape(b) + r"s?\b", re.I)
+            n_ctx = 0
+            for pp in self.retrieve(f"{a} {b}", 24):
+                txt = pp.get("text", "")
+                if wa_re.search(txt) and wb_re.search(txt):
+                    ctx |= set(w for w in analyze(txt[:1200]) if len(w) > 3 and w not in STOPW); n_ctx += 1
+                if n_ctx >= 8:
+                    break
+        except Exception:
+            ctx = set()
+        ctx_note = ""
         if pools[0] and pools[1]:
             bags = [[(p, how, bag(p), math.log1p(prom(p["title"]))) for p, how in pool] for pool in pools]
             for pa, ha, wa, ra in bags[0]:
                 for pb, hb, wb, rb in bags[1]:
                     shared = wa & wb
                     overlap = sum(rarity(w) for w in shared)
+                    cfit = sum(rarity(w) for w in (wa & ctx)) + sum(rarity(w) for w in (wb & ctx)) if ctx else 0.0
                     # the thing itself (exact title, acronym expansion) beats a namesake; prominence (how often the
                     # title is mentioned across the index) weighs in, so two obscure albums lose to the two memories
                     # prominence counts only for the thing itself: a namesake's count is inflated by the bare word
-                    sc = overlap + sum(1.0 for h in (ha, hb) if h != "namesake") - sum(2.0 for h in (ha, hb) if h == "namesake") + 0.6 * ((ra if ha != "namesake" else 0) + (rb if hb != "namesake" else 0))
-                    qualifies = len(shared) >= 2 or (overlap >= 0.5 and ha != "namesake" and hb != "namesake")
+                    sc = overlap + 0.5 * cfit + sum(1.0 for h in (ha, hb) if h != "namesake") - sum(2.0 for h in (ha, hb) if h == "namesake") + 0.3 * ((ra if ha != "namesake" else 0) + (rb if hb != "namesake" else 0))
+                    qualifies = len(shared) >= 2 or (overlap >= 0.5 and ha != "namesake" and hb != "namesake") or cfit >= 2.0
                     if qualifies and (best is None or sc > best[0]):
-                        best = (sc, pa, ha, pb, hb, sorted(shared, key=lambda w: -rarity(w))[:6], len(shared), round(overlap, 2))
+                        best = (sc, pa, ha, pb, hb, sorted(shared, key=lambda w: -rarity(w))[:6], len(shared), round(overlap, 2), round(cfit, 2))
         if best:
-            sc, pa, ha, pb, hb, shared, _, ov = best
-            why = f"senses chosen to fit each other (leads share: {', '.join(shared)}; overlap {ov}, prominence {prom(pa['title']):,}/{prom(pb['title']):,})"
+            sc, pa, ha, pb, hb, shared, _, ov, cf = best
+            why = f"senses chosen to fit each other (leads share: {', '.join(shared) or '—'}; overlap {ov}; fit with passages naming both {cf})"
             return [(a, pa, f"{ha}; {why}"), (b, pb, f"{hb}; {why}")]
         sides = []
         for name in (a, b):
@@ -957,13 +973,18 @@ class Chat:
         # the main index keeps one lead per article, so also look across the index for passages that mention both
         if len(contrasts) < 2:
             try:
-                for pp in self.retrieve(f"{titles[0]} {titles[1]} difference unlike", 12):
-                    txt = pp.get("text", ""); tl = txt.lower()
-                    a_l, b_l = titles[0].lower(), titles[1].lower()
-                    if a_l in tl and b_l in tl:
+                names = [(titles[0], u.subject), (titles[1], u.patient)]
+                def mentions(txt, t, nm):
+                    if t.lower() in txt.lower():
+                        return True
+                    if 2 <= len(nm) <= 5 and nm.isalpha():
+                        return re.search(r"\b" + re.escape(nm.upper()) + r"s?\b", txt) is not None    # RAM, ROM as written
+                    return re.search(r"\b" + re.escape(nm) + r"s?\b", txt, re.I) is not None
+                for pp in self.retrieve(f"{titles[0]} {titles[1]} {u.subject} {u.patient} difference unlike", 16):
+                    txt = pp.get("text", "")
+                    if all(mentions(txt, t, nm) for t, nm in names):
                         for sent in fsents(txt):
-                            sl = sent.lower()
-                            if (a_l in sl or b_l in sl) and self.CONTRAST.search(sent) and len(sent.split()) >= 8:
+                            if any(mentions(sent, t, nm) for t, nm in names) and self.CONTRAST.search(sent) and len(sent.split()) >= 8:
                                 contrasts.append((0, clean_title(str(pp.get("title", ""))), sent.strip()))
             except Exception:
                 pass
