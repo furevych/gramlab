@@ -819,19 +819,31 @@ class Chat:
         best = None
         import math
         prom = getattr(self.bm25, "prominence", lambda t: 0)
+        # rarity of a shared word from the BM25 matrix (album/released/band are common and prove little;
+        # memory/semiconductor/volatile are rare and prove a lot)
+        shards = getattr(self.bm25, "shards", None)
+        base = getattr(shards[0][1], "bm25", shards[0][1]) if shards else self.bm25
+        W, vocab = getattr(base, "W", None), getattr(base, "vocab", None)
+        n_docs = float(W.shape[0]) if W is not None else 1e6
+        def rarity(w):
+            if W is None or vocab is None or w not in vocab:
+                return 1.0
+            c = vocab[w]; df = W.indptr[c + 1] - W.indptr[c]
+            return max(0.2, math.log((n_docs + 1) / (df + 1)) / 8.0)
         if pools[0] and pools[1]:
-            bags = [[(p, how, bag(p)) for p, how in pool] for pool in pools]
-            for pa, ha, wa in bags[0]:
-                for pb, hb, wb in bags[1]:
+            bags = [[(p, how, bag(p), math.log1p(prom(p["title"]))) for p, how in pool] for pool in pools]
+            for pa, ha, wa, ra in bags[0]:
+                for pb, hb, wb, rb in bags[1]:
                     shared = wa & wb
-                    # the thing itself (exact title, acronym expansion) beats a namesake; prominence breaks ties
-                    sc = len(shared) + sum(1.5 for h in (ha, hb) if h != "namesake")
-                    sc -= sum(1.0 for h in (ha, hb) if h == "namesake")            # a namesake needs real overlap to win + 0.1 * (math.log1p(prom(pa["title"])) + math.log1p(prom(pb["title"])))
+                    overlap = sum(rarity(w) for w in shared)
+                    # the thing itself (exact title, acronym expansion) beats a namesake; prominence (how often the
+                    # title is mentioned across the index) weighs in, so two obscure albums lose to the two memories
+                    sc = overlap + sum(1.0 for h in (ha, hb) if h != "namesake") - sum(1.0 for h in (ha, hb) if h == "namesake") + 0.6 * (ra + rb)
                     if best is None or sc > best[0]:
-                        best = (sc, pa, ha, pb, hb, sorted(shared)[:6], len(shared))
+                        best = (sc, pa, ha, pb, hb, sorted(shared, key=lambda w: -rarity(w))[:6], len(shared), round(overlap, 2))
         if best and best[6] >= 2:
-            sc, pa, ha, pb, hb, shared, _ = best
-            why = f"senses chosen to fit each other (leads share: {', '.join(shared)})"
+            sc, pa, ha, pb, hb, shared, _, ov = best
+            why = f"senses chosen to fit each other (leads share: {', '.join(shared)}; overlap {ov}, prominence {prom(pa['title']):,}/{prom(pb['title']):,})"
             return [(a, pa, f"{ha}; {why}"), (b, pb, f"{hb}; {why}")]
         sides = []
         for name in (a, b):
