@@ -1507,3 +1507,20 @@ Frozen state before the argument-frame summarizer: role-based extract + rule-bas
 collector (nyc-housing, 213 pages), finance series/indicator sheet, upload of modules, launcher auto-restart.
 Restore: `git checkout backup/v0.3-summarizer` (code) — data lives in `gramlab-data\` and is untouched by code changes;
 the summarizer weights of this checkpoint are `gramlab-data\models\summarizer.pkl` (3,002,965 bytes, Kaggle run 2).
+
+## Dec 5 — compare questions, sense by context, collector hardening (commits 1e796aa → ec53fe6)
+
+- New question shape **compare** ("difference between X and Y", "X vs Y", "compare X and Y", "how does X differ
+  from Y"): both lead definitions, common is-a ground, contrast sentences (own articles or a third article naming
+  both). Senses are chosen *to fit each other*: rarity-weighted lead overlap + fit with passages that name both +
+  WordNet acronym expansions + prominence; namesakes penalised. Verified: stocks/bonds → Stock / Bond (finance);
+  RAM/ROM → Random-access memory / Read-only memory (+ Semiconductor-memory contrast); NLP/ML → both AI fields.
+- **Sense by context** ("nlp in psychology" → Neuro-linguistic programming): stem-family match on the lead.
+- "what is magnesium" was parsed as an attribute question — fixed.
+- **Summarize a text** (Analyze tab): role-based extract + rule-based condense (§11, §11a).
+- HTML cleaner: scripts stripped before comments; `<form>` kept (NIH ODS); staged word counts in fetch_debug.
+- Collector: atomic state save with .bak, tolerant load, Windows retry on replace, runner never dies on a save
+  failure; pauses while shards mount. Launcher: auto-restart on crash, crash log, previous log kept, Desktop copy
+  self-updates, a new launch retires older launcher windows.
+- Backup: branch `backup/v0.3-summarizer`; D:\gramlab-backup-2026-12-05.zip (code + models + user data + collector).
+- Collector status 18:18: 260 accepted / 1,746 fetched, running.
