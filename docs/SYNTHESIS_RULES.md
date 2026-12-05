@@ -188,3 +188,17 @@ me* → *the author accepts that X*). A negated claim takes the contrast that fo
 a short first line that is a question becomes the topic. Bare opinions (*I don't believe AI will kill us*) are not
 evidence, so they are demoted as support; a question in the body and the sentence answering it (*depends on*) are
 promoted. Every rewrite is listed under "how it was made" with the rules that produced it.
+
+## 12. Compare and sense-by-context (Dec 5)
+
+- **Compare** ("what is the difference between X and Y", "X vs Y", "compare X and Y", "how does X differ from Y"):
+  each side gets its own article; the two senses are chosen *to fit each other* — among each side's candidates (exact
+  title, acronym expansions, namesakes) the pair whose leads share the most content words wins, with the thing itself
+  preferred over a namesake (RAM/ROM → the two kinds of computer memory, not a poet and an album). The answer gives
+  both lead sentences, the common ground (shared words of the two is-a heads: "artificial intelligence"), and
+  contrast sentences — from either article, or from a third article that mentions both with a contrast cue
+  (unlike, whereas, differs, compared to…). When none exists it says so instead of inventing one.
+- **Sense by context** ("nlp in psychology", "mercury in astronomy"): the candidate whose lead has the most words of
+  the context's stem family (psycho- matches psychotherapy, psychological) wins; the runner-up is named in the why.
+- Known limit: the main index keeps one lead passage per article, so body-level contrasts come only from the domain
+  shards (which store sections) or from third articles.

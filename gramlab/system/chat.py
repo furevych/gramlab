@@ -802,16 +802,19 @@ class Chat:
         def bag(p):
             return set(w for w in analyze(p.get("text", "")[:900]) if len(w) > 3 and w not in STOPW)
         best = None
+        import math
+        prom = getattr(self.bm25, "prominence", lambda t: 0)
         if pools[0] and pools[1]:
             bags = [[(p, how, bag(p)) for p, how in pool] for pool in pools]
             for pa, ha, wa in bags[0]:
                 for pb, hb, wb in bags[1]:
                     shared = wa & wb
-                    sc = len(shared)
+                    # the thing itself (exact title, acronym expansion) beats a namesake; prominence breaks ties
+                    sc = len(shared) + sum(1.5 for h in (ha, hb) if h != "namesake") + 0.1 * (math.log1p(prom(pa["title"])) + math.log1p(prom(pb["title"])))
                     if best is None or sc > best[0]:
-                        best = (sc, pa, ha, pb, hb, sorted(shared)[:6])
-        if best and best[0] >= 2:
-            sc, pa, ha, pb, hb, shared = best
+                        best = (sc, pa, ha, pb, hb, sorted(shared)[:6], len(shared))
+        if best and best[6] >= 2:
+            sc, pa, ha, pb, hb, shared, _ = best
             why = f"senses chosen to fit each other (leads share: {', '.join(shared)})"
             return [(a, pa, f"{ha}; {why}"), (b, pb, f"{hb}; {why}")]
         sides = []
