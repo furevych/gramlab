@@ -170,6 +170,14 @@ class Handler(BaseHTTPRequestHandler):
                     with STATE["ask_lock"]:
                         acr = chat.by_acronym(u.subject, all_hits=True) if len(u.subject.strip()) <= 6 else []
                         out["by_acronym"] = [str(p["title"]) for p in (acr or [])]
+                        probe = {}
+                        for t in (out["by_acronym"][:3] + [str(p["title"]) for p in pool[:2]]):
+                            try:
+                                tm = chat.bm25.title_matches(t) if hasattr(chat.bm25, "title_matches") else []
+                                probe[t] = {"title_matches": len(tm), "first_titles": [str(chat.index.titles[i]) for i in list(tm)[:3]], "article_passages": len(chat.article_passages(t, limit=50))}
+                            except Exception as e:
+                                probe[t] = {"error": repr(e)}
+                        out["probe"] = probe
                         if (u.extra or {}).get("context"):
                             try:
                                 hit, why = chat.by_context(u.subject, u.extra["context"])
