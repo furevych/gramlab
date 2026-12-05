@@ -37,6 +37,9 @@ def remount(name, path, weight, tier):
             STATE["chat"] = None
 
 
+from .chat import _reg_title
+
+
 def remount_modules():
     """Mount / unmount module shards according to the registry on the live index; full reload if that fails."""
     from . import modules as mod
@@ -58,7 +61,7 @@ def remount_modules():
                     chat.index.remount(name, BM25Index.load(str(path)), w, t)
                 chat._title = {}
                 for i, t in enumerate(chat.index.titles):
-                    chat._title.setdefault(str(t).lower(), i)
+                    _reg_title(chat._title, str(t), i)
                 chat._year_in = {}
         except Exception:
             STATE["chat"] = None
@@ -158,8 +161,13 @@ class Handler(BaseHTTPRequestHandler):
                     out["exact_title"] = chat._title.get(u.subject.lower().strip())
                 return self._send(200, out)
             if self.path == "/api/scan":
-                from .scan import run as scan_run, fmt as scan_fmt, QUERIES
+                from .scan import run as scan_run, fmt as scan_fmt, QUERIES, run_finance, fmt_finance
                 chat, _ = ensure_loaded(None)
+                if body.get("set") == "finance":
+                    with STATE["ask_lock"]:
+                        card = run_finance(chat, log_path=os.path.join(str(STATE.get("data_dir") or os.path.expanduser("~/gramlab-data")), "scan_log.jsonl"))
+                    card["text"] = fmt_finance(card)
+                    return self._send(200, card)
                 with STATE["ask_lock"]:
                     card = scan_run(chat, queries=body.get("queries") or QUERIES, synth=not body.get("no_synth"),
                                     log_path=os.path.join(str(STATE.get("data_dir") or os.path.expanduser("~/gramlab-data")), "scan_log.jsonl"))

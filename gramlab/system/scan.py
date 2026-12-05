@@ -42,6 +42,65 @@ def _rev():
         return ""
 
 
+# Finance set: answers must come from the collector's modules (company-fundamentals, economic-series, company-events,
+# financial-history). "answer" = a string that must appear in the passage answer; "latest" = the answer must carry the
+# latest fiscal year present; "chart" = series.collect must return ≥ n dated numbers for the subject/metric.
+QUERIES_FINANCE = [
+    {"q": "revenue of nvidia corp", "title": "nvidia corp", "answer": "130,497,000,000", "chart": ["NVIDIA CORP", "revenue", 5]},
+    {"q": "net income of apple inc", "title": "apple inc", "answer": "USD", "chart": ["APPLE INC", "net income", 5]},
+    {"q": "how much debt does nvidia corp have", "title": "nvidia corp", "answer": "debt"},
+    {"q": "nvidia corp vs advanced micro devices inc revenue", "title": "", "chart": ["NVIDIA CORP, ADVANCED MICRO DEVICES INC", "revenue", 10]},
+    {"q": "effective federal funds rate", "title": "effective federal funds rate", "chart": ["Effective federal funds rate", "", 10]},
+    {"q": "us cpi inflation in 2022", "title": "", "answer": "%"},
+    {"q": "what happened in the 2008 financial crisis", "title": "", "answer": "2008"},
+    {"q": "who is the ceo of nvidia corp", "title": "nvidia corp", "answer": "Huang"},
+    {"q": "gdp of afghanistan", "title": "afghanistan", "answer": "dollars"},
+    {"q": "inflation in afghanistan", "title": "afghanistan", "answer": "percent"},
+    {"q": "what is a biguanide", "title": "", "answer": ""},
+    {"q": "side effects of atorvastatin", "title": "atorvastatin", "answer": ""},
+]
+
+
+def score_finance(chat, item):
+    """Passage answer + chart data check for a finance item."""
+    from ..retrieval import clean_title, section_base
+    t0 = time.time()
+    a = chat.ask(item["q"], mode="passage", writer=False, evidence=True)
+    row = {"q": item["q"], "title": a.title, "seconds": round(time.time() - t0, 2), "why": a.why}
+    if item.get("title"):
+        row["article"] = int(section_base(clean_title(str(a.title))).lower() == item["title"])
+    if item.get("answer") is not None:
+        row["answer_ok"] = int(item["answer"].lower() in (a.text or "").lower()) if item["answer"] else int(a.kind != "none")
+    if item.get("chart"):
+        from . import series
+        subj, metric, n = item["chart"]
+        rows = series.collect(chat, [x for x in subj.split(",")], metric)
+        row["chart_points"] = len(rows); row["chart_ok"] = int(len(rows) >= n)
+    row["stage"] = "ok" if all(v != 0 for k, v in row.items() if k in ("article", "answer_ok", "chart_ok")) else ("data" if row.get("article") == 0 and chat._title.get(item.get("title", "")) is None else "rules")
+    return row
+
+
+def run_finance(chat, log_path=None):
+    rows = [score_finance(chat, it) for it in QUERIES_FINANCE]
+    card = {"when": time.strftime("%Y-%m-%d %H:%M"), "set": "finance", "rows": rows,
+            "article_right": round(sum(r.get("article", 1) for r in rows) / len(rows), 2),
+            "answer_right": round(sum(r.get("answer_ok", 1) for r in rows) / len(rows), 2),
+            "chart_ok": round(sum(r.get("chart_ok", 1) for r in rows) / len(rows), 2),
+            "seconds": round(sum(r["seconds"] for r in rows), 1)}
+    if log_path:
+        with open(log_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(card, ensure_ascii=False) + "\n")
+    return card
+
+
+def fmt_finance(card):
+    out = [f"finance scan {card['when']}: article-right {card['article_right']}, answer-right {card['answer_right']}, chart-data {card['chart_ok']} ({card['seconds']} s)"]
+    for r in card["rows"]:
+        flags = " ".join(f"{k}={v}" for k, v in r.items() if k in ("article", "answer_ok", "chart_ok", "chart_points"))
+        out.append(f"  [{r['stage']:5}] {r['q']!r:48} → {str(r['title'])[:40]!r:42} {flags}")
+    return "\n".join(out)
+
+
 def score_one(chat, item, synth=True):
     from .facts import canon
     q = item["q"]

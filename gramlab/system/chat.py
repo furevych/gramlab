@@ -21,6 +21,15 @@ from dataclasses import dataclass, field
 from .questions import understand, answer_local, pick_by_shape, Question
 
 
+def _reg_title(d, t, i):
+    """Title map keys: the lowercase title, and the same without a trailing period or comma ("Apple Inc." → "apple inc")."""
+    k = t.lower()
+    d.setdefault(k, i)
+    k2 = k.rstrip(".,").strip()
+    if k2 != k:
+        d.setdefault(k2, i)
+
+
 PATH_STOP = set("""the a an of in on at to for and or is are was were be been by with from as that this it its into than then
 which who where when also most more very large small new old first following about often known many some such other
 world major minor general special local national international official total number example examples
@@ -64,7 +73,7 @@ class Chat:
         self._title = {}
         if index is not None:
             for i, t in enumerate(index.titles):
-                self._title.setdefault(str(t).lower(), i)
+                _reg_title(self._title, str(t), i)
         self.bm25 = getattr(index, "bm25", index)                 # title lookups go to the lexical index
 
     def remount_shard(self, name, path, weight, tier=None):
@@ -80,7 +89,7 @@ class Chat:
             self.index.unmount(name)
         self._title = {}
         for i, t in enumerate(self.index.titles):
-            self._title.setdefault(str(t).lower(), i)
+            _reg_title(self._title, str(t), i)
         return True
 
     # ------------------------------------------------------------------ retrieval
@@ -169,9 +178,9 @@ class Chat:
                 cue = _has(words, attr) or (attr == "used" and any(w in words for w in ("used", "treat", "treatment", "indicated", "prescribed")))
                 if cue and (NUMBER.search(p["text"]) or not need_number):
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 90.0; p["index"] = j
-                    if not need_number:
-                        return p
-                    # several dated statements of the attribute (one record per fiscal year): the latest wins
+                    if not need_number and str(titles[j]) == t:
+                        return p                                  # one article: the first sentence that states it
+                    # several dated records of the subject (one per fiscal year): the latest statement wins
                     yrs = [int(y) for y in re.findall(r"\b((?:19|20)\d\d)\b", p["text"])]
                     key = max(yrs) if yrs else 0
                     if best is None or key > best[0]:

@@ -122,6 +122,15 @@ def understand(text: str) -> Question:
         attr = re.search(r"side[- ]effects?|adverse effects?|risks?|benefits?|uses?|symptoms?|causes?|mechanism|dosage|dose|treatment|indications?|contraindications?", ql).group(0)
         attr = {"side effect": "side effects", "side-effects": "side effects", "adverse effect": "side effects", "adverse effects": "side effects", "use": "used", "uses": "used"}.get(attr, attr)
         return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": attr}, shape=SHAPES["quantity"])
+    m = re.match(r"(?:who\s+(?:is|was|are)\s+)?(?:the\s+)?(ceo|chief executive(?: officer)?|president|founder|founders|owner|owners|head|chairman|chairwoman|chair|mayor|governor|director|leader|prime minister|king|queen)\s+of\s+(?:the\s+)?(.+?)\??$", ql)
+    if m:
+        who, subj = m.group(1), _alias(m.group(2))
+        attr = {"ceo": "chief executive", "chief executive": "chief executive", "chief executive officer": "chief executive", "founders": "founded", "founder": "founded", "owners": "owner"}.get(who, who)
+        return Question("aspect", q, subject=subj, extra={"attribute": attr}, shape="the sentence in X's article that names its " + who)
+    m = re.match(r"^(.+?)\s+(?:in|for|during)\s+(?:the\s+year\s+)?((?:19|20)\d\d)\??$", ql)
+    if m and not re.search(r"\b(?:events?|happened|happenings)\b", ql):
+        # "us cpi inflation in 2022", "nvidia revenue in 2023": the subject's sentence that carries that year
+        return Question("aspect", q, subject=_alias(m.group(1)), extra={"attribute": m.group(2), "year": m.group(2)}, shape="the sentence about X that states the year's value")
     m = re.match(r"(?:(?:what|which)\s+(?:were|are|was)\s+(?:the\s+)?)?(?:(?:prominent|major|main|most|important|key|notable|significant|historical|historic|political|big|biggest|world|the)\s+)*(?:events?|happenings|things that happened|news)\s+(?:in|of|during|from)\s+(?:the\s+year\s+)?(.+?)\??$", ql) \
         or re.match(r"what\s+happened\s+(?:in|during)\s+(?:the\s+year\s+)?(.+?)\??$", ql)
     if m:
