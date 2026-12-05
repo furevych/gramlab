@@ -73,7 +73,7 @@ class Project:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.mod_dir = self.d / "modules" / self.name
         self.state_path = self.dir / "project.json"
-        self.state = {"name": self.name, "seeds": [], "domains": list(DEFAULT_DOMAINS), "enabled": False, "delay": 10,
+        self.state = {"name": self.name, "seeds": [], "exclude": [], "must": [], "domains": list(DEFAULT_DOMAINS), "enabled": False, "delay": 10,
                       "threshold": 0.18, "max_pages": 400, "vocab": {}, "negative": {}, "accepted": 0, "rejected": 0,
                       "fetched": 0, "created": time.strftime("%Y-%m-%d %H:%M"), "last": "", "log": []}
         if self.state_path.exists():
@@ -186,6 +186,14 @@ class Project:
         ok = (shared_hit and (seed_hits >= 1 or bigram_hit)) if shared else (seed_hits >= 2 or bigram_hit)
         if not ok:
             pos *= 0.15
+        low = text.lower()
+        # hard rules you set: words/phrases that disqualify a page (school district, village, strike …) and phrases of
+        # which at least one must appear (New York City, Manhattan, Brooklyn …)
+        if any(x and x.lower() in low for x in self.state.get("exclude", [])):
+            return {"score": 0.0, "hits": [], "excluded": True}
+        must = [x for x in self.state.get("must", []) if x]
+        if must and not any(x.lower() in low for x in must):
+            return {"score": 0.0, "hits": [], "must_missing": True}
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
         mass = sum(v.values()) + 1e-9
         score = max(0.0, (pos - neg) / mass)
@@ -509,7 +517,7 @@ class Project:
         if p.exists():
             recs = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
         vocab = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:25]
-        return {"name": self.name, "seeds": self.state["seeds"], "enabled": self.state["enabled"], "threshold": self.state["threshold"], "delay": self.state["delay"],
+        return {"name": self.name, "seeds": self.state["seeds"], "exclude": self.state.get("exclude", []), "must": self.state.get("must", []), "enabled": self.state["enabled"], "threshold": self.state["threshold"], "delay": self.state["delay"],
                 "accepted": self.state["accepted"], "rejected": self.state["rejected"], "fetched": self.state["fetched"], "frontier": len(fr),
                 "next": [{"title": f.get("title"), "score": f.get("score"), "url": f["url"]} for f in sorted(fr, key=lambda x: -x.get("score", 0))[:8]],
                 "pages": [{"title": r["title"], "url": r["source"], "tier": r["tier"], "words": len(r["text"].split()), "date": r["date"]} for r in recs[-30:]][::-1],

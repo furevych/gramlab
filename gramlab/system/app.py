@@ -241,6 +241,12 @@ class Handler(BaseHTTPRequestHandler):
                     for k in ("threshold", "delay", "max_pages"):
                         if body.get(k) not in (None, ""):
                             pr.state[k] = type(pr.state[k])(body[k])
+                    for k in ("exclude", "must"):
+                        v = body.get(k)
+                        if v is not None:
+                            if isinstance(v, str):
+                                v = [x.strip() for x in re.split(r"[,;\n]", v) if x.strip()]
+                            pr.state[k] = v
                     pr.save()
                 elif act in ("start", "stop"):
                     pr.state["enabled"] = act == "start"; pr.log("switched " + ("on" if act == "start" else "off")); pr.save()
@@ -523,7 +529,8 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <section id="projects">
   <p class="mut">A project is a topic the system collects on its own while switched on: seed phrases → Wikipedia search → each candidate page is read and judged against the project's vocabulary (seeds + the distinctive words of accepted pages; rejected pages count against) → accepted pages become a data module shard (tier 2 Wikipedia, 1 official statistics/government, 3 other) → the article's links and its references on allowed domains join the queue → the learned terms become new searches. One request per domain per 10 s, robots.txt honoured, only allowed domains. 👍/👎 on a page moves what it learns; right-click a path link to send it here as a seed.</p>
   <div class="ask"><input type="text" id="pj_name" placeholder="project name, e.g. nyc-housing" size="18"><input type="text" id="pj_seeds" placeholder="seeds: new york real estate - nyc housing - inheritance tax rates 2026 - taxes new york"><button id="pj_create">Create / add seeds</button></div>
-  <div class="ask"><input type="text" id="pj_domains" placeholder="extra allowed domains (optional): nyc.gov tax.ny.gov furmancenter.org"><input type="number" id="pj_threshold" placeholder="threshold 0.18" step="0.01" style="width:110px"><input type="number" id="pj_delay" placeholder="delay s" style="width:80px"></div>
+  <div class="ask"><input type="text" id="pj_domains" placeholder="extra allowed domains (optional): nyc.gov tax.ny.gov furmancenter.org"><input type="number" id="pj_threshold" placeholder="threshold 0.18" step="0.01" style="width:110px"><input type="number" id="pj_delay" placeholder="delay s" style="width:80px"><input type="number" id="pj_max" placeholder="max pages" style="width:90px"></div>
+  <div class="ask"><input type="text" id="pj_exclude" placeholder="exclude — a page with any of these is dropped: school district, village, hamlet, strike, election"><input type="text" id="pj_must" placeholder="must mention one of: New York City, Manhattan, Brooklyn, Queens, Bronx, Staten Island"></div>
   <div id="pj_list" class="mut">…</div>
  </section>
  <section id="charts">
@@ -621,7 +628,7 @@ async function pjList(){try{const r=await post('/api/projects',{action:'list'});
  $('#pj_list').innerHTML=P.map(p=>`<div class="pj" data-n="${esc(p.name)}" style="border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0">
   <div><b>${esc(p.name)}</b> ${p.enabled?'<span class="pill on">running</span>':'<span class="pill off">off</span>'} · accepted ${p.accepted} · rejected ${p.rejected} · queue ${p.frontier} · last ${esc(p.last||'—')}
    <button data-a="${p.enabled?'stop':'start'}">${p.enabled?'stop':'start'}</button> <button data-a="step">one step</button> <button data-a="build">rebuild shard</button> <button data-a="rejudge" title="re-score stored pages with the current gate; demote the ones that fail">re-judge</button> <button data-a="reset_learning">reset learned terms</button> <button data-a="sheet">indicator sheet</button></div>
-  <div class="mut">seeds: ${p.seeds.map(esc).join(' · ')}</div>
+  <div class="mut">seeds: ${p.seeds.map(esc).join(' · ')}${(p.exclude||[]).length?' · exclude: '+p.exclude.map(esc).join(', '):''}${(p.must||[]).length?' · must mention: '+p.must.map(esc).join(', '):''}</div>
   <div class="mut">learned terms: ${p.learned_terms.map(t=>esc(t[0])+' '+t[1]).join(', ')||'—'}${p.negative_terms.length?' · against: '+p.negative_terms.map(t=>esc(t[0])).join(', '):''}</div>
   ${p.pages.length?'<div style="margin-top:6px">found:</div>'+p.pages.map(g=>`<div>· <a href="${esc(g.url)}" target="_blank">${esc(g.title)}</a> <small>tier ${g.tier}, ${g.words} words</small> <button data-a="up" data-u="${esc(g.url)}">👍</button><button data-a="down" data-u="${esc(g.url)}">👎</button> <button data-a="ask" data-q="${esc(g.title)}">ask</button></div>`).join(''):''}
   ${p.next.length?'<div style="margin-top:6px" class="mut">next in queue: '+p.next.map(n=>esc(n.title||n.url)+' ('+n.score+')').join(' · ')+'</div>':''}
@@ -632,7 +639,7 @@ async function pjList(){try{const r=await post('/api/projects',{action:'list'});
   if(a==='up'||a==='down'){await post('/api/projects',{action:'feedback',name:n,url:b.dataset.u,good:a==='up'});}
   else{b.textContent='…';await post('/api/projects',{action:a,name:n});}
   pjList();});}catch(e){$('#pj_list').textContent=String(e);}}
-async function pjCreate(){const name=$('#pj_name').value.trim();if(!name)return;const r=await post('/api/projects',{action:'create',name,seeds:$('#pj_seeds').value,domains:$('#pj_domains').value,threshold:$('#pj_threshold').value||null,delay:$('#pj_delay').value||null});if(r.error)alert(r.error);$('#pj_seeds').value='';pjList();}
+async function pjCreate(){const name=$('#pj_name').value.trim();if(!name)return;const body={action:'create',name,seeds:$('#pj_seeds').value,domains:$('#pj_domains').value,threshold:$('#pj_threshold').value||null,delay:$('#pj_delay').value||null,max_pages:$('#pj_max').value||null};if($('#pj_exclude').value.trim())body.exclude=$('#pj_exclude').value;if($('#pj_must').value.trim())body.must=$('#pj_must').value;const r=await post('/api/projects',body);if(r.error)alert(r.error);$('#pj_seeds').value='';pjList();}
 setInterval(()=>{if(document.querySelector('#projects.on'))pjList();},15000);
 async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'});let h='';
  h+=(r.facts||[]).map(f=>`<div>${f.superseded?'<s>':''}${esc(f.text)}${f.superseded?'</s>':''} <small>(${esc(f.status)}, tier ${f.tier}${f.year?', '+f.year:''}${f.source?', <a href="'+esc(f.source)+'">source</a>':''})</small> <button data-x="${esc(f.text)}">forget</button></div>`).join('')||'<div>no facts yet</div>';

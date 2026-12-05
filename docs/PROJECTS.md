@@ -42,3 +42,10 @@ pages), so three guards run before anything is stored:
   does not reinforce the vocabulary;
 - **independent support** — in synthesis, the same sentence word for word across articles counts as one source;
   copies are listed as mirrors, so "agreed across sources" means different texts agree, not that a text was copied.
+
+## Hard rules (added after the first real run)
+Two fields on the create box, re-applied by *re-judge*: **exclude** — a page containing any of these phrases is
+dropped before scoring (school district, village, hamlet, strike, election); **must mention** — at least one of these
+phrases must appear (New York City, Manhattan, Brooklyn, Queens, Bronx, Staten Island). The first run without them
+ended with Long Island villages and school districts: their articles do state median home values and property-tax
+rates, so the scoring gate counted them as housing + taxes + New York.
