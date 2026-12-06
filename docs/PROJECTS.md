@@ -49,3 +49,15 @@ dropped before scoring (school district, village, hamlet, strike, election); **m
 phrases must appear (New York City, Manhattan, Brooklyn, Queens, Bronx, Staten Island). The first run without them
 ended with Long Island villages and school districts: their articles do state median home values and property-tax
 rates, so the scoring gate counted them as housing + taxes + New York.
+
+## Backups
+
+Everything the system produces itself — `modules/` (collected and uploaded records), `projects/` (collector state),
+`user/` (facts taught in chat, library, feedback, query memory), `modules.json`, `models/summarizer*.pkl` — is
+snapshotted into `gramlab-data\backups\gramlab-data-<date>-<time>[-label].zip`: automatically at each start of the
+collector and every 6 hours while it runs, and on demand (Projects tab → Back up now, or `POST /api/backup
+{"action":"create","label":"…"}`). The newest 12 are kept; a label containing `keep` is never pruned. **Restore**
+(button, or `{"action":"restore","name":…}`) snapshots the current state as `-before-restore`, puts the snapshot's
+folders back, rebuilds the module shards from the restored records and remounts them. `{"action":"copy","to":"D:\\"}`
+copies the newest snapshot to another folder. The downloaded indexes (bm25*, dense, wordnet) are not part of a
+snapshot; `gramlab-refresh.bat` brings them back from Kaggle.

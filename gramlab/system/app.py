@@ -261,6 +261,28 @@ class Handler(BaseHTTPRequestHandler):
                 learn_mod = __import__("gramlab.system.learn", fromlist=["log"])
                 learn_mod.log(d, {"kind": "teach_batch", "n": len(out), "learned": sum(1 for r in out if r.get("learned")), "agree": sum(1 for r in out if r.get("agree"))})
                 return self._send(200, {"items": out, "bank": get_bank(d).stats()})
+            if self.path == "/api/backup":
+                from . import backup as bk
+                from . import modules as mod
+                act = str(body.get("action", "list"))
+                d = data_dir()
+                if act == "create":
+                    return self._send(200, bk.create(d, label=re.sub(r"[^A-Za-z0-9-]+", "-", str(body.get("label", "")))[:20]))
+                if act == "restore":
+                    name = str(body.get("name", ""))
+                    with (STATE["runner"].lock if STATE.get("runner") else STATE["lock"]):
+                        r = bk.restore(d, name)
+                        # rebuild the module shards from the restored records, then mount them
+                        for mname in mod.load_registry(d):
+                            try:
+                                mod.build(d, mname)
+                            except Exception as e:
+                                r.setdefault("build_errors", []).append(f"{mname}: {e}")
+                    remount_modules()
+                    return self._send(200, r)
+                if act == "copy":
+                    return self._send(200, bk.copy_latest(d, str(body.get("to", ""))))
+                return self._send(200, {"backups": bk.listing(d)})
             if self.path == "/api/projects":
                 # focused permanent collector (project.py): create / set / start / stop / step / feedback / status
                 from . import project as prj
@@ -591,6 +613,10 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <div class="ask"><input type="text" id="pj_exclude" placeholder="exclude — a page with any of these is dropped: school district, village, hamlet, strike, election"><input type="text" id="pj_must" placeholder="must mention one of: New York City, Manhattan, Brooklyn, Queens, Bronx, Staten Island"></div>
   <div class="ask"><input type="text" id="pj_topic" placeholder="topic words a page TITLE may carry (besides the seeds' own): rent, landlord, tenant, property, zoning, mortgage, apartment, estate, levy"></div>
   <div id="pj_list" class="mut">…</div>
+  <h3 style="margin-top:18px">Backups</h3>
+  <div class="mut" style="margin-bottom:6px">Snapshots of everything the system produces itself — collected pages, project state, what it learned from chat, the summarizer weights — in <code>gramlab-data\backups\</code>. One is taken automatically every 6 hours while the collector runs and at each start; the newest 12 are kept (a label containing <b>keep</b> is never pruned). Restore puts a snapshot back and rebuilds the module shards; the state before the restore is snapshotted first. The big downloaded indexes are not included — they come from Kaggle again.</div>
+  <div class="row"><input type="text" id="bk_label" placeholder="label (optional)" size="16"> <button id="bk_create">Back up now</button> <input type="text" id="bk_to" placeholder="copy newest to folder, e.g. D:\" size="22"> <button id="bk_copy">Copy</button></div>
+  <div id="bk_list" class="mut"></div>
  </section>
  <section id="charts">
   <p class="mut">Numbers over time, read from sentences in every mounted shard ("US CPI inflation was 3.4% in December 2023", "Nvidia reported revenue of US$60.9 billion in fiscal 2024"). One line per subject × metric; the table under the chart shows every point with its source and tier. Nothing is interpolated.</p>
@@ -694,7 +720,11 @@ async function profileSheet(){const s=$('#pf_subject').value.trim();if(!s)return
  try{const r=await post('/api/profile',{subject:s,peers:$('#pf_peers').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawProfile(r);}catch(e){$('#ch_out').textContent=String(e);}}
 async function chart(){const subs=$('#ch_subjects').value.trim();if(!subs)return;$('#ch_out').innerHTML='…';
  try{const r=await post('/api/series',{subjects:subs,metric:$('#ch_metric').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawSeries(r.rows||[]);}catch(e){$('#ch_out').textContent=String(e);}}
-async function pjList(){try{const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){$('#pj_list').innerHTML='<div>no projects yet</div>';return;}
+async function bkList(){try{const r=await post('/api/backup',{action:'list'});const B=r.backups||[];$('#bk_list').innerHTML=B.length?B.map(b=>`<div style="margin:3px 0">${esc(b.name)} <small>· ${(b.zipped/1048576).toFixed(1)} MB · ${esc(b.when||b.mtime)} · ${Object.entries(b.projects||{}).map(([k,v])=>k+' '+v.accepted).join(', ')}</small> <button data-bk="${esc(b.name)}" class="bk_restore">restore</button></div>`).join(''):'<div>no snapshot yet</div>';
+ document.querySelectorAll('.bk_restore').forEach(b=>b.onclick=async()=>{if(!confirm('Restore '+b.dataset.bk+'? The current state is snapshotted first.'))return;b.textContent='…';const r=await post('/api/backup',{action:'restore',name:b.dataset.bk});alert(r.error?('failed: '+r.error):('restored '+r.restored+' (previous state saved as '+r.before+')'));bkList();pjList();});}catch(e){$('#bk_list').textContent='backups: '+e;}}
+$('#bk_create').onclick=async()=>{$('#bk_create').textContent='…';const r=await post('/api/backup',{action:'create',label:$('#bk_label').value});$('#bk_create').textContent='Back up now';if(r.error)alert(r.error);bkList();};
+$('#bk_copy').onclick=async()=>{const r=await post('/api/backup',{action:'copy',to:$('#bk_to').value});alert(r.error?('failed: '+r.error):('copied '+r.copied+' → '+r.to));};
+async function pjList(){ bkList();try{const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){$('#pj_list').innerHTML='<div>no projects yet</div>';return;}
  $('#pj_list').innerHTML=P.map(p=>`<div class="pj" data-n="${esc(p.name)}" style="border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0">
   <div><b>${esc(p.name)}</b> ${p.enabled?'<span class="pill on">running</span>':'<span class="pill off">off</span>'} · accepted ${p.accepted} · rejected ${p.rejected} · queue ${p.frontier} · last ${esc(p.last||'—')}
    <button data-a="${p.enabled?'stop':'start'}">${p.enabled?'stop':'start'}</button> <button data-a="step">one step</button> <button data-a="build">rebuild shard</button> <button data-a="rejudge" title="re-score stored pages with the current gate; demote the ones that fail">re-judge</button> <button data-a="reset_learning">reset learned terms</button> <button data-a="sheet">indicator sheet</button></div>

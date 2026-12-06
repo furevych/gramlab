@@ -616,6 +616,8 @@ class Runner:
         self.thread, self.stop = None, False
         self.lock = threading.Lock()
         self.busy = busy            # callable → True while the app is (re)mounting shards: the collector waits then
+        self.last_backup = 0.0      # automatic snapshot at start and every 6 hours while anything is collecting
+        self.backup_every = 6 * 3600
 
     def _wait_idle(self):
         while not self.stop and self.busy and self.busy():
@@ -635,6 +637,13 @@ class Runner:
                 projects = list_projects(self.d)
             except Exception as e:          # one bad project file must not stop the collector for all of them
                 print(f"[runner] list_projects failed: {e}", flush=True); time.sleep(10); continue
+            if any(st["enabled"] for st in projects) and time.time() - self.last_backup > self.backup_every:
+                self.last_backup = time.time()
+                try:
+                    from .backup import create as _snapshot
+                    r = _snapshot(self.d, label="auto"); print(f"[runner] snapshot {r['name']} ({r['zipped'] // 1024} KB)", flush=True)
+                except Exception as e:
+                    print(f"[runner] snapshot failed: {e}", flush=True)
             for st in projects:
                 if not st["enabled"]:
                     continue
