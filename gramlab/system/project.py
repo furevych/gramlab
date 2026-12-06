@@ -351,10 +351,24 @@ class Project:
         if rp and not rp.can_fetch("*", url):
             raise PermissionError("robots.txt disallows")
 
+    def _api(self, q):
+        """One MediaWiki API call under the shared limiter; a 429 cools the domain for every project."""
+        url = f"https://en.wikipedia.org/w/api.php?{q}"
+        self._polite(url)
+        try:
+            return json.load(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30))
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 503):
+                retry = e.headers.get("Retry-After") if e.headers else None
+                secs = int(retry) if (retry and str(retry).isdigit()) else 180
+                Project.cool_down(url, secs)
+                self.log(f"Wikipedia API throttled (HTTP {e.code}): pausing {secs // 60} min")
+                raise Project.Cooling(f"wikipedia cooling {secs}s")
+            raise
+
     def wiki_search(self, query, n=8):
         q = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": query, "srlimit": n, "format": "json"})
-        self._polite("https://en.wikipedia.org/w/api.php")
-        data = json.load(urllib.request.urlopen(urllib.request.Request(f"https://en.wikipedia.org/w/api.php?{q}", headers=UA), timeout=30))
+        data = self._api(q)
         out = []
         for r in data.get("query", {}).get("search", []):
             t = r["title"]
@@ -366,8 +380,7 @@ class Project:
         """Outgoing article links and external references of a Wikipedia article."""
         out = []
         q = urllib.parse.urlencode({"action": "query", "prop": "links|extlinks", "pllimit": n, "ellimit": n, "plnamespace": 0, "titles": title, "format": "json"})
-        self._polite("https://en.wikipedia.org/w/api.php")
-        data = json.load(urllib.request.urlopen(urllib.request.Request(f"https://en.wikipedia.org/w/api.php?{q}", headers=UA), timeout=30))
+        data = self._api(q)
         for page in data.get("query", {}).get("pages", {}).values():
             for l in page.get("links", []):
                 out.append({"url": "https://en.wikipedia.org/wiki/" + urllib.parse.quote(l["title"].replace(" ", "_")), "title": l["title"], "why": "", "from": f"links:{title}"})
@@ -435,6 +448,8 @@ class Project:
         for s in self.state["seeds"]:
             try:
                 n += self.push(self.wiki_search(s))
+            except Project.Cooling as e:
+                self.log(f"search paused: {e}"); break
             except Exception as e:
                 self.log(f"search '{s}' failed: {e}")
         self.log(f"seeded frontier: {n} candidates from {len(self.state['seeds'])} seeds")
@@ -457,12 +472,17 @@ class Project:
             self.log("queue is weak: searching again (seeds, then seeds × top learned terms)"); self.save()
             n = self.seed_frontier()
             terms = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:2]
-            for sd in self.state["seeds"][:4]:                      # 8 extra searches, not 32: each costs a 10 s slot
-                for w, _ in terms:
-                    try:
-                        n += self.push(self.wiki_search(f"{sd} {w}", 5))
-                    except Exception:
-                        pass
+            try:
+                for sd in self.state["seeds"][:4]:                  # 8 extra searches, not 32: each costs a 10 s slot
+                    for w, _ in terms:
+                        try:
+                            n += self.push(self.wiki_search(f"{sd} {w}", 5))
+                        except Project.Cooling:
+                            raise
+                        except Exception:
+                            pass
+            except Project.Cooling:
+                pass
             if n:
                 self.push([it]); it = self.pop()
         if it is None:
