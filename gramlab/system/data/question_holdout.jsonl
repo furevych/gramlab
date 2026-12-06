@@ -28,3 +28,18 @@
 {"question": "neighbours of france", "type": "aspect", "subject": "france", "attribute": "border"}
 {"question": "what is a transformer in machine learning", "type": "definition", "subject": "transformer", "attribute": ""}
 {"question": "time complexity of quicksort", "type": "aspect", "subject": "quicksort", "attribute": "complexity"}
+{"question": "explain how vaccines work", "type": "manner", "subject": "vaccines", "attribute": ""}
+{"question": "how does a transformer work", "type": "manner", "subject": "transformer", "attribute": ""}
+{"question": "why did the roman empire fall", "type": "reason", "subject": "roman empire", "attribute": ""}
+{"question": "pros and cons of nuclear energy", "type": "aspect", "subject": "nuclear energy", "attribute": "pros and cons"}
+{"question": "types of machine learning", "type": "aspect", "subject": "machine learning", "attribute": "types"}
+{"question": "what foods are rich in magnesium", "type": "aspect", "subject": "magnesium", "attribute": "food"}
+{"question": "how to lower blood pressure", "type": "manner", "subject": "lower blood pressure", "attribute": ""}
+{"question": "population of tokyo over time", "type": "trend", "subject": "population of tokyo", "attribute": ""}
+{"question": "summarize the french revolution", "type": "definition", "subject": "french revolution", "attribute": ""}
+{"question": "what is nvidia known for", "type": "aspect", "subject": "nvidia", "attribute": "known for"}
+{"question": "how many grams in a pound", "type": "conversion", "subject": "", "attribute": ""}
+{"question": "which is better, ram or rom", "type": "compare", "subject": "ram", "attribute": ""}
+{"question": "analyze new york rent price increasing over last 5 years", "type": "trend", "subject": "new york rent price", "attribute": ""}
+{"question": "should i invest in nvidia", "type": "out_of_scope", "subject": "invest in nvidia", "attribute": ""}
+{"question": "write an email to my landlord", "type": "out_of_scope", "subject": "an email to my landlord", "attribute": ""}

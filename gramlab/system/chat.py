@@ -145,9 +145,11 @@ class Chat:
                 return idx
         return []
 
-    def attribute_passage(self, name, attr, per_title=40, need_number=True):
-        """Within the candidate articles for `name`, the first passage mentioning `attr` with a number in it."""
+    def attribute_passage(self, name, attr, per_title=40, need_number=True, alts=None):
+        """Within the candidate articles for `name`, the first passage mentioning `attr` (or any of `alts`) with a
+        number in it."""
         from ..retrieval import cut_words
+        alts = [a for a in (alts or []) if a]
         from .questions import NUMBER, _has
         bm = self.bm25
         words = name.lower().split()
@@ -181,7 +183,8 @@ class Chat:
             while j < len(titles) and same(j) and n < max(per_title, 80):
                 p = self.index.passage(j); n += 1
                 words = re.findall(r"[a-z0-9]+", p["text"].lower())
-                cue = _has(words, attr) or (attr == "used" and any(w in words for w in ("used", "treat", "treatment", "indicated", "prescribed")))
+                cue = _has(words, attr) or (attr == "used" and any(w in words for w in ("used", "treat", "treatment", "indicated", "prescribed"))) \
+                    or any((" " + a + " ") in (" " + " ".join(words) + " ") or any(w.startswith(a) for w in words) for a in alts)
                 if cue and (NUMBER.search(p["text"]) or not need_number):
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 90.0; p["index"] = j
                     if not need_number and not multi:
@@ -617,7 +620,7 @@ class Chat:
         if attr and u.subject and u.type != "distance":
             # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
             # "new york city" -> "New York" when the city article is absent), the passage that states the attribute
-            hit = self.attribute_passage(u.subject, attr, need_number=(u.type == "quantity"))   # "capital of X" needs a name, not a number
+            hit = self.attribute_passage(u.subject, attr, need_number=(u.type == "quantity"), alts=(u.extra or {}).get("alts"))   # "capital of X" needs a name, not a number
             if hit:
                 missing = "" if self._title.get(u.subject.lower().strip()) is not None else f"no article titled '{u.subject}' in this index; "
                 return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
@@ -715,6 +718,14 @@ class Chat:
         return hits[:6], verdict
 
     # ------------------------------------------------------------------ answer
+    def _ask_plain(self, q: str):
+        """The ordinary answer path (no compare/trend/out-of-scope/explain dispatch) — used by those dispatchers."""
+        self._plain_mode = True
+        try:
+            return self._ask(q, **getattr(self, "opts", {}))
+        finally:
+            self._plain_mode = False
+
     def ask(self, q, **kw):
         """Answer; `last_parse` describes how the question itself was read (sub-routing for paths/actions is not it)."""
         self.parse(q)
@@ -786,10 +797,14 @@ class Chat:
                           f"{n_ag} statements agreed across articles, {n_si} single-source" + (f", {len(res['disputed'])} disputed" if res["disputed"] else ""), ev,
                           path=ans_path, actions=self.actions(res.get("subject") or ""))
         u_c = self.parse(q)
+        if u_c.type == "out_of_scope" and not getattr(self, "_plain_mode", False):
+            return self.out_of_scope(u_c)
         if u_c.type == "compare" and u_c.subject and u_c.patient:
             return self.compare(u_c)
         if u_c.type == "trend" and u_c.subject:
             return self.trend(u_c)
+        if (u_c.extra or {}).get("intent") in ("explain", "summarize") and u_c.type in ("definition", "identity") and not getattr(self, "_plain_mode", False):
+            return self.explain(u_c)
         u, p, why = self.route(q)
         if p is None:
             return Answer("No passage found." + (f" {why}" if why else ""), "none", u.type, "", why or "")
@@ -1037,6 +1052,61 @@ class Chat:
             text = f"No numeric series for '{metric or subject}' in the index; what it says about {subject} {metric} by year:\n" + "\n".join(f"  • {y}: {sent[:220]} [{t}]" for y, sent, t in uniq[-8:])
             return Answer(text, "trend", "trend", f"{subject} {metric}".strip(), "trend — no dated numbers found; dated sentences naming subject and metric, in year order")
         return Answer(f"The index has no dated figures or sentences about {subject} {metric}. The Wikipedia dump is from 2022; a collector project or an uploaded module with recent figures would fill this.", "none", "trend", "", "trend — nothing dated found")
+
+    def out_of_scope(self, u):
+        """Requests this system is not built for — writing, translation, recommendations — are named as such, and the
+        factual part that can be answered is answered: 'should I invest in Nvidia' → what the index holds on Nvidia."""
+        kind = (u.extra or {}).get("kind", "generation")
+        obj = re.sub(r"^(?:a |an |the |some |me |my )+", "", (u.subject or "").strip())
+        obj = re.sub(r"^(?:good |great |best |nice )+", "", obj)
+        obj = re.sub(r"\s+(?:to|for|about|on)\s+.*$", "", obj) if kind == "generation" else re.sub(r"^(?:invest in|buy|sell|read|use|learn|take)\s+", "", obj)
+        heads = {"generation": "This system cites sources; it does not write new text.",
+                 "translation": "This system does not translate.",
+                 "recommendation": "This system does not give recommendations or advice — it shows what its sources state, with the source, and leaves the judgement to you."}
+        text = heads.get(kind, heads["generation"])
+        why = f"out of scope ({kind})"
+        # the factual residue: an article on the object of the request
+        sub = obj.strip()
+        if sub and self._title.get(sub.lower()) is not None or (sub and len(sub.split()) <= 4):
+            try:
+                a = self._ask_plain(f"tell me about {sub}") if sub else None
+            except Exception:
+                a = None
+            if a is not None and a.kind not in ("none",):
+                text += f"\n\nWhat it holds on {sub}:\n{a.text}"
+                why += f"; facts on '{sub}' from {a.title}"
+                ans = Answer(text, "out_of_scope", "out_of_scope", a.title, why)
+                ans.path, ans.actions = getattr(a, "path", None), getattr(a, "actions", None)
+                return ans
+        text += " Ask for facts — 'what is X', 'X vs Y', 'how has X changed since 2019', 'side effects of X' — and it will answer with sources."
+        return Answer(text, "out_of_scope", "out_of_scope", "", why)
+
+    def explain(self, u):
+        """'explain X', 'summarize X', 'give me an overview of X': the usual article answer plus a traceable summary of
+        the article's most important sentences (style notes such as 'in simple terms' pick shorter sentences)."""
+        a = self._ask_plain(f"tell me about {u.subject}" if u.type == "definition" else f"who is {u.subject}")
+        if a is None or a.kind == "none":
+            return a
+        try:
+            from .summarizer import default_scorer
+            from .synth import Synthesizer
+            from ..retrieval import section_base
+            sc = getattr(self, "summarizer", None) or default_scorer(getattr(self, "models_dir", None)); self.summarizer = sc
+            name = section_base(str(a.title))
+            syn = Synthesizer(self.index, getattr(self, "system", None), title_map=self._title, k_articles=6, per_article_words=100000)
+            ps = syn.passages(u.subject, subject=name)[:60]
+            k = 3 if (u.extra or {}).get("style") else 5
+            items = sc.summarize(u.subject, [{"title": str(p.get("title", "")), "text": p.get("text", "")} for p in ps], k=k)
+            style = (u.extra or {}).get("style")
+            if style:
+                items = sorted(items, key=lambda it: len(it["sentence"].split()))[:k]
+                items = sorted(items, key=lambda it: it.get("order", 0))
+            if items:
+                a.text = a.text.rstrip() + f"\n\nSummary ({'short, ' + style if style else str(k) + ' key sentences'}; traceable extract):\n" + "\n".join(f"  • {it['sentence']} [{it.get('title', name)}]" for it in items)
+                a.why = (a.why or "") + f"; {'summary' if (u.extra or {}).get('intent') == 'summarize' else 'explanation'} = top-{len(items)} sentences by the trained scorer"
+        except Exception as e:
+            a.why = (a.why or "") + f"; summary unavailable ({e})"
+        return a
 
     CONTRAST = re.compile(r"\b(?:unlike|whereas|while|in contrast|by contrast|differs?|different|difference|compared (?:to|with)|rather than|as opposed to|instead of|however|on the other hand)\b", re.I)
 

@@ -67,7 +67,42 @@ AUX = r"(?:did|does|do|was|were|is|are|has|have|had|can|could|will|would)"
 _norm = lambda s: re.sub(r"\s+", " ", s.strip().rstrip("?.! ")).strip()
 
 
+
+VERB_LEX = set("""work works worked fall falls fell collapse collapsed happen happens happened start started end ended begin began grow grows grew
+affect affects cause causes caused reduce reduces lower lowers increase increases produce produces form forms formed die died win won lose lost rise rose
+decline declined fail failed spread spreads move moves change changes changed function functions operate operates matter matters exist exists occur occurs
+help helps hurt hurts kill kills prevent prevents treat treats cure cures develop develops evolve evolved appear appeared disappear disappeared
+become became get got make makes made do does did use uses used need needs mean means look looks seem seems feel feels taste tastes float floats
+sink sinks fly flies burn burns melt melts boil boils freeze freezes rust rusts shine shines glow glows orbit orbits rotate rotates spin spins
+blue red green hot cold wet dry heavy light salty sweet dark bright important dangerous expensive popular""".split())
+
+
+def _split_svo(rest: str):
+    """'the roman empire fall' → ('roman empire', 'fall', ''); 'aspirin reduce pain' → ('aspirin', 'reduce', 'pain').
+    The verb is the first known verb after the first word; otherwise the last word."""
+    words = rest.split()
+    if len(words) < 2:
+        return rest, "", ""
+    for i in range(1, len(words)):
+        if words[i] in VERB_LEX:
+            return " ".join(words[:i]), words[i], " ".join(words[i + 1:])
+    return " ".join(words[:-1]), words[-1], ""
+
 def understand(text: str) -> Question:
+    u = _understand(text)
+    fr = getattr(_understand, "_frame", None)
+    if fr:
+        u.extra = dict(u.extra or {}, **fr)
+    # a leading article is never part of a subject ("how does a transformer work" → transformer)
+    if u.subject and u.type not in ("arithmetic", "conversion", "out_of_scope") and u.subject.lower().strip() not in _ALIASES:
+        stripped = re.sub(r"^(?:the|a|an)\s+", "", u.subject.strip())
+        if stripped and stripped != u.subject and len(stripped.split()) >= 1:
+            u.subject = stripped                                  # "the fed" stays: it is an alias key
+    return u
+
+
+def _understand(text: str) -> Question:
+    _understand._frame = {}
     q = _norm(text); ql = q.lower()
     # typo-tolerant "tell about" and filler words: "tell abot nvidia", "info nvidia pls", "hey what is gravity"
     ql = re.sub(r"^(?:tel{1,2}|tele)\s*(?:me|us)?\s*(?:more)?\s*(?:ab?o?u?t|abou+t|bout|abt)\s+", "tell me about ", ql)
@@ -84,6 +119,32 @@ def understand(text: str) -> Question:
     if m0:
         ql = f"{m0.group(2)} {m0.group(3)} {m0.group(1)}"
     ql = re.sub(r"\s+(?:please|pls|plz|thanks|thx)\W*$", "", ql)
+    # ---- request frames people put around a question: the frame sets intent/style, the core is parsed as usual
+    frame = {}
+    m0 = re.search(r"\s+(?:in simple terms|in plain english|in layman'?s terms|simply|briefly|in short|in one sentence|in detail|in depth|like i'?m (?:five|5|a child)|for a beginner|for dummies|step by step)\s*\??$", ql)
+    if m0:
+        frame["style"] = m0.group(0).strip(" ?"); ql = ql[:m0.start()].strip()
+    m0 = re.match(r"^(?:can you |could you |would you |i (?:want|need|would like) (?:you )?to |i'?d like (?:you )?to )?(write|draft|compose|generate|create|make|produce|rewrite|rephrase|paraphrase|translate|recommend|suggest|advise|what (?:is|are) the best|which (?:is|are) the best|best|should i|do you think i should|help me (?:write|draft|choose|decide|pick))\b\s*(.*)$", ql)
+    if m0:
+        verb, rest = m0.group(1), m0.group(2).strip(" ?")
+        kind = "translation" if verb.startswith("translate") else ("recommendation" if re.match(r"(?:recommend|suggest|advise|what|which|best|should|do you|help me (?:choose|decide|pick))", verb) else "generation")
+        if not (kind == "generation" and re.match(r"^(?:a |an |the )?(?:list|table|summary|overview|comparison|chart)\b", rest)):
+            return Question("out_of_scope", q, subject=rest, extra={"kind": kind, "verb": verb, **frame})
+    m0 = re.match(r"^(?:can you |could you |please )?(?:make|create|give me|generate|produce|build)\s+(?:a |the )?(list|table|summary|overview|comparison)\s+(?:of|about|on)\s+(.+)$", ql)
+    if m0:
+        kind, core = m0.group(1), m0.group(2).strip(" ?")
+        frame["intent"] = "summarize" if kind in ("summary", "overview") else kind
+        ql = ("list of " + core) if kind in ("list", "table") else ("compare " + core if kind == "comparison" else "tell me about " + core)
+    m0 = re.match(r"^(?:can you |could you |please )?(explain|describe|summarize|summarise|outline|clarify|elaborate on|give (?:me )?(?:an? )?(?:overview|summary|introduction|rundown|breakdown) (?:of|on|about)|(?:what are the )?key facts (?:about|on|of)|facts about|overview of|summary of|introduction to|teach me(?: about)?|i want to (?:know|learn|understand)(?: about)?|help me understand|what do you know about|what can you tell me about)\s+(?:to me\s+)?(.+)$", ql)
+    if m0:
+        verb, core = m0.group(1), m0.group(2).strip(" ?")
+        frame["intent"] = "summarize" if verb.startswith(("summar", "outline", "give", "key", "facts", "overview", "summary")) else "explain"
+        core = re.sub(r"^(?:how|why|what)\s+", lambda mm: mm.group(0), core)
+        if re.match(r"^(?:how|why|what|who|when|where)\b", core):
+            ql = core                                             # "explain how vaccines work" → parse "how vaccines work"
+        else:
+            ql = "tell me about " + re.sub(r"^(?:the |a |an )", "", core)
+    _understand._frame = frame
     q = ql if ql != q.lower() else q
     # ---- exact / local types first
     if re.fullmatch(r"[\d\s\.\+\-\*/×x÷\^%\(\)√,]+", ql) and re.search(r"\d", ql) and re.search(r"[\+\-\*/×x÷\^%√]", ql):
@@ -99,6 +160,50 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:what is|what's|convert|how many|how much)?\s*(-?[\d\.,]+)\s*([a-z°/]+)\s+(?:in|to|into)\s+([a-z°/]+)$", ql)
     if m:
         return Question("conversion", q, extra={"value": m.group(1), "from": m.group(2), "to": m.group(3)})
+    m = re.match(r"^how many\s+([a-z°/]+)\s+(?:are |is )?(?:there )?in\s+(?:a|an|one|1)\s+([a-z°/]+)\??$", ql)
+    if m:
+        return Question("conversion", q, extra={"value": "1", "from": m.group(2), "to": m.group(1)})
+    m = re.match(r"^how\s+(?!to\b|do\b|does\b|did\b|is\b|are\b|was\b|were\b|can\b|many\b|much\b|far\b|long\b|old\b|has\b|have\b)(.+?)\s+(works?|functions?|operates?|happens?|forms?|develops?|spreads?|grows?|evolved|started|began)\??$", ql)
+    if m:
+        return Question("manner", q, subject=m.group(1).strip(), action=m.group(2), patient="", shape=SHAPES["manner"])
+    # "how to lower blood pressure", "steps to file taxes", "what should i do if i miss a dose": a procedure
+    m = re.match(r"^(?:how (?:to|do i|do you|can i|should i|do we)|(?:what are the )?steps to|what should (?:i|one|you) do (?:if|when)|what to do (?:if|when|about)|ways to|how can (?:i|you|one))\s+(.+)$", ql)
+    if m:
+        core = re.sub(r"^(?:i|you|we|one)\s+", "", m.group(1).strip(" ?"))
+        return Question("manner", q, subject=core, action="", patient="", extra={"procedure": True}, shape=SHAPES["manner"])
+    # "pros and cons of X", "advantages of X", "types of X", "history of X", "causes of X", "uses of X" → an aspect of X
+    m = re.match(r"^(?:what (?:is|are) )?(?:the )?(pros and cons|advantages and disadvantages|advantages|benefits|pros|upsides|disadvantages|drawbacks|cons|downsides|risks|dangers|side effects|types|kinds|forms|history|timeline|origin|origins|causes|effects|consequences|uses|applications|symptoms|signs|treatment|treatments|purpose|function|functions|importance|impact|role|future|structure|components|ingredients|meaning|significance|limitations|criticism|criticisms|controversies)\s+(?:of|for|about|behind)\s+(?:the\s+)?(.+?)\??$", ql)
+    if m and not re.search(r"\b(?:between|versus|vs)\b", m.group(2)):
+        attr, subj = m.group(1), m.group(2).strip()
+        if attr in ("history", "timeline", "origin", "origins"):
+            return Question("trend", q, subject=subj, extra={"verb": "history", "years": 0}, shape=SHAPES["quantity"])
+        alts = {"pros and cons": ["advantage", "benefit", "disadvantage", "drawback", "risk"], "advantages and disadvantages": ["advantage", "benefit", "disadvantage", "drawback"],
+                "pros": ["advantage", "benefit"], "upsides": ["advantage", "benefit"], "cons": ["disadvantage", "drawback", "risk"], "downsides": ["disadvantage", "drawback", "risk"],
+                "types": ["type", "kind", "form", "class", "categor"], "kinds": ["type", "kind", "form"], "forms": ["form", "type"], "causes": ["cause", "due to", "because", "result of", "driven by"],
+                "effects": ["effect", "impact", "consequence", "led to", "result"], "consequences": ["consequence", "effect", "led to"], "uses": ["used", "use", "application"], "applications": ["application", "used"],
+                "symptoms": ["symptom", "sign"], "signs": ["sign", "symptom"], "treatments": ["treat", "therapy"], "treatment": ["treat", "therapy"], "functions": ["function", "role"]}.get(attr, [attr.rstrip("s")])
+        return Question("aspect", q, subject=subj, extra={"attribute": attr, "alts": alts}, shape=SHAPES.get("aspect", "sentences in X's article about the attribute"))
+    m = re.match(r"^(?:which|what) (?:is|one is|'s) (?:better|best|faster|cheaper|safer|healthier|stronger|more \w+)[,:]?\s+(.+?)\s+or\s+(.+?)\??$", ql) or re.match(r"^(.+?)\s+or\s+(.+?)[,:]?\s+(?:which|what) (?:is|one is) (?:better|best|faster|cheaper|safer)\??$", ql)
+    if m:
+        return Question("compare", q, subject=_alias(m.group(1).strip()), patient=_alias(m.group(2).strip()), extra={"judgement": True}, shape=SHAPES["definition"])
+    m = re.match(r"^(?:what|which)\s+(foods?|fruits?|vegetables?|drinks?|plants?|animals?|materials?|metals?|countries|cities)\s+(?:are|is)\s+(?:rich in|high in|a good source of|sources? of|low in|free of)\s+(.+?)\??$", ql)
+    if m:
+        return Question("aspect", q, subject=m.group(2).strip(), extra={"attribute": "food", "alts": ["food", "source", "rich", "found in", "dietary"]}, shape=SHAPES.get("aspect", "sentences in X's article about the attribute"))
+    m = re.match(r"^what (?:is|are|was|were)\s+(.+?)\s+(?:known|famous|notable|best known)\s+for\??$", ql)
+    if m:
+        return Question("aspect", q, subject=m.group(1).strip(), extra={"attribute": "known for", "alts": ["known for", "famous for", "notable for", "best known", "renowned"]}, shape=SHAPES.get("aspect", "sentences in X's article about the attribute"))
+    # trend: "analyze new york rent price increasing over last 5 years", "how has nvidia revenue changed since 2019",
+    # "inflation trend in spain over the past decade"
+    m = re.match(r"^(?:(?:please\s+)?(?:analy[sz]e|show|chart|plot|describe|explain|track)\s+)?(?:how\s+(?:has|have|did|does|do|is|are)\s+)?(?:the\s+)?(?:trend (?:of|in)\s+)?(.+?)\s+(?:(?:is|are|has been|have been|was|were)\s+)?\b(increas\w*|ris\w*|grow\w*|declin\w*|fall\w*|drop\w*|chang\w*|trend\w*|evol\w*|develop\w*|over time|dynamics?|history)\s*(?:over|in|during|for|since)?\s*(?:the\s+)?(?:last|past|recent)?\s*(\d+)?\s*(years?|decades?|months?|\d{4})?\s*\??$", ql)
+    if m and len(m.group(1).split()) >= 1 and not re.match(r"^(?:why|who|when|where|what|which|summar|explain|describe)", m.group(1).strip()):
+        head = m.group(1).strip()
+        head = re.sub(r"\s+(?:price|prices|rate|rates|level|levels|cost|costs)$", lambda mm: mm.group(0), head)
+        n = int(m.group(3)) if m.group(3) else (10 if (m.group(4) or "").startswith("decade") else 0)
+        if m.group(4) and re.fullmatch(r"\d{4}", m.group(4)):
+            n = max(1, 2026 - int(m.group(4)))
+        elif m.group(3) and int(m.group(3)) > 1900:                   # "since 2019" captured as the number
+            n = max(1, 2026 - int(m.group(3)))
+        return Question("trend", q, subject=head, extra={"verb": m.group(2), "years": n}, shape=SHAPES["quantity"])
     if re.search(r"\b(days?|weeks?|months?|years?)\s+(between|from|until|till|since|ago|after|before)\b|\bwhat day (of the week )?(was|is|will)\b|\bhow (old|long ago)\b", ql):
         return Question("date", q, extra={})
     m = re.match(r"(?:how many (letters|characters|vowels|consonants|words)\s+(?:are |is )?(?:there )?in\s+['\"]?(.+?)['\"]?|spell\s+['\"]?(\w+)['\"]?\s*(backwards?|in reverse)?|reverse\s+(?:the word\s+)?['\"]?(\w+)['\"]?)$", ql)
@@ -157,7 +262,7 @@ def understand(text: str) -> Question:
     weak = False
     if not m:
         m = re.match(r"(?:what(?: is|'s| was)?\s+)?(.+?)(?:'s)?\s+" + ATTR + r"$", ql)
-        if m and m.group(1).strip() in ("is", "are", "was", "were", "what", "the", "a", "an", "about", "define", "explain", "describe"):
+        if m and (m.group(1).strip() in ("is", "are", "was", "were", "what", "the", "a", "an", "about", "define", "explain", "describe") or m.group(1).strip().endswith(("tell me about", "about", "overview of"))):
             m = None                                                      # "what is magnesium" is a definition, not "<is>'s magnesium"
         if m:
             attr, subj = m.group(2), m.group(1); weak = True              # "<anything> <attribute>": the bank may know better
@@ -182,18 +287,6 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:who|whom)\s+(?:is|was|are|were)\s+(.+)$", ql)
     if m:
         return Question("identity", q, subject=m.group(1), shape=SHAPES["identity"])
-    # trend: "analyze new york rent price increasing over last 5 years", "how has nvidia revenue changed since 2019",
-    # "inflation trend in spain over the past decade"
-    m = re.match(r"^(?:(?:please\s+)?(?:analy[sz]e|show|chart|plot|describe|explain|track)\s+)?(?:how\s+(?:has|have|did|does|do|is|are)\s+)?(?:the\s+)?(?:trend (?:of|in)\s+)?(.+?)\s*(?:(?:is|are|has been|have been|was|were)\s+)?(increas\w*|ris\w*|grow\w*|declin\w*|fall\w*|drop\w*|chang\w*|trend\w*|evol\w*|develop\w*|over time|dynamics?|history)\s*(?:over|in|during|for|since)?\s*(?:the\s+)?(?:last|past|recent)?\s*(\d+)?\s*(years?|decades?|months?|\d{4})?\s*\??$", ql)
-    if m and len(m.group(1).split()) >= 1:
-        head = m.group(1).strip()
-        head = re.sub(r"\s+(?:price|prices|rate|rates|level|levels|cost|costs)$", lambda mm: mm.group(0), head)
-        n = int(m.group(3)) if m.group(3) else (10 if (m.group(4) or "").startswith("decade") else 0)
-        if m.group(4) and re.fullmatch(r"\d{4}", m.group(4)):
-            n = max(1, 2026 - int(m.group(4)))
-        elif m.group(3) and int(m.group(3)) > 1900:                   # "since 2019" captured as the number
-            n = max(1, 2026 - int(m.group(3)))
-        return Question("trend", q, subject=head, extra={"verb": m.group(2), "years": n}, shape=SHAPES["quantity"])
     # compare: "what is the difference between X and Y", "X vs Y", "compare X and Y", "how does X differ from Y"
     m = (re.match(r"^(?:what(?:'s| is| are)\s+)?(?:the\s+)?(?:main\s+|key\s+|real\s+)?differences?\s+(?:between\s+|of\s+)?(?:a |an |the )?(.+?)\s+(?:and|vs\.?|versus|from)\s+(?:a |an |the )?(.+?)\??$", ql)
          or re.match(r"^(?:compare|contrast)\s+(?:a |an |the )?(.+?)\s+(?:and|with|to|vs\.?|versus|against)\s+(?:a |an |the )?(.+?)\??$", ql)
@@ -265,12 +358,14 @@ def understand(text: str) -> Question:
     m = re.match(r"how\s+(?:many|much)\s+(.+)$", ql)
     if m:
         return Question("quantity", q, subject=m.group(1), shape=SHAPES["quantity"])
-    m = re.match(r"why\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+?)\s+(\w+)(?:\s+(.+))?$", ql) or re.match(r"why\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+)()()$", ql)
+    m = re.match(r"why\s+(?:did|does|do|was|were|is|are|will|can)\s+(?:the\s+|an?\s+)?(.+?)\??$", ql)
     if m:
-        return Question("reason", q, subject=m.group(1), action=m.group(2) or "", patient=m.group(3) or "", shape=SHAPES["reason"])
-    m = re.match(r"how\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+?)\s+(\w+)(?:\s+(.+))?$", ql) or re.match(r"how\s+(?:did|does|do|was|were|is|are|will|can)\s+(.+)()()$", ql)
+        subj, act, pat = _split_svo(m.group(1))
+        return Question("reason", q, subject=subj, action=act, patient=pat, shape=SHAPES["reason"])
+    m = re.match(r"how\s+(?:did|does|do|was|were|is|are|will|can)\s+(?:the\s+|an?\s+)?(.+?)\??$", ql)
     if m:
-        return Question("manner", q, subject=m.group(1), action=m.group(2) or "", patient=m.group(3) or "", shape=SHAPES["manner"])
+        subj, act, pat = _split_svo(m.group(1))
+        return Question("manner", q, subject=subj, action=act, patient=pat, shape=SHAPES["manner"])
     m = re.match(r"(?:did|does|do|has|have|had)\s+(.+?)\s+(\w+)\s+(.+)$", ql)
     if m:
         return Question("yesno", q, subject=m.group(1), action=m.group(2), patient=m.group(3), shape=SHAPES["yesno"])
