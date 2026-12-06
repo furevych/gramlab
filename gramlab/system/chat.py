@@ -328,6 +328,12 @@ class Chat:
         ctx = [t for t in analyze(context) if len(t) > 2]
         if not ctx:
             return None, ""
+        # "inheritance tax in new york": a place after "in" is where, not which sense — leave it to the normal route
+        pi = self._title.get(context.lower().strip())
+        if pi is not None:
+            lead = str(self.index.passage(pi).get("text", ""))[:300].lower()
+            if re.search(r"\b(?:city|state|country|borough|county|region|town|village|island|province|capital|nation|municipality)\b", lead):
+                return None, "place"
         cands = []
         seen = set()
         for p in (self.by_acronym(name, all_hits=True) or []) + self.by_name(name, limit=25):
@@ -339,15 +345,16 @@ class Chat:
             return None, ""
         # the main index holds one lead passage per article, so matching is on the lead: a context word counts when
         # a word of the lead shares its stem (psychology ~ psychotherapy ~ psychological: first 6 letters)
-        stems = [c[:6] for c in ctx]
+        stems = [c[:6] if len(c) >= 6 else c + "\x00" for c in ctx]      # short words (new, law) must match whole
         scored = []
         for p in cands:
             t = str(p["title"])
             body = " ".join(x.get("text", "") for x in (self.article_passages(t, limit=20) or [p])).lower()
             words = re.findall(r"[a-z][a-z-]+", body)
             n = max(1, len(words))
-            hits = sum(1 for w in words if any(w.startswith(st) for st in stems))
-            title_hit = any(any(w.startswith(st) for st in stems) for w in re.findall(r"[a-z][a-z-]+", clean_title(t).lower()))
+            match = lambda w: any((w.startswith(st) if not st.endswith("\x00") else w == st[:-1]) for st in stems)
+            hits = sum(1 for w in words if match(w))
+            title_hit = any(match(w) for w in re.findall(r"[a-z][a-z-]+", clean_title(t).lower()))
             dens = hits / n * 1000
             scored.append((dens + (5 if title_hit else 0), hits, p, t))
             if debug is not None:
@@ -377,6 +384,16 @@ class Chat:
                 hit, why = self.by_context(u.subject, ctx)
                 if hit is not None:
                     return u, hit, why
+                if why == "place":
+                    # "<topic> in <place>": a passage about the topic that names the place, else the topic's article
+                    sw = [w for w in re.findall(r"[a-z0-9-]+", u.subject.lower()) if len(w) > 2]
+                    pw = [w for w in re.findall(r"[a-z]+", ctx.lower()) if len(w) > 2]
+                    for c in self.retrieve(f"{u.subject} {ctx}", max(self.candidates, 12)):
+                        tl = (str(c.get("title", "")) + " " + c.get("text", "")).lower()
+                        if all(w in tl for w in sw) and all(w in tl for w in pw):
+                            return u, c, f"'{u.subject}' in {ctx} — passage naming both"
+                    u.extra = dict(u.extra or {}); u.extra.pop("context", None)
+                    exact_i = self._title.get(u.subject.lower().strip())
             # an initial and a surname ("z mamdani", "jf kennedy"): biographies titled with the surname whose first
             # name(s) start with those letters, most prominent first
             mi = re.match(r"^([a-z]{1,2})\.?\s+([a-z][a-z'-]{2,})$", u.subject.lower().strip())
