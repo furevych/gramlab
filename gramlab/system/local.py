@@ -34,6 +34,15 @@ def load(models=True, index=True, writer=None):
     from .board import System
     from .chat import Chat
     system = System.default(str(d / "models")) if models and (d / "models" / "linker.pkl").exists() else None
+    # a download that was cut short leaves shards inside the staging folder: adopt them (finance / IT were left there)
+    for stray in list((d / "_dom").rglob("weights.npz")) if (d / "_dom").exists() else []:
+        name = stray.parent.name
+        if name.startswith("bm25_") and not (d / name / "weights.npz").exists():
+            try:
+                import shutil
+                shutil.move(str(stray.parent), str(d / name)); print(f"adopted shard {name} from _dom", flush=True)
+            except Exception as e:
+                print(f"could not adopt {name}: {e}", flush=True)
     idx = None
     if index and (d / "bm25" / "weights.npz").exists():
         from ..retrieval import BM25Index

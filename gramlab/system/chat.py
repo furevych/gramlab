@@ -600,7 +600,7 @@ class Chat:
         if attr and u.subject and u.type != "distance":
             # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
             # "new york city" -> "New York" when the city article is absent), the passage that states the attribute
-            hit = self.attribute_passage(u.subject, attr, need_number=(u.type != "aspect"))
+            hit = self.attribute_passage(u.subject, attr, need_number=(u.type == "quantity"))   # "capital of X" needs a name, not a number
             if hit:
                 missing = "" if self._title.get(u.subject.lower().strip()) is not None else f"no article titled '{u.subject}' in this index; "
                 return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
@@ -642,11 +642,24 @@ class Chat:
             cands = self.retrieve(qq, self.candidates) or self.retrieve(q, self.candidates)
         else:
             cands = self.retrieve(q, self.candidates)
+        # the subject's own article comes first: "what did Marie Curie discover" is answered from Marie Curie's
+        # article before any passage elsewhere that merely shares the words (a collector page had won on "discover")
+        own_first = ""
+        for nm in (u.subject, u.patient):
+            i = self._title.get((nm or "").lower().strip())
+            if i is not None:
+                t = str(self.index.titles[i])
+                own = self.article_passages(t, limit=12) or [self.by_title(t)]
+                own = [x for x in own if x]
+                seen = {x.get("index") for x in own}
+                cands = own + [c for c in cands if c.get("index") not in seen]
+                own_first = f"article '{t}' first; "
+                break
         cands = self._prefer_title(u, cands)
         if not o["shape_check"]:
             return u, (cands[0] if cands else None), "top-1 (shape check off)"
         p, ok, why = pick_by_shape(u, cands)
-        why = why if ok else "no fit: " + why
+        why = own_first + (why if ok else "no fit: " + why)
         if u.type in ("identity", "definition") and u.subject and self._title.get(u.subject.lower().strip()) is None:
             why = f"no article titled '{u.subject}' in this index; closest passage — " + why
         return u, p, why
