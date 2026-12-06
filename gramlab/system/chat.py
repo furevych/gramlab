@@ -644,21 +644,27 @@ class Chat:
             cands = self.retrieve(q, self.candidates)
         # the subject's own article comes first: "what did Marie Curie discover" is answered from Marie Curie's
         # article before any passage elsewhere that merely shares the words (a collector page had won on "discover")
-        own_first = ""
+        own_first, own, own_title = "", [], ""
         for nm in (u.subject, u.patient):
             i = self._title.get((nm or "").lower().strip())
             if i is not None:
-                t = str(self.index.titles[i])
-                own = self.article_passages(t, limit=12) or [self.by_title(t)]
+                own_title = str(self.index.titles[i])
+                own = self.article_passages(own_title, limit=12) or [self.by_title(own_title)]
                 own = [x for x in own if x]
                 seen = {x.get("index") for x in own}
                 cands = own + [c for c in cands if c.get("index") not in seen]
-                own_first = f"article '{t}' first; "
+                own_first = f"article '{own_title}' first; "
                 break
         cands = self._prefer_title(u, cands)
         if not o["shape_check"]:
             return u, (cands[0] if cands else None), "top-1 (shape check off)"
         p, ok, why = pick_by_shape(u, cands)
+        if own and p is not None and p.get("index") not in {x.get("index") for x in own}:
+            # the shape check wandered off to a passage that merely mentions the name (a school named after Marie
+            # Curie): the subject's own article is the answer unless the other passage is titled with the subject too
+            from ..retrieval import clean_title
+            if own_title.lower() not in clean_title(str(p.get("title", ""))).lower():
+                p, ok, why = own[0], False, f"no sentence of '{own_title}' states the action in this index; its lead is shown instead of a passage that only mentions the name"
         why = own_first + (why if ok else "no fit: " + why)
         if u.type in ("identity", "definition") and u.subject and self._title.get(u.subject.lower().strip()) is None:
             why = f"no article titled '{u.subject}' in this index; closest passage — " + why
