@@ -442,6 +442,7 @@ class Project:
                         pass
             if n:
                 self.push([it]); it = self.pop()
+        if it is None:
             if time.time() < self.state.get("sleep_until", 0):
                 return {"waiting": True}
             if self.seed_frontier() == 0:
