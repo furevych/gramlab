@@ -454,9 +454,10 @@ class Project:
             # the queue holds only weak candidates: search again (seeds + learned terms); if that finds nothing, go on
             # with the queue anyway — never stall on a full queue
             self.state["last_search"] = time.time()
+            self.log("queue is weak: searching again (seeds, then seeds × top learned terms)"); self.save()
             n = self.seed_frontier()
-            terms = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:4]
-            for sd in self.state["seeds"]:
+            terms = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:2]
+            for sd in self.state["seeds"][:4]:                      # 8 extra searches, not 32: each costs a 10 s slot
                 for w, _ in terms:
                     try:
                         n += self.push(self.wiki_search(f"{sd} {w}", 5))
