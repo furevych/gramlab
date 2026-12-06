@@ -219,12 +219,20 @@ def collect_query(chat, subject: str, metric: str, k: int = 60, years: int = 0):
         tl = clean_title(t).lower()
         title_has = all(w in tl for w in sw)
         tier = index.tier_of_title(t) if hasattr(index, "tier_of_title") else 2
+        per_sentence = {}
         for r in rows_from_text(p.get("text", ""), subject, t, tier):
             sl = r["sentence"].lower()
             if not (title_has or all(w in sl for w in sw)):
                 continue
             if mw and not any(w in sl or w in r["metric"] for w in mw):
                 continue
+            # one value per sentence: the number nearest the metric word (a sale sentence also carries square feet)
+            pos = min([sl.find(w) for w in mw if sl.find(w) >= 0] or [0])
+            dist = abs(sl.find(str(r["text"]).lower()[:6]) - pos) if r.get("text") else 0
+            k = r["sentence"][:80]
+            if k not in per_sentence or dist < per_sentence[k][0]:
+                per_sentence[k] = (dist, r)
+        for _, r in per_sentence.values():
             key = (r["metric"], r["sort"], round(r["value"], 6), r["sentence"][:60])
             if key in seen:
                 continue
@@ -239,6 +247,24 @@ def collect_query(chat, subject: str, metric: str, k: int = 60, years: int = 0):
             rows = [r for r in rows if r["year"] and r["year"] >= latest - years]
     rows.sort(key=lambda r: (r["metric"], r["sort"]))
     return rows
+
+
+def fmt(v, unit=""):
+    """238000000 US$ → 'US$238 million'; 33000 units → '33,000 units'; 3.4 % → '3.4%'."""
+    cur = unit if unit in ("US$", "$", "€", "£", "USD", "EUR", "GBP") else ""
+    tail = "" if cur else (unit if unit in ("%",) else (" " + unit if unit else ""))
+    a = abs(v)
+    if a >= 1e12:
+        num = f"{v / 1e12:.3g} trillion"
+    elif a >= 1e9:
+        num = f"{v / 1e9:.3g} billion"
+    elif a >= 1e6:
+        num = f"{v / 1e6:.3g} million"
+    elif float(v).is_integer():
+        num = f"{int(v):,}"
+    else:
+        num = f"{v:,.2f}".rstrip("0").rstrip(".")
+    return f"{cur}{num}{tail}" if cur in ("US$", "$", "€", "£") else (f"{num} {cur}".strip() if cur else f"{num}{tail}")
 
 
 def trend_text(rows, subject, metric, years=0):
@@ -256,8 +282,8 @@ def trend_text(rows, subject, metric, years=0):
         if len(rs) >= 2 and first["value"] and first["sort"] != last["sort"]:
             ch = (last["value"] - first["value"]) / abs(first["value"]) * 100
             word = "up" if ch > 0.5 else ("down" if ch < -0.5 else "flat")
-            line += f" — {word} {abs(ch):.0f}% from {first['value']:g}{first.get('unit','')} ({first.get('label') or first['sort']}) to {last['value']:g}{last.get('unit','')} ({last.get('label') or last['sort']})"
+            line += f" — {word} {abs(ch):.0f}% from {fmt(first['value'], first.get('unit',''))} ({first.get('label') or first['sort']}) to {fmt(last['value'], last.get('unit',''))} ({last.get('label') or last['sort']})"
         out.append(line)
         for r in rs[-6:]:
-            out.append(f"  • {r.get('label') or r['sort']}: {r['value']:g}{r.get('unit','')} — {r['sentence'][:140]} [{r['source']}, tier {r['tier']}]")
+            out.append(f"  • {r.get('label') or r['sort']}: {fmt(r['value'], r.get('unit',''))} — {r['sentence'][:140]} [{r['source']}, tier {r['tier']}]")
     return "\n".join(out)
