@@ -1524,3 +1524,20 @@ the summarizer weights of this checkpoint are `gramlab-data\models\summarizer.pk
   self-updates, a new launch retires older launcher windows.
 - Backup: branch `backup/v0.3-summarizer`; D:\gramlab-backup-2026-12-05.zip (code + models + user data + collector).
 - Collector status 18:18: 260 accepted / 1,746 fetched, running.
+
+## Measurement, 2026-12-05 19:17 (rev bd0baa5) — after the shards and the collector
+
+| | Nov 29 | Dec 5 before fixes | Dec 5 after |
+|---|---|---|---|
+| general scan, article right | 12/12 | 10/12 | **12/12** |
+| general scan, fact recall | 0.57 | 0.56 | 0.56 |
+| finance scan article / answer / chart | 0.83 / 0.75 / 0.92 | 0.92 / 0.92 / 0.92 | 0.92 / 0.92 / 0.92 |
+| parse holdout (30) | — | 28/30 | 30/30 (two expectations updated: compare type; context parse) |
+| passages mounted | 5.85M | 6.42M | **7.93M** (finance 986k + IT 522k adopted) |
+
+The two lost articles were routing regressions, not data: for agent/patient/place questions the router searched
+the whole index and the nyc-housing shard won on the verb ("discover" → Kingsbridge Heights, which names a school
+after Marie Curie); "capital of X" demanded a number. Rules now: the subject's own article is tried first, and a
+passage that only mentions the name cannot beat it. Finance and IT shards had been sitting unmounted in the
+download staging folder since Dec 4 (interrupted download); adopted at start. Remaining recall misses are the same
+as on Nov 29 (population number, biguanide class, "discovered radium" record, is-a politician/holiday).

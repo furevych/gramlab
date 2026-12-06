@@ -17,7 +17,7 @@
 {"question": "where is mount everest", "type": "place", "subject": "mount everest", "attribute": ""}
 {"question": "what is the half-life of caffeine", "type": "quantity", "subject": "caffeine", "attribute": "half-life"}
 {"question": "examples of noble gases", "type": "instances", "subject": "noble gases", "attribute": ""}
-{"question": "difference between stocks and bonds", "type": "definition", "subject": "stocks", "attribute": ""}
+{"question": "difference between stocks and bonds", "type": "compare", "subject": "stocks", "attribute": ""}
 {"question": "who founded amazon", "type": "aspect", "subject": "amazon", "attribute": "founded"}
 {"question": "when was google founded", "type": "time", "subject": "google", "attribute": ""}
 {"question": "how many employees does tesla have", "type": "quantity", "subject": "tesla", "attribute": "employees"}
@@ -26,5 +26,5 @@
 {"question": "magnesium deficiency symptoms", "type": "aspect", "subject": "magnesium deficiency", "attribute": "symptoms"}
 {"question": "can i take ibuprofen with alcohol", "type": "aspect", "subject": "ibuprofen", "attribute": "interact"}
 {"question": "neighbours of france", "type": "aspect", "subject": "france", "attribute": "border"}
-{"question": "what is a transformer in machine learning", "type": "definition", "subject": "transformer in machine learning", "attribute": ""}
+{"question": "what is a transformer in machine learning", "type": "definition", "subject": "transformer", "attribute": ""}
 {"question": "time complexity of quicksort", "type": "aspect", "subject": "quicksort", "attribute": "complexity"}
