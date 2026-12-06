@@ -357,6 +357,9 @@ class Project:
 
     def fetch(self, url):
         from .library import fetch_url
+        import shutil
+        if url.lower().split("?")[0].endswith(".pdf") and not shutil.which("pdftotext"):
+            raise ValueError("PDF skipped: pdftotext (poppler) is not installed on this machine")   # no fetch, no delay
         self._polite(url)
         return fetch_url(url)
 
