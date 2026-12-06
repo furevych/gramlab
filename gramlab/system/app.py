@@ -342,6 +342,11 @@ class Handler(BaseHTTPRequestHandler):
                     sc = getattr(chat, "summarizer", None) or default_scorer(getattr(chat, "models_dir", None)); chat.summarizer = sc
                 r = summarize_text(str(body.get("text", ""))[:200000], sc, k=max(1, min(10, int(body.get("k", 3)))), title=str(body.get("title", "")))
                 r["scorer"] = "trained" if sc.idf else "prior"
+                r.pop("sents", None); r.pop("para_of", None)
+                mode = str(body.get("mode", "auto"))
+                fr = r.get("frames") or {}
+                r["mode"] = "frames" if (mode == "frames" or (mode == "auto" and fr.get("frame"))) else ("extract" if mode == "extract" else "condensed")
+                r["summary"] = fr.get("frame") if r["mode"] == "frames" else (r["abstract"] if r["mode"] == "extract" else r["condensed"]["abstract"])
                 return self._send(200, r)
             if self.path == "/api/fetch_debug":
                 from . import library as lib
@@ -599,7 +604,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <div id="an_out" class="grid"></div>
   <h3 style="margin-top:22px">Summarize a text</h3>
   <div class="mut" style="margin-bottom:6px">Upload a .txt/.md or paste below. The extract is by role — <b>claim</b> (the most connected sentence with a claim cue), <b>support</b> (specific sentences that share its vocabulary) — and every pick shows its scores.</div>
-  <div class="row"><input type="file" id="sm_file" accept=".txt,.md,.text"> <label>sentences <select id="sm_k"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>7</option></select></label> <button id="sm_run">Summarize</button> <span id="sm_t" class="mut"></span></div>
+  <div class="row"><input type="file" id="sm_file" accept=".txt,.md,.text"> <label>mode <select id="sm_mode"><option value="auto" selected>auto (frames for essays)</option><option value="frames">argument frames</option><option value="condensed">condensed</option><option value="extract">extract only</option></select></label> <label>sentences <select id="sm_k"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>7</option></select></label> <button id="sm_run">Summarize</button> <span id="sm_t" class="mut"></span></div>
   <textarea id="sm_txt" rows="7" placeholder="…or paste the text here"></textarea>
   <div id="sm_out"></div>
  </section>
@@ -613,8 +618,8 @@ function opts(){const comps=COMPS.filter(c=>$('#c_'+c.name).checked).map(c=>c.na
   candidates:+$('#o_cand').value,max_words:+$('#o_words').value,components:comps.length===COMPS.length?null:comps}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on')});
 $('#sm_file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{$('#sm_txt').value=rd.result;$('#sm_t').textContent=f.name+' · '+rd.result.split(/\s+/).length+' words'};rd.readAsText(f);};
-$('#sm_run').onclick=async()=>{const t=$('#sm_txt').value.trim();if(!t)return;$('#sm_t').textContent='…';const r=await post('/api/summarize_text',{text:t,k:+$('#sm_k').value,title:($('#sm_file').files[0]||{}).name||''});$('#sm_t').textContent=`${r.genre} · ${r.sentences} sentences · ${r.scorer} scorer`;
- const c=r.condensed||{};$('#sm_out').innerHTML=`<div class="card"><div><b>Summary</b> <small class="mut">condensed · ${Math.round((c.ratio||1)*100)}% of the chosen sentences, ${Math.round(100*(c.abstract||'').split(/\s+/).length/Math.max(1,t.split(/\s+/).length))}% of the text</small></div><div style="margin:6px 0">${esc(c.abstract||r.abstract)}</div>
+$('#sm_run').onclick=async()=>{const t=$('#sm_txt').value.trim();if(!t)return;$('#sm_t').textContent='…';const r=await post('/api/summarize_text',{text:t,k:+$('#sm_k').value,mode:$('#sm_mode').value,title:($('#sm_file').files[0]||{}).name||''});$('#sm_t').textContent=`${r.genre} · ${r.sentences} sentences · ${r.scorer} scorer`;
+ const c=r.condensed||{};const fr=r.frames||{};const summ=r.summary||c.abstract||r.abstract;$('#sm_out').innerHTML=`<div class="card"><div><b>Summary</b> <small class="mut">${esc(r.mode)} · ${Math.round(100*(summ||'').split(/\s+/).length/Math.max(1,t.split(/\s+/).length))}% of the text</small></div><div style="margin:6px 0">${esc(summ)}</div>`+(r.mode==='frames'?`<div class="mut" style="font-size:12px;margin-bottom:6px">${(fr.slots||[]).map(sl=>`<div><span class="tag">${esc(sl.role)}</span> ← ${esc((sl.from||[]).join(' | '))} <small>[${(sl.rules||[]).map(esc).join('; ')||'unchanged'}]</small></div>`).join('')}</div>`:'')+`
  <details><summary class="mut">how it was made: picked sentences and every rewrite rule</summary>`+(r.items||[]).map(it=>`<div><span class="tag">${esc(it.role)}</span> ${esc(it.sentence)} <small class="mut">[${esc(it.why)}]</small></div>`).join('')+`<div style="margin-top:6px">`+(c.edits||[]).map(e=>`<div class="mut">→ ${esc(e.to)} <small>[${(e.rules||[]).map(esc).join('; ')||'unchanged'}]</small></div>`).join('')+`</div></details>
  <div class="mut" style="margin-top:6px">keywords: ${(r.keywords||[]).map(esc).join(', ')}<br>${esc(r.why)}</div></div>`;};
 $('#o_cand').oninput=e=>$('#v_cand').textContent=e.target.value;$('#o_words').oninput=e=>$('#v_words').textContent=e.target.value;

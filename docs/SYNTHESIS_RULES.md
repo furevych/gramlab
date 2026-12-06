@@ -202,3 +202,20 @@ promoted. Every rewrite is listed under "how it was made" with the rules that pr
   the context's stem family (psycho- matches psychotherapy, psychological) wins; the runner-up is named in the why.
 - Known limit: the main index keeps one lead passage per article, so body-level contrasts come only from the domain
   shards (which store sections) or from third articles.
+
+## 13. Argument frames (Dec 6) — `argframes.py`
+
+For an essay the summary is built from the roles its sentences play, each role found by cue patterns:
+*thesis* (the claim sentences of §11), *concession* ("that's great", "sounds fair", "admittedly" — a bare "that's
+great" takes the sentence it reacts to), *condition* ("depends on", "as long as", "if …, then"), *contrast* (a "But …"
+or a conditional question with a concern word: "If we are talking about X… how do you verify Y?" → "But for X, the
+open question is how to verify Y"), *evidence* (a number or a date). One sentence per role, none reused, none too
+close to an already used one (word-overlap > 0.35), announcements skipped ("But here's my concern."). Each is
+compressed with the §11a rules and set into a fixed frame:
+
+> The author argues that ⟨thesis⟩. They concede that ⟨concession⟩. It depends on ⟨condition⟩. But ⟨contrast⟩. Evidence: ⟨evidence⟩.
+
+A negated thesis ("does not believe X. Y, that might be") becomes "the danger is not X but Y". Every slot shows its
+source sentence(s) and rules. Evaluation: `scripts/eval_summarizer.py` scores lead-3 / extract / condensed / frames
+against human summaries in `data/essays/essays.jsonl` (3 seed essays, add your own): ROUGE-1 0.34 / 0.40 / 0.40 / 0.44,
+ROUGE-2 0.12 / 0.17 / 0.19 / 0.20. The frames mode is the default for essays in Analyze text → Summarize a text.

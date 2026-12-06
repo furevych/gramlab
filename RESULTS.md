@@ -1541,3 +1541,10 @@ after Marie Curie); "capital of X" demanded a number. Rules now: the subject's o
 passage that only mentions the name cannot beat it. Finance and IT shards had been sitting unmounted in the
 download staging folder since Dec 4 (interrupted download); adopted at start. Remaining recall misses are the same
 as on Nov 29 (population number, biguanide class, "discovered radium" record, is-a politician/holiday).
+
+## Dec 6 — argument frames for free-text summaries (§13)
+
+Roles by cue patterns → fixed frame; no generated words. On the 3-essay set with human summaries (one essay unseen
+while writing the rules): ROUGE-1 lead-3 0.339 · extract 0.404 · condensed 0.395 · **frames 0.441**; ROUGE-2
+0.117 · 0.165 · 0.185 · **0.204**. On the unseen essay frames 0.423 vs condensed 0.278. Next: more essays with
+human summaries (the set is the lever), then learn role weights on Kaggle instead of hand cues.

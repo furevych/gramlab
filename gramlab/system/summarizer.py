@@ -329,9 +329,16 @@ def summarize_text(text: str, scorer: "Scorer", k: int = 3, title: str = ""):
         r["why"] = ", ".join(parts)
     abstract = " ".join(r["sentence"] for r in chosen)
     cond = condense(chosen, title)
-    return {"genre": genre, "title": title, "condensed": cond, "first_person": round(fp, 2), "sentences": n, "claim": c["sentence"], "support": [r["sentence"] for r in chosen if r["role"] == "support"],
+    out = {"genre": genre, "title": title, "condensed": cond, "sents": sents, "para_of": para_of, "first_person": round(fp, 2), "sentences": n, "claim": c["sentence"], "support": [r["sentence"] for r in chosen if r["role"] == "support"],
             "items": chosen, "keywords": kw, "abstract": abstract, "all": rows,
             "why": f"{genre}: claim = most central sentence with a claim cue ({'last' if c['conclusion'] else 'body'} paragraph); support = specific sentences sharing its vocabulary"}
+    if genre == "essay":
+        try:
+            from .argframes import build
+            out["frames"] = build(out, sents, para_of)
+        except Exception as e:                  # frames are an extra layer; the plain condensed summary stands
+            out["frames"] = {"frame": "", "slots": [], "why": f"frames failed: {e!r}"}
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -349,8 +356,9 @@ FIRST = [
     (re.compile(r"^the idea that (.+?) sounds (?:fair|right|reasonable) to me", re.I), r"the author accepts that \1"),
     (re.compile(r"\bsounds (?:fair|right|reasonable) to me\b", re.I), "is fair"),
 ]
-PRONOUNS = [(re.compile(r"\bi am\b", re.I), "the author is"), (re.compile(r"\bi'?m\b", re.I), "the author is"), (re.compile(r"\bi'?ve\b", re.I), "the author has"),
-            (re.compile(r"\bi\b"), "the author"), (re.compile(r"\bmy\b", re.I), "the author's"), (re.compile(r"\bme\b", re.I), "the author"), (re.compile(r"\bmyself\b", re.I), "the author")]
+PRONOUNS = [(re.compile(r"\bI (?:do not|don'?t) (\w+)\b"), r"the author does not \1"), (re.compile(r"\bI (know|think|believe|want|use|see|feel|like|need|mean|hope|expect|work|live|agree|prefer|realize|understand)\b"), r"the author \1s"),
+            (re.compile(r"\bI have\b"), "the author has"), (re.compile(r"\bI was\b"), "the author was"), (re.compile(r"\bi am\b", re.I), "the author is"), (re.compile(r"\bi'?m\b", re.I), "the author is"), (re.compile(r"\bi'?ve\b", re.I), "the author has"),
+            (re.compile(r"\bI\b"), "the author"), (re.compile(r"\bmy\b", re.I), "the author's"), (re.compile(r"\bme\b", re.I), "the author"), (re.compile(r"\bmyself\b", re.I), "the author")]
 QUESTION = [
     (re.compile(r"^is it (.+)\?$", re.I), r"whether it is \1"),
     (re.compile(r"^is (.+?) (a|an|the|still|really) (.+)\?$", re.I), r"whether \1 is \2 \3"),
@@ -380,7 +388,7 @@ def compress(sent: str):
     if s2 != s: rules.append("dropped hedge"); s = s2
     s2 = INTENS.sub("", s)
     if s2 != s: rules.append("dropped intensifier"); s = s2
-    s = re.sub(r"\s*,(?:\s*,)+", ",", s); s = re.sub(r"\s+([,.;?!])", r"\1", s); s = re.sub(r"\s+", " ", s).strip(" ,;")
+    s = re.sub(r"\s*,(?:\s*,)+", ",", s); s = re.sub(r"\s+([,.;?!])", r"\1", s); s = re.sub(r"\b(or|and|but|nor),\s+", r"\1 ", s); s = re.sub(r"\s+", " ", s).strip(" ,;")
     if s.endswith("?"):
         for rx, rep in QUESTION:
             if rx.match(s):
