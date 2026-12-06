@@ -191,7 +191,8 @@ def default_scorer(models_dir=None):
 #             ("I realized", "this makes", "isn't just … it's about", "therefore"), with a conclusion-paragraph bonus
 #   support — specific sentences (numbers, named things, rare words) that share vocabulary with the claim
 #   vague   — openers made of abstract words ("a very particular asset", "until now") are penalised, not rewarded
-CLAIM = re.compile(r"\b(?:i realized|i realised|i learned|i found|i believe|i think|the point is|this means|this makes|that makes|which makes|so,|therefore|thus|hence|in short|in other words|it(?:'s| is)n'?t (?:just|only) about|it'?s about|isn'?t just|is not just|what matters|the lesson|the takeaway|the key|the real|turns out|because of this|as a result|that is why|this is why|the benefit|the advantage|the problem|the issue|my (?:own )?(?:belief|view|point|concern) is|depends on|here'?s my|the question is|i want to raise|how do you)\b", re.I)
+CLAIM = re.compile(r"\b(?:i realized|i realised|i learned|i found|i believe|i think|the point is|this means|this makes|that makes|which makes|so,|therefore|thus|hence|in short|in other words|it(?:'s| is)n'?t (?:just|only) about|it'?s about|isn'?t just|is not just|what matters|the lesson|the takeaway|the key|the real|turns out|because of this|as a result|that is why|this is why|the benefit|the advantage|the problem|the issue|my (?:own )?(?:belief|view|point|concern) is|depends on|here'?s my|the question is|i want to raise|how do you|the real question|the real issue|it is whether|what matters is|the point is not|is not whether)\b", re.I)
+STRONG_CLAIM = re.compile(r"\b(?:the real (?:question|issue|problem|danger)|it is whether|what matters is|the point is not|i realized|i don'?t believe .{3,40} is the (?:inherent |real )?(?:danger|problem))\b", re.I)
 VAGUE = re.compile(r"\b(?:very particular|particular|certain|something|thing|things|stuff|recently|until now|even to me|in general|a lot|kind of|sort of|interesting|various|quite)\b", re.I)
 STOP2 = set("""i me my myself we our us you your he she it its they them their this that these those there here what which who whom
 when where why how all any both each few more most other some such no nor not only own same so than too very can will just
@@ -235,8 +236,8 @@ def summarize_text(text: str, scorer: "Scorer", k: int = 3, title: str = ""):
     """Role-based extract of one free text. Returns {"genre", "claim", "support", "items", "keywords", "abstract", "why"}."""
     paras = [p.strip() for p in text.split("\n") if len(p.strip().split()) >= 4]
     # a short first line that is a question or has no final stop is the title, not the opener
-    if paras and not title and len(paras[0].split()) <= 12 and (paras[0].endswith("?") or not paras[0].endswith(".")) and len(paras) > 1:
-        title = paras.pop(0)
+    if paras and len(paras) > 1 and ((not title and len(paras[0].split()) <= 12 and (paras[0].endswith("?") or not paras[0].endswith("."))) or (title and paras[0].strip().rstrip("?.").lower() == title.strip().rstrip("?.").lower())):
+        title = paras.pop(0) if not title else (paras.pop(0) and title)
     sents, para_of = [], []
     for pi, para in enumerate(paras):
         for s in SENT.split(para):
@@ -281,13 +282,19 @@ def summarize_text(text: str, scorer: "Scorer", k: int = 3, title: str = ""):
         question = 1.0 if s.rstrip().endswith("?") else 0.0
         answer = 1.0 if (i > 0 and sents[i - 1].rstrip().endswith("?") and re.search(r"\b(?:answer|depends|believe|think|because|yes|no)\b", s, re.I)) else 0.0
         if genre == "essay":
-            claim = 1.2 * cent[i] + 1.0 * claim_cue + 0.5 * concl - 1.0 * vague - 0.3 * opener * (1 - spec) + 0.2 * imp + 0.4 * question + 0.6 * answer - 0.4 * max(0.0, (len(s.split()) - 30) / 20.0)
+            claim = 1.2 * cent[i] + 1.0 * claim_cue + 0.5 * concl + (0.5 if STRONG_CLAIM.search(s) else 0.0) - 1.0 * vague - 0.3 * opener * (1 - spec) + 0.2 * imp + 0.4 * question + 0.6 * answer - 0.4 * max(0.0, (len(s.split()) - 30) / 20.0)
             support = 1.0 * cent[i] + 1.2 * spec - 0.8 * vague - 0.5 * claim_cue + 0.3 * imp + 0.5 * answer + 0.4 * question - 0.6 * opinion
         else:
             claim = 1.0 * cent[i] + 0.8 * imp + 0.4 * claim_cue - 0.8 * vague
             support = 0.8 * cent[i] + 1.0 * spec + 0.5 * imp - 0.8 * vague
         rows.append({"i": i, "sentence": s, "para": para_of[i], "centrality": round(cent[i], 2), "specificity": round(spec, 2), "vague": round(vague, 2),
                      "claim_cue": int(claim_cue), "conclusion": int(concl), "importance": round(imp, 2), "claim_score": round(claim, 3), "support_score": round(support, 3)})
+    # a short claim completed by an "It is whether…" continuation is as strong as the pair: credit the continuation
+    CONT = re.compile(r"^it(?:'s| is|'s not| is not| isn'?t) (?:just |only )?(?:whether|about|that|how|the|a|an)\b", re.I)
+    for r in rows:
+        j = r["i"] + 1
+        if j < n and para_of[j] == r["para"] and (CLAIM.search(r["sentence"]) or re.search(r"\bnot\b", r["sentence"])) and CONT.match(sents[j]):
+            r["claim_score"] = round(r["claim_score"] + 0.6 * cent[j], 3); r["continued"] = 1
     c = max(rows, key=lambda r: r["claim_score"])
     cv = vecs[c["i"]]
     chosen = [dict(c, role="claim")]
@@ -297,6 +304,13 @@ def summarize_text(text: str, scorer: "Scorer", k: int = 3, title: str = ""):
         chosen.append(dict(nxt, role="claim"))
         for t, w in vecs[nxt["i"]].items():
             cv[t] = cv.get(t, 0.0) + w
+    # "The real question is not X. It is whether Y": the sentence after a negated claim that opens with "It is" completes it
+    if c["i"] + 1 < n and para_of[c["i"] + 1] == c["para"] and (re.search(r"\bnot\b", c["sentence"]) or CLAIM.search(c["sentence"])) and re.match(r"^it(?:'s| is|'s not| is not| isn'?t) (?:just |only )?(?:whether|about|that|how|the|a|an)\b", sents[c["i"] + 1], re.I):
+        nxt = rows[c["i"] + 1]
+        if all(d["i"] != nxt["i"] for d in chosen):
+            chosen.append(dict(nxt, role="claim"))
+            for t, w in vecs[nxt["i"]].items():
+                cv[t] = cv.get(t, 0.0) + w
     # a claim that opens with a pronoun ("It isn't just about…") leans on the sentence before it: attach that one
     if c["i"] > 0 and PRON.match(c["sentence"]) and (CLAIM.search(sents[c["i"] - 1]) or para_of[c["i"] - 1] == c["para"]):
         prev = rows[c["i"] - 1]
@@ -345,7 +359,7 @@ def summarize_text(text: str, scorer: "Scorer", k: int = 3, title: str = ""):
 # Condense: compress the chosen sentences and restate them in the third person. No generation — every change is one
 # of the rules below, and the list of rules applied to each sentence is returned, so the rewrite can be audited.
 DISCOURSE = re.compile(r"^(?:but|and|so|actually|instead|also|however|still|maybe|now|well|yet|then|anyway|of course|in fact|here'?s (?:my|the) (?:concern|point|problem)[:.]?)\s*,?\s*", re.I)
-HEDGES = re.compile(r"\s*(?:,\s*)?\b(?:i think|i guess|i suppose|i feel|in my opinion|to me|for me|maybe|perhaps|probably|kind of|sort of|somewhat|a bit|rather)\b\s*,?", re.I)
+HEDGES = re.compile(r"\s*(?:,\s*)?\b(?:i think|i guess|i suppose|i feel|in my opinion|to me|for me|maybe|perhaps|probably|kind of|sort of|somewhat|a bit)\b\s*,?", re.I)
 INTENS = re.compile(r"\b(?:very|really|truly|beautifully|profoundly|extremely|incredibly|absolutely|totally|literally|quite|pretty|single|most importantly|essentially|basically|simply)\b\s*", re.I)
 FILLER = re.compile(r"\b(?:that'?s been on my mind|as you (?:may )?know|needless to say|it goes without saying|at the end of the day|when it comes to)\b\s*,?", re.I)
 FIRST = [

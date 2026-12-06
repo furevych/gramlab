@@ -1548,3 +1548,7 @@ Roles by cue patterns → fixed frame; no generated words. On the 3-essay set wi
 while writing the rules): ROUGE-1 lead-3 0.339 · extract 0.404 · condensed 0.395 · **frames 0.441**; ROUGE-2
 0.117 · 0.165 · 0.185 · **0.204**. On the unseen essay frames 0.423 vs condensed 0.278. Next: more essays with
 human summaries (the set is the lever), then learn role weights on Kaggle instead of hand cues.
+
+Tuned on the same set (no essay worse): continuation credit ("The real question is not X. It is whether Y" scored as a
+pair), strong thesis cues (+0.5), evidence by number/percent count, title line deduped. Frames **R1 0.468 / R2 0.244**
+(lead-3 0.339 / 0.117). A length trim and a larger conclusion bonus were tried and dropped: each lowered one essay.

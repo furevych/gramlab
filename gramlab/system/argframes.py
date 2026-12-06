@@ -158,7 +158,7 @@ def build(result: dict, sents: list, para_of: list) -> dict:
         slots.append({"role": "contrast", "text": text, "from": [sents[ki]], "rules": r})
 
     # evidence: the most specific sentence with a number that is not already used
-    ei = pick("evidence", prefer=lambda i, s: by_i.get(i, {}).get("specificity", 0))
+    ei = pick("evidence", prefer=lambda i, s: 2.0 * by_i.get(i, {}).get("specificity", 0) + 1.0 * len(re.findall(r"\d[\d,.]*\s*(?:%|percent)", s)) + 0.3 * len(re.findall(r"\d[\d,.]*", s)))
     if ei is not None and ei not in used:
         used.add(ei)
         c, r = compress(sents[ei])
@@ -167,6 +167,15 @@ def build(result: dict, sents: list, para_of: list) -> dict:
     order = {"thesis": 0, "concession": 1, "condition": 2, "contrast": 3, "evidence": 4}
     slots = [s for s in slots if s["text"]]
     slots.sort(key=lambda s: order.get(s["role"], 9))
+    def trim(text):
+        return re.sub(r",?\s+(?:if|when|because|since|although|even if|unless|so that|which)\b[^.]{8,}\.$", ".", text)
+    total = sum(len(s["text"].split()) for s in slots)
+    if total > 95:
+        for sl in slots:
+            if sl["role"] in ("contrast", "concession") and len(sl["text"].split()) > 25:
+                t2 = trim(sl["text"])
+                if t2 != sl["text"]:
+                    sl["text"] = t2; sl["rules"] = sl.get("rules", []) + ["trailing clause trimmed (length)"]
     frame = " ".join(s["text"] for s in slots)
     frame = re.sub(r"\s+", " ", frame).strip()
     topic = result.get("condensed", {}).get("topic") or ""
