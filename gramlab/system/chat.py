@@ -622,11 +622,16 @@ class Chat:
             # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
             # "new york city" -> "New York" when the city article is absent), the passage that states the attribute
             hit = self.attribute_passage(u.subject, attr, need_number=(u.type == "quantity"), alts=(u.extra or {}).get("alts"))   # "capital of X" needs a name, not a number
-            if not hit and self._title.get(u.subject.lower().strip()) is not None and u.type == "aspect":
-                t0 = str(self.index.titles[self._title[u.subject.lower().strip()]])
-                lead = self.by_title(t0)
+            if not hit and u.type == "aspect":
+                # no cue sentence: the subject's own article (resolved like 'what is X' — 'nuclear energy' → Nuclear power)
+                # rather than a title that happens to match the attribute words ('Pros & Cons', a film)
+                from .questions import Question
+                try:
+                    _, lead, why0 = self.route_subject(Question("definition", f"what is {u.subject}", subject=u.subject))
+                except Exception:
+                    lead, why0 = None, ""
                 if lead is not None:
-                    return u, lead, f"no sentence about the {attr} of {t0} in this index (its lead is shown); a domain shard or a collected page with that section would answer"
+                    return u, lead, f"no sentence about the {attr} of '{lead.get('title')}' in this index (its lead is shown; {why0}); a domain shard or a collected page with that section would answer"
             if hit:
                 missing = "" if self._title.get(u.subject.lower().strip()) is not None else f"no article titled '{u.subject}' in this index; "
                 return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
