@@ -302,12 +302,34 @@ class Project:
         return top
 
     # ------------------------------------------------------------------ fetching
+    # one clock per domain for ALL projects: four projects used to hit Wikipedia four times as often as one, and got 429s
+    _hits = {}
+    _cool = {}
+    _hits_lock = threading.Lock()
+
+    class Cooling(Exception):
+        pass
+
+    @classmethod
+    def cool_down(cls, url, seconds):
+        d = domain_of(url)
+        with cls._hits_lock:
+            cls._cool[d] = max(cls._cool.get(d, 0), time.time() + seconds)
+
+    @classmethod
+    def cooling_until(cls, url):
+        return cls._cool.get(domain_of(url), 0)
+
     def _polite(self, url):
         d = domain_of(url)
-        wait = self.state["delay"] - (time.time() - self._last_hit.get(d, 0))
+        until = Project._cool.get(d, 0)
+        if until > time.time():
+            raise Project.Cooling(f"{d} is cooling down until {time.strftime('%H:%M:%S', time.localtime(until))}")
+        with Project._hits_lock:
+            wait = self.state["delay"] - (time.time() - Project._hits.get(d, 0))
+            Project._hits[d] = time.time() + max(0.0, wait)          # reserve the slot before sleeping
         if wait > 0:
             time.sleep(min(wait, 60))
-        self._last_hit[d] = time.time()
         if "/w/api.php" in url or re.search(r"wikipedia\.org|wikimedia\.org|wikidata\.org", d):
             return                                            # Wikipedia articles are read through the MediaWiki API (meant for programs; the delay still applies)
         rp = self._robots.get(d)
@@ -460,14 +482,32 @@ class Project:
                             pass
             return {"seeded": True}
         url = it["url"]
+        if Project.cooling_until(url) > time.time():
+            self.push([it]); return {"waiting": True, "cooling": domain_of(url)}
         try:
             title, text, src = self.fetch(url)
+        except Project.Cooling as e:
+            self.push([it])                                            # nothing lost: back in the queue
+            self.state["sleep_until"] = Project.cooling_until(url)
+            return {"url": url, "cooling": str(e)}
         except Exception as e:
+            msg = str(e)
+            if "429" in msg or "Too Many Requests" in msg or "503" in msg:
+                # throttled: keep the page, rest this domain (Retry-After when given, else 2 min, doubling to 20 min)
+                retry = getattr(getattr(e, "headers", None), "get", lambda k, dflt=None: dflt)("Retry-After", None)
+                n = self.state.get("throttles", 0) + 1; self.state["throttles"] = n
+                secs = int(retry) if (retry and str(retry).isdigit()) else min(1200, 120 * (2 ** min(n - 1, 4)))
+                Project.cool_down(url, secs)
+                self.push([it]); self.state["sleep_until"] = time.time() + secs
+                self.log(f"throttled by {domain_of(url)} (HTTP 429): pausing that domain {secs // 60} min, page kept")
+                self.save()
+                return {"url": url, "throttled": secs}
             self.mark_visited(url, f"error: {e}", it.get("score", 0), it.get("title", ""))
             self.log(f"skip {url[:70]}: {e}")
             self.save()
             return {"url": url, "error": str(e)}
         self.state["fetched"] += 1
+        self.state["throttles"] = 0
         g = self.gate_text(title + " " + text[:4000], title=title)
         if g["score"] >= self.state["threshold"]:
             # duplicates: the same text reached by another address, a mirror, or a page that only repeats what is
