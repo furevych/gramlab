@@ -768,7 +768,7 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  w.querySelectorAll('.path .pu').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_up',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling.style.textDecoration='none';el.previousElementSibling.classList.remove('off');el.previousElementSibling.classList.add('on');el.remove();});
  w.querySelectorAll('.path .pd').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_down',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling&&el.previousElementSibling.classList&&el.previousElementSibling.classList.contains('pill')?el.previousElementSibling.remove():null;el.textContent='hidden';el.disabled=true;});
  w.querySelectorAll('.acts button').forEach(el=>el.onclick=async()=>{const a=r.actions[+el.dataset.i];
-  if(a.kind==='chart'){document.querySelector('nav button[data-t="charts"]').click();$('#ch_subjects').value=a.subject;$('#ch_metric').value='';chart();}
+  if(a.kind==='chart'){document.querySelector('nav button[data-t="charts"]').click();$('#ch_subjects').value=a.subject;$('#ch_metric').value=a.metric||'';chart();}
   else if(a.kind==='profile'){document.querySelector('nav button[data-t="charts"]').click();$('#pf_subject').value=a.subject;$('#pf_peers').value='';profileSheet();}
   else if(a.kind==='inspect'){const ww=add('',`<span class="mut">inspecting ${esc(a.subject)} as ${esc(a.frame)}…</span>`);const rr=await post('/api/inspect',{frame:a.frame,subject:a.subject});ww.innerHTML=`<div class="tag"><b>${esc(a.frame)} inspection</b> · ${esc(a.subject)}</div>`+esc(rr.text||rr.error||'');}
   else if(a.kind==='synth'){$('#o_synth').checked=true;$('#q').value='what is '+a.subject;ask();}

@@ -202,3 +202,62 @@ def profile(chat, subject: str, peers=None, max_metrics: int = 12):
     out["sources"] = [{"source": s, "tier": t} for s, t in seen.items()]
     out["n_rows"] = len(rows)
     return out
+
+
+def collect_query(chat, subject: str, metric: str, k: int = 60, years: int = 0):
+    """Dated numbers about <subject> <metric> from ANY passage in the index (not only the subject's own article):
+    retrieve, keep sentences that name the subject (or come from an article titled with it), mention the metric and
+    carry a year and a number. For 'new york rent over the last 5 years' the sentences live in Rent regulation in
+    New York, Housing in NYC, the collected pages — not in the New York City lead."""
+    from ..retrieval import clean_title
+    index = chat.index
+    sw = [w for w in re.findall(r"[a-z0-9-]+", subject.lower()) if len(w) > 2]
+    mw = [w for w in re.findall(r"[a-z0-9-]+", metric.lower()) if len(w) > 2]
+    rows, seen = [], set()
+    for p in chat.retrieve(f"{subject} {metric}", k) or []:
+        t = str(p.get("title", ""))
+        tl = clean_title(t).lower()
+        title_has = all(w in tl for w in sw)
+        tier = index.tier_of_title(t) if hasattr(index, "tier_of_title") else 2
+        for r in rows_from_text(p.get("text", ""), subject, t, tier):
+            sl = r["sentence"].lower()
+            if not (title_has or all(w in sl for w in sw)):
+                continue
+            if mw and not any(w in sl or w in r["metric"] for w in mw):
+                continue
+            key = (r["metric"], r["sort"], round(r["value"], 6), r["sentence"][:60])
+            if key in seen:
+                continue
+            seen.add(key); rows.append(r)
+    for r in rows:
+        r["year"] = int(r["sort"][:4]) if r.get("sort") else 0
+        r["label"] = r.get("date") or r.get("sort")
+    if years:
+        ys = [r["year"] for r in rows if r["year"]]
+        if ys:
+            latest = max(ys)
+            rows = [r for r in rows if r["year"] and r["year"] >= latest - years]
+    rows.sort(key=lambda r: (r["metric"], r["sort"]))
+    return rows
+
+
+def trend_text(rows, subject, metric, years=0):
+    """Direction and points per metric, in words a reader can check."""
+    if not rows:
+        return ""
+    out = []
+    by = {}
+    for r in rows:
+        by.setdefault(r["metric"], []).append(r)
+    for m, rs in sorted(by.items(), key=lambda kv: -len(kv[1]))[:4]:
+        rs = sorted(rs, key=lambda r: r["sort"])
+        first, last = rs[0], rs[-1]
+        line = f"{m}: {len(rs)} dated value(s)"
+        if len(rs) >= 2 and first["value"] and first["sort"] != last["sort"]:
+            ch = (last["value"] - first["value"]) / abs(first["value"]) * 100
+            word = "up" if ch > 0.5 else ("down" if ch < -0.5 else "flat")
+            line += f" — {word} {abs(ch):.0f}% from {first['value']:g}{first.get('unit','')} ({first.get('label') or first['sort']}) to {last['value']:g}{last.get('unit','')} ({last.get('label') or last['sort']})"
+        out.append(line)
+        for r in rs[-6:]:
+            out.append(f"  • {r.get('label') or r['sort']}: {r['value']:g}{r.get('unit','')} — {r['sentence'][:140]} [{r['source']}, tier {r['tier']}]")
+    return "\n".join(out)

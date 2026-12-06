@@ -788,6 +788,8 @@ class Chat:
         u_c = self.parse(q)
         if u_c.type == "compare" and u_c.subject and u_c.patient:
             return self.compare(u_c)
+        if u_c.type == "trend" and u_c.subject:
+            return self.trend(u_c)
         u, p, why = self.route(q)
         if p is None:
             return Answer("No passage found." + (f" {why}" if why else ""), "none", u.type, "", why or "")
@@ -961,6 +963,80 @@ class Chat:
                 hit, why = None, ""
             sides.append((name, hit, why))
         return sides
+
+    METRIC_WORDS = ("rent", "rents", "price", "prices", "revenue", "sales", "income", "profit", "population", "inflation", "unemployment",
+                    "gdp", "wage", "wages", "salary", "tax", "taxes", "rate", "rates", "cost", "costs", "debt", "deficit", "exports", "imports",
+                    "temperature", "emissions", "enrollment", "employment", "output", "production", "yield", "market", "value", "valuation",
+                    "cap", "shares", "stock", "funds", "assets", "deposits", "loans", "mortgage", "housing", "construction", "permits", "vacancy")
+
+    def _split_metric(self, phrase: str):
+        """'new york rent price' → ('new york', 'rent price'); 'nvidia revenue' → ('nvidia', 'revenue'); the longest
+        article-titled prefix is the subject, the rest the metric; otherwise trailing metric words are the metric."""
+        words = phrase.lower().split()
+        for cut in range(len(words), 0, -1):
+            head = " ".join(words[:cut]); tail = " ".join(words[cut:])
+            if self._title.get(head) is not None and (tail == "" or any(w in self.METRIC_WORDS for w in tail.split())):
+                return head, tail
+        for cut in range(1, len(words)):
+            if words[cut] in self.METRIC_WORDS:
+                return " ".join(words[:cut]), " ".join(words[cut:])
+        return phrase, ""
+
+    def trend(self, u):
+        """'analyze new york rent price increasing over last 5 years': dated numbers about the subject's metric from
+        every shard, direction first → last, each point with its sentence and source; when the index holds no numbers,
+        the dated sentences that mention the subject and the metric, in year order; never a namesake."""
+        from . import series
+        from ..retrieval import clean_title
+        subject, metric = self._split_metric(u.subject)
+        years = int((u.extra or {}).get("years") or 0)
+        rows = series.collect_query(self, subject, metric or subject, k=80, years=years)
+        own = []
+        try:
+            own = series.collect(self, [subject], metric)[:40] if metric else []
+            for r in own:
+                r["year"] = int(r["sort"][:4]) if r.get("sort") else 0; r["label"] = r.get("date") or r.get("sort")
+            if years and own:
+                latest = max(r["year"] for r in own if r["year"]) if any(r["year"] for r in own) else 0
+                own = [r for r in own if r["year"] and r["year"] >= latest - years]
+        except Exception:
+            own = []
+        seen = {(r["metric"], r["sort"], round(r["value"], 6)) for r in rows}
+        rows += [r for r in own if (r["metric"], r["sort"], round(r["value"], 6)) not in seen]
+        span = f" over the last {years} years of what the index holds" if years else ""
+        if rows:
+            ys = [r["year"] for r in rows if r.get("year")]
+            note = f"Latest dated value in the index: {max(ys)}." if ys else ""
+            text = f"{subject.title()} — {metric or 'figures'}{span}: {len(rows)} dated values from {len(set(r['source'] for r in rows))} source(s). {note}\n" + series.trend_text(rows, subject, metric, years)
+            ans = Answer(text, "trend", "trend", f"{subject} {metric}".strip(), f"trend — numbers with a year from passages naming '{subject}' and '{metric}' across all shards; direction = first vs last value per metric")
+            try:
+                ans.actions = [{"kind": "chart", "label": f"chart {metric or subject}", "subject": subject, "metric": metric}] + (self.actions(subject) or [])
+            except Exception:
+                pass
+            return ans
+        # no numbers: dated sentences, by year
+        sw = [w for w in re.findall(r"[a-z0-9-]+", subject.lower()) if len(w) > 2]
+        mw = [w for w in re.findall(r"[a-z0-9-]+", metric.lower()) if len(w) > 2]
+        found = []
+        for p in self.retrieve(f"{subject} {metric}", 60) or []:
+            t = str(p.get("title", "")); tl = clean_title(t).lower()
+            for sent in re.split(r"(?<=[.!?])\s+", p.get("text", "")):
+                sl = sent.lower()
+                ym = re.search(r"\b(19|20)\d\d\b", sent)
+                if ym and (all(w in tl for w in sw) or all(w in sl for w in sw)) and (not mw or any(w in sl for w in mw)):
+                    found.append((int(ym.group(0)), sent.strip(), clean_title(t)))
+        found.sort(key=lambda x: x[0])
+        uniq, seen_s = [], set()
+        for y, sent, t in found:
+            if sent[:80] in seen_s:
+                continue
+            seen_s.add(sent[:80]); uniq.append((y, sent, t))
+        if years and uniq:
+            latest = uniq[-1][0]; uniq = [x for x in uniq if x[0] >= latest - years]
+        if uniq:
+            text = f"No numeric series for '{metric or subject}' in the index; what it says about {subject} {metric} by year:\n" + "\n".join(f"  • {y}: {sent[:220]} [{t}]" for y, sent, t in uniq[-8:])
+            return Answer(text, "trend", "trend", f"{subject} {metric}".strip(), "trend — no dated numbers found; dated sentences naming subject and metric, in year order")
+        return Answer(f"The index has no dated figures or sentences about {subject} {metric}. The Wikipedia dump is from 2022; a collector project or an uploaded module with recent figures would fill this.", "none", "trend", "", "trend — nothing dated found")
 
     CONTRAST = re.compile(r"\b(?:unlike|whereas|while|in contrast|by contrast|differs?|different|difference|compared (?:to|with)|rather than|as opposed to|instead of|however|on the other hand)\b", re.I)
 

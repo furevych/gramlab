@@ -219,3 +219,15 @@ A negated thesis ("does not believe X. Y, that might be") becomes "the danger is
 source sentence(s) and rules. Evaluation: `scripts/eval_summarizer.py` scores lead-3 / extract / condensed / frames
 against human summaries in `data/essays/essays.jsonl` (3 seed essays, add your own): ROUGE-1 0.34 / 0.40 / 0.40 / 0.44,
 ROUGE-2 0.12 / 0.17 / 0.19 / 0.20. The frames mode is the default for essays in Analyze text → Summarize a text.
+
+## 14. Trend questions (Dec 6)
+
+"analyze new york rent price increasing over last 5 years", "how has nvidia revenue changed since 2019", "inflation
+trend in spain over the past decade" → type **trend**: the phrase is split into subject + metric (longest
+article-titled prefix, or the first metric word: rent, price, revenue, population, inflation, unemployment…), the
+period is read from "last N years / since YYYY / past decade". Dated numbers about the pair are gathered from **every**
+passage in the index that names the subject and the metric (not only the subject's own article — the rent figures
+live in *Rent regulation in New York* and the collected pages), filtered to the period relative to the latest year the
+index holds, and reported per metric: direction first → last value, each point with its sentence and source, plus a
+"chart" action. With no numbers, the dated sentences naming subject and metric are listed by year. A trailing phrase
+("over last years") can no longer be mistaken for a title — the old answer *Last Year (Lucie Silvas song)* was that.

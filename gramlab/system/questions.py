@@ -182,6 +182,18 @@ def understand(text: str) -> Question:
     m = re.match(r"(?:who|whom)\s+(?:is|was|are|were)\s+(.+)$", ql)
     if m:
         return Question("identity", q, subject=m.group(1), shape=SHAPES["identity"])
+    # trend: "analyze new york rent price increasing over last 5 years", "how has nvidia revenue changed since 2019",
+    # "inflation trend in spain over the past decade"
+    m = re.match(r"^(?:(?:please\s+)?(?:analy[sz]e|show|chart|plot|describe|explain|track)\s+)?(?:how\s+(?:has|have|did|does|do|is|are)\s+)?(?:the\s+)?(?:trend (?:of|in)\s+)?(.+?)\s*(?:(?:is|are|has been|have been|was|were)\s+)?(increas\w*|ris\w*|grow\w*|declin\w*|fall\w*|drop\w*|chang\w*|trend\w*|evol\w*|develop\w*|over time|dynamics?|history)\s*(?:over|in|during|for|since)?\s*(?:the\s+)?(?:last|past|recent)?\s*(\d+)?\s*(years?|decades?|months?|\d{4})?\s*\??$", ql)
+    if m and len(m.group(1).split()) >= 1:
+        head = m.group(1).strip()
+        head = re.sub(r"\s+(?:price|prices|rate|rates|level|levels|cost|costs)$", lambda mm: mm.group(0), head)
+        n = int(m.group(3)) if m.group(3) else (10 if (m.group(4) or "").startswith("decade") else 0)
+        if m.group(4) and re.fullmatch(r"\d{4}", m.group(4)):
+            n = max(1, 2026 - int(m.group(4)))
+        elif m.group(3) and int(m.group(3)) > 1900:                   # "since 2019" captured as the number
+            n = max(1, 2026 - int(m.group(3)))
+        return Question("trend", q, subject=head, extra={"verb": m.group(2), "years": n}, shape=SHAPES["quantity"])
     # compare: "what is the difference between X and Y", "X vs Y", "compare X and Y", "how does X differ from Y"
     m = (re.match(r"^(?:what(?:'s| is| are)\s+)?(?:the\s+)?(?:main\s+|key\s+|real\s+)?differences?\s+(?:between\s+|of\s+)?(?:a |an |the )?(.+?)\s+(?:and|vs\.?|versus|from)\s+(?:a |an |the )?(.+?)\??$", ql)
          or re.match(r"^(?:compare|contrast)\s+(?:a |an |the )?(.+?)\s+(?:and|with|to|vs\.?|versus|against)\s+(?:a |an |the )?(.+?)\??$", ql)
@@ -189,6 +201,10 @@ def understand(text: str) -> Question:
          or re.match(r"^(?:a |an |the )?([a-z0-9][a-z0-9' .-]{1,40}?)\s+(?:vs\.?|versus)\s+(?:a |an |the )?([a-z0-9][a-z0-9' .-]{1,40}?)\??$", ql))
     if m and m.group(1).strip() != m.group(2).strip():
         return Question("compare", q, subject=_alias(m.group(1).strip()), patient=_alias(m.group(2).strip()), shape=SHAPES["definition"])
+    m = re.match(r"^(.+?)\s+(?:trend|trends|history|dynamics)\s+(?:in|of|for)\s+(.+?)(?:\s+(?:over|in|during|for)\s+(?:the\s+)?(?:last|past|recent)\s+(\d+)?\s*(years?|decades?|months?))?\??$", ql)
+    if m:
+        n = int(m.group(3)) if m.group(3) else (10 if (m.group(4) or "").startswith("decade") else (5 if m.group(4) else 0))
+        return Question("trend", q, subject=f"{m.group(2).strip()} {m.group(1).strip()}", extra={"verb": "trend", "years": n}, shape=SHAPES["quantity"])
     # a sense by context: "nlp in psychology", "python in biology", "mercury in astronomy" — the article about X whose
     # text is about the domain
     m = re.match(r"^(?:what is |what's |tell me about )?(?:a |an |the )?([a-z0-9][a-z0-9' .-]{1,30}?)\s+in\s+(?:the\s+)?(?:field of\s+|context of\s+)?([a-z][a-z -]{2,30})\??$", ql)
