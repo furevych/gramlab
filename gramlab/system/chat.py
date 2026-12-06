@@ -596,6 +596,7 @@ class Chat:
         return out
 
     def _route_rest(self, u, q):
+        from ..retrieval import clean_title
         o = self.opts
         attr = (u.extra or {}).get("attribute")
         if u.type == "time" and (u.subject or u.patient):
@@ -621,6 +622,11 @@ class Chat:
             # "population of New York City": the article titled X (or the longest title prefix of X that is an article:
             # "new york city" -> "New York" when the city article is absent), the passage that states the attribute
             hit = self.attribute_passage(u.subject, attr, need_number=(u.type == "quantity"), alts=(u.extra or {}).get("alts"))   # "capital of X" needs a name, not a number
+            if not hit and self._title.get(u.subject.lower().strip()) is not None and u.type == "aspect":
+                t0 = str(self.index.titles[self._title[u.subject.lower().strip()]])
+                lead = self.by_title(t0)
+                if lead is not None:
+                    return u, lead, f"no sentence about the {attr} of {t0} in this index (its lead is shown); a domain shard or a collected page with that section would answer"
             if hit:
                 missing = "" if self._title.get(u.subject.lower().strip()) is not None else f"no article titled '{u.subject}' in this index; "
                 return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
@@ -657,6 +663,32 @@ class Chat:
                         u2 = Question("identity" if cand[:1].isupper() else "definition", q, subject=cand.lower())
                         u2.extra = {}
                         return self.route_subject(u2)
+        if (u.extra or {}).get("procedure") and u.subject:
+            # "how to lower blood pressure": verb + object; the object's article, sentences with the verb or a synonym
+            words = u.subject.split()
+            verb, obj = (words[0], " ".join(words[1:])) if len(words) > 1 else ("", u.subject)
+            SYN = {"lower": ["lower", "reduc", "decreas", "control", "manag", "bring down"], "reduce": ["reduc", "lower", "decreas", "cut"], "increase": ["increas", "rais", "boost", "improv"],
+                   "improve": ["improv", "increas", "enhanc", "better"], "treat": ["treat", "therap", "manag", "medic"], "prevent": ["prevent", "avoid", "reduc the risk", "protect"],
+                   "calculate": ["calculat", "formula", "comput", "equal", "="], "file": ["file", "filing", "submit", "return"], "cure": ["cure", "treat"], "lose": ["lose", "loss", "reduc"],
+                   "stop": ["stop", "quit", "cessation", "prevent"], "get": ["obtain", "appl", "get", "receiv"], "become": ["becom", "requir", "qualif"], "fix": ["fix", "repair", "resolv"],
+                   "install": ["install", "setup", "set up"], "learn": ["learn", "stud", "cours"], "make": ["make", "prepar", "recipe"], "cook": ["cook", "prepar", "recipe"], "miss": ["miss", "forget", "skip"]}
+            stems = SYN.get(verb, [verb[:5]] if verb else [])
+            u.subject = obj or u.subject
+            cands = self.retrieve(f"{obj} {verb}", max(self.candidates, 12)) or self.retrieve(q, self.candidates)
+            own_i = self._title.get(obj.lower().strip())
+            if own_i is not None:
+                t0 = str(self.index.titles[own_i]); own0 = self.article_passages(t0, limit=40) or [self.by_title(t0)]
+                cands = [x for x in own0 if x] + cands
+            for c in cands:
+                txt = c.get("text", ""); tl = str(c.get("title", "")).lower()
+                ow = [w for w in re.findall(r"[a-z0-9-]+", obj.lower()) if len(w) > 2]
+                for sent in re.split(r"(?<=[.!?])\s+", txt):
+                    sl = sent.lower()
+                    if (all(w in sl for w in ow) or all(w in tl for w in ow)) and any(st in sl for st in stems) and len(sent.split()) >= 8:
+                        c2 = dict(c); c2["text"] = sent.strip(); c2["score"] = 92.0
+                        return u, c2, f"procedure — '{obj}' with the action '{verb}' ({'/'.join(stems[:3])}) in {clean_title(str(c.get('title','')))}"
+            if own_i is not None:
+                return u, (self.article_passages(str(self.index.titles[own_i]), limit=1) or [self.by_title(str(self.index.titles[own_i]))])[0], f"procedure — no sentence in this index states how to {verb} {obj}; the article on {obj} is shown"
         if u.type in ("agent", "patient", "yesno", "time", "place", "reason") and (u.patient or u.subject):
             qq = " ".join(x for x in (u.subject, u.action, u.patient) if x)
             cands = self.retrieve(qq, self.candidates) or self.retrieve(q, self.candidates)
