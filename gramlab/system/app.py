@@ -178,6 +178,17 @@ class Handler(BaseHTTPRequestHandler):
                             except Exception as e:
                                 probe[t] = {"error": repr(e)}
                         out["probe"] = probe
+                if u.subject:
+                    with STATE["ask_lock"]:
+                        key = u.subject.lower().strip()
+                        i = chat._title.get(key)
+                        try:
+                            out["title_map"] = {"key": key, "index": i, "title_at_index": (str(chat.index.titles[i]) if i is not None else None),
+                                                "passage_title": (str(chat.index.passage(i).get("title")) if i is not None else None),
+                                                "shards": [(n, off, len(ix)) for (n, ix, w), off in zip(chat.index.shards, chat.index.offsets)] if hasattr(chat.index, "shards") else "single",
+                                                "by_title": (lambda p: p and str(p.get("title")))(chat.by_title(u.subject))}
+                        except Exception as e:
+                            out["title_map"] = {"error": repr(e)}
                 if u.type == "compare":
                     with STATE["ask_lock"]:
                         out["pools"] = {side: [(str(p["title"]), how) for p, how in chat._sense_pool(side)] for side in (u.subject, u.patient)}
