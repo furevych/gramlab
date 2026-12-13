@@ -164,6 +164,8 @@ class Project:
                 continue
             seen.add(u)
             it = dict(it, url=u, score=self.gate_text(it.get("title", "") + " " + it.get("why", ""))["score"])
+            if it["score"] <= 0 and it.get("title") and not self.title_ok(it["title"]) and not str(it.get("from", "")).startswith("search:"):
+                continue                                           # "Cell wall", "1948 House elections": not worth a fetch slot
             new.append(it)
         if new:
             with open(self.frontier_path, "a", encoding="utf-8") as f:
@@ -177,6 +179,15 @@ class Project:
             return None
         for it in fr:                                     # re-score with the current vocabulary
             it["score"] = self.gate_text(it.get("title", "") + " " + it.get("why", ""))["score"]
+        # prune what will never be fetched usefully: zero prior, off-topic title, not from a search
+        keep = [it for it in fr if it["score"] > 0 or str(it.get("from", "")).startswith("search:") or not it.get("title") or self.title_ok(it["title"])]
+        if len(keep) < len(fr):
+            self.log(f"queue pruned: {len(fr) - len(keep)} off-topic candidates dropped, {len(keep)} kept")
+        fr = keep
+        if not fr:
+            with open(self.frontier_path, "w", encoding="utf-8") as f:
+                pass
+            return None
         fr.sort(key=lambda x: -x["score"])
         top, rest = fr[0], fr[1:]
         with open(self.frontier_path, "w", encoding="utf-8") as f:
@@ -254,9 +265,14 @@ class Project:
         head = low[:400]
         if any(x and x.lower() in head for x in self.state.get("exclude", [])):
             return {"score": 0.0, "hits": [], "excluded": True}
-        if title is not None and self.state.get("title_rule", True) and not self.title_ok(title):
-            return {"score": 0.0, "hits": [], "off_topic_title": True}
         must = [x for x in self.state.get("must", []) if x]
+        if title is not None and self.state.get("title_rule", True) and not self.title_ok(title):
+            # the title says nothing — but a page whose OPENING carries two different must/topic phrases is about the
+            # topic anyway ("Byte-pair encoding" opens with tokens and language models): rescued, not dropped
+            topic = [w.lower() for w in self.state.get("topic_words", [])] + [m.lower() for m in must]
+            opening_hits = {w for w in topic if w and w in low[:600]}
+            if len(opening_hits) < 2:
+                return {"score": 0.0, "hits": [], "off_topic_title": True}
         if must and not any(x.lower() in low for x in must):
             return {"score": 0.0, "hits": [], "must_missing": True}
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
