@@ -224,7 +224,8 @@ class Project:
             return True
         seeds = self.state["seeds"]
         counts = Counter(w for sd in seeds for w in set(words(sd)))
-        topic = {w for w, c in counts.items() if c == 1} | {w.lower() for w in self.state.get("topic_words", [])}
+        PLACE = {"united", "states", "state", "us", "usa", "america", "american", "new", "york", "city", "national", "federal", "world", "international", "global", "north", "south", "east", "west", "europe", "european", "kingdom", "republic"}
+        topic = ({w for w, c in counts.items() if c == 1} - PLACE) | {w.lower() for w in self.state.get("topic_words", [])}
         tw = set(words(tl)) | {t.rstrip("s") for t in words(tl)}
         if any(w in tw or w.rstrip("s") in tw for w in topic):
             return True
