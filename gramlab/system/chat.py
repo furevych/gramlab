@@ -434,25 +434,25 @@ class Chat:
                     from ..retrieval import cut_words
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 97.0; p["index"] = j
                     return u, p, f"alias — '{t}' introduces '{u.subject}' in its lead ({pr:,} mentions; the exact title '{self.index.titles[exact_i]}' is a namesake)"
-                # no alias sentence: a far more prominent plain-titled article sharing a content word with the name
-                # ("nuclear energy" → Nuclear power, 20× the mentions of the sculpture) is the thing people mean
+                # no alias sentence: among the best-matching passages for the name, the first plain-titled article that
+                # shares a content word with it, if it ranks above the namesake's own passage ("nuclear energy": Nuclear
+                # power ranks far above the sculpture)
                 nmw = {w for w in re.findall(r"[a-z]{4,}", nm)}
-                ex_prom = prom(str(self.index.titles[exact_i]))
-                cand = None
-                for sc, j in self.bm25.search(nm, k=60):
+                cand, ex_rank = None, None
+                for rank, (sc, j) in enumerate(self.bm25.search(nm, k=40)):
                     t = str(self.index.titles[j]) if j < len(self.index.titles) else ""
-                    if not t or re.search(r"\(.+\)\s*$", t):
-                        continue
-                    if nmw & set(re.findall(r"[a-z]{4,}", clean_title(t).lower())):
-                        pr = prom(t)
-                        if pr > 20 * max(1, ex_prom) and (cand is None or pr > cand[0]):
-                            cand = (pr, j, t)
-                if cand:
-                    pr, j, t = cand
+                    if j == exact_i or t == str(self.index.titles[exact_i]):
+                        ex_rank = rank
+                        if cand is None:
+                            break
+                    if cand is None and t and not re.search(r"\(.+\)\s*$", t) and (nmw & set(re.findall(r"[a-z]{4,}", clean_title(t).lower()))) and rank < 10:
+                        cand = (rank, j, t)
+                if cand and (ex_rank is None or cand[0] < ex_rank):
+                    rank, j, t = cand
                     p = self.index.passage(j)
                     from ..retrieval import cut_words
                     p["text"] = cut_words(p["text"], self.max_words); p["score"] = 96.0; p["index"] = j
-                    return u, p, f"'{t}' ({pr:,} mentions) over the exact title '{self.index.titles[exact_i]}' ({ex_prom:,}): the plain article that shares the name's words"
+                    return u, p, f"'{t}' (rank {rank + 1} for '{u.subject}') over the exact title '{self.index.titles[exact_i]}', a namesake that ranks {'lower' if ex_rank is not None else 'outside the top 40'}"
             if exact_i is not None:
                 hit = self.by_title(u.subject)
                 if u.type == "definition" or looks_biographical(hit["text"]):
