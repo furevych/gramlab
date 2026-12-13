@@ -370,6 +370,38 @@ class Chat:
         runner = f"; next: {scored[1][3]} ({scored[1][1]} hits)" if len(scored) > 1 else ""
         return p, f"sense by context — '{best[3]}' has {best[1]} word(s) of the {'/'.join(ctx)} family in its lead{runner}"
 
+
+    def _plain_over_namesake(self, u, namesake_title: str):
+        """'nuclear energy' → the only same-named article is a sculpture; the article people mean is the plain-titled
+        one that introduces the name as an alias in its lead, or that shares the name's words and outranks the
+        namesake for the name. Returns (passage, why) or (None, '')."""
+        nm = u.subject.lower().strip()
+        prom = getattr(self.bm25, "prominence", lambda t: 0)
+        from ..retrieval import cut_words, clean_title
+        alias = re.compile(r"^[^.]{0,160}?\b(?:or|also (?:called|known as|termed)|commonly (?:called|known as)|sometimes (?:called|known as)|referred to as)\s+(?:an? |the )?" + re.escape(nm) + r"\b", re.I)
+        results = list(self.bm25.search(nm, k=40))
+        for sc, j in results:
+            p = self.index.passage(j); t = str(p.get("title", ""))
+            if not re.search(r"\(.+\)\s*$", t) and alias.match(p.get("text", "")[:300]):
+                p["text"] = cut_words(p["text"], self.max_words); p["score"] = 97.0; p["index"] = j
+                return p, f"alias — '{t}' introduces '{u.subject}' in its lead; the same-named '{namesake_title}' is a namesake"
+        nmw = {w for w in re.findall(r"[a-z]{4,}", nm)}
+        cand, ex_rank = None, None
+        for rank, (sc, j) in enumerate(results):
+            t = str(self.index.titles[j]) if j < len(self.index.titles) else ""
+            if t == namesake_title:
+                ex_rank = rank
+                if cand is None:
+                    break
+            if cand is None and t and not re.search(r"\(.+\)\s*$", t) and (nmw & set(re.findall(r"[a-z]{4,}", clean_title(t).lower()))) and rank < 10:
+                cand = (rank, j, t)
+        if cand and (ex_rank is None or cand[0] < ex_rank):
+            rank, j, t = cand
+            p = self.index.passage(j)
+            p["text"] = cut_words(p["text"], self.max_words); p["score"] = 96.0; p["index"] = j
+            return p, f"'{t}' (rank {rank + 1} for '{u.subject}') over the same-named '{namesake_title}', which ranks {'lower' if ex_rank is not None else 'outside the top 40'}"
+        return None, ""
+
     def route_subject(self, u):
         """who/what is X, tell me about X: exact title → prominent biography → namesake, with honest labels."""
         o = self.opts
@@ -397,6 +429,21 @@ class Chat:
                             return u, c, f"'{u.subject}' in {ctx} — passage naming both"
                     u.extra = dict(u.extra or {}); u.extra.pop("context", None)
                     exact_i = self._title.get(u.subject.lower().strip())
+            # an initial and a surname ("z mamdani", "jf kennedy"): biographies titled with the surname whose first
+            # name(s) start with those letters, most prominent first
+            mi = re.match(r"^([a-z]{1,2})\.?\s+([a-z][a-z'-]{2,})$", u.subject.lower().strip())
+            if exact_i is None and mi:
+                import math
+                prom = getattr(self.bm25, "prominence", lambda t: 0)
+                pool = [p for p in self.by_name(mi.group(2)) if bio_score(p["text"]) >= 2]
+                ini = mi.group(1)
+                def fits(t):
+                    parts = clean_title(str(t)).lower().split()
+                    return len(parts) >= 2 and parts[-1] == mi.group(2) and "".join(w[0] for w in parts[:-1]).startswith(ini)
+                pool = [p for p in pool if fits(p["title"])]
+                if pool:
+                    pool.sort(key=lambda p: (-math.log1p(prom(p["title"])), len(str(p["title"]))))
+                    return u, pool[0], f"initial + surname → '{pool[0]['title']}' ({prom(pool[0]['title']):,} mentions)"
             # an initial and a surname ("z mamdani", "jf kennedy"): biographies titled with the surname whose first
             # name(s) start with those letters, most prominent first
             mi = re.match(r"^([a-z]{1,2})\.?\s+([a-z][a-z'-]{2,})$", u.subject.lower().strip())
@@ -496,6 +543,10 @@ class Chat:
             hit = self.by_title(u.subject)
             if hit:
                 t = clean_title(str(hit["title"])).lower()
+                if re.search(r"\(.+\)\s*$", str(hit["title"])) and t == u.subject.lower().strip():
+                    p2, why2 = self._plain_over_namesake(u, str(hit["title"]))
+                    if p2 is not None:
+                        return u, p2, why2
                 why = "title" if exact_i is not None else (f"namesake — no article titled '{u.subject}' in this index" if t != u.subject.lower().strip() else "title (disambiguated, most mentioned)")
                 return u, hit, why
         return self._route_rest(u, u.text)
