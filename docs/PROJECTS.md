@@ -61,3 +61,12 @@ collector and every 6 hours while it runs, and on demand (Projects tab → Back 
 folders back, rebuilds the module shards from the restored records and remounts them. `{"action":"copy","to":"D:\\"}`
 copies the newest snapshot to another folder. The downloaded indexes (bm25*, dense, wordnet) are not part of a
 snapshot; `gramlab-refresh.bat` brings them back from Kaggle.
+
+## Candidate priors from the local index (Dec 13)
+
+Before a fetch slot is spent on a Wikipedia candidate, its lead is read from the local index and judged by the same
+gate as a fetched page (`prior`). Off-topic leads are not queued at all ("Cell wall", "1948 House elections"); leads
+whose title says nothing but whose opening carries two topic phrases are queued ("Byte-pair encoding"). The title rule
+ignores place and common words (United States, national, city), so a seed like "monetary policy of the United States"
+no longer admits every "United States …" title. The queue is pruned of zero-prior off-topic leftovers on each tick;
+the prune is logged. Candidates that come from a search are always kept.
