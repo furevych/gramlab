@@ -67,6 +67,8 @@ def allowed(url: str, domains) -> bool:
 
 
 class Project:
+    lead_lookup = None          # set by the app: title → the article's lead text from the local index (no network)
+
     def __init__(self, data_dir: Path, name: str):
         self.d = Path(data_dir)
         self.name = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
@@ -164,8 +166,22 @@ class Project:
                 continue
             seen.add(u)
             it = dict(it, url=u, score=self.gate_text(it.get("title", "") + " " + it.get("why", ""))["score"])
-            if it["score"] <= 0 and it.get("title") and not self.title_ok(it["title"]) and not str(it.get("from", "")).startswith("search:"):
-                continue                                           # "Cell wall", "1948 House elections": not worth a fetch slot
+            # a prior from the LOCAL index: the candidate's own lead (Wikipedia titles are all there) is judged by the
+            # same gate before any fetch slot is spent — "Byte-pair encoding" passes on its opening, "Cell wall" does not
+            lead = ""
+            if Project.lead_lookup and it.get("title") and "wikipedia.org" in u:
+                try:
+                    lead = Project.lead_lookup(it["title"]) or ""
+                except Exception:
+                    lead = ""
+            if lead:
+                g = self.gate_text(lead, title=it["title"])
+                it["prior"] = round(g["score"], 3)
+                if g["score"] <= 0:
+                    continue                                       # judged on its own lead: off topic, no slot spent
+                it["score"] = max(it["score"], g["score"])
+            elif it["score"] <= 0 and it.get("title") and not self.title_ok(it["title"]) and not str(it.get("from", "")).startswith("search:"):
+                continue                                           # no lead to judge: an off-topic title is not worth a slot
             new.append(it)
         if new:
             with open(self.frontier_path, "a", encoding="utf-8") as f:
@@ -177,10 +193,10 @@ class Project:
         fr = self.frontier()
         if not fr:
             return None
-        for it in fr:                                     # re-score with the current vocabulary
-            it["score"] = self.gate_text(it.get("title", "") + " " + it.get("why", ""))["score"]
+        for it in fr:                                     # re-score with the current vocabulary; a lead prior is a floor
+            it["score"] = max(self.gate_text(it.get("title", "") + " " + it.get("why", ""))["score"], float(it.get("prior", 0) or 0))
         # prune what will never be fetched usefully: zero prior, off-topic title, not from a search
-        keep = [it for it in fr if it["score"] > 0 or str(it.get("from", "")).startswith("search:") or not it.get("title") or self.title_ok(it["title"])]
+        keep = [it for it in fr if it["score"] > 0 or str(it.get("from", "")).startswith("search:") or not it.get("title") or (self.title_ok(it["title"]) and "prior" not in it)]
         if len(keep) < len(fr):
             self.log(f"queue pruned: {len(fr) - len(keep)} off-topic candidates dropped, {len(keep)} kept")
         fr = keep

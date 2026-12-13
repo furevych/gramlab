@@ -811,6 +811,18 @@ def main(argv=None):
     threading.excepthook = lambda args: _hook(args.exc_type, args.exc_value, args.exc_traceback)
     ensure_loaded(a.writer)
     from . import project as prj
+    def _lead(title):
+        chat = STATE.get("chat")
+        if chat is None:
+            return ""
+        with STATE["ask_lock"]:
+            p = chat.by_title(title) if chat._title.get(title.lower().strip()) is not None else None
+            if p is None:
+                import urllib.parse
+                t2 = urllib.parse.unquote(title).replace("_", " ")
+                p = chat.by_title(t2) if chat._title.get(t2.lower().strip()) is not None else None
+            return (p or {}).get("text", "") or ""
+    prj.Project.lead_lookup = _lead
     STATE["runner"] = prj.Runner(data_dir(), on_built=remount_modules, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
     STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
