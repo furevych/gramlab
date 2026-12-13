@@ -412,6 +412,28 @@ class Chat:
                 if pool:
                     pool.sort(key=lambda p: (-math.log1p(prom(p["title"])), len(str(p["title"]))))
                     return u, pool[0], f"initial + surname → '{pool[0]['title']}' ({prom(pool[0]['title']):,} mentions)"
+            # "nuclear energy" → the only exact title is a sculpture: when the exact match is a parenthesised title and
+            # another, more prominent article introduces the name as an alias in its lead ("Nuclear power, or nuclear
+            # energy, is …"), that article is the subject
+            if exact_i is not None and re.search(r"\(.+\)\s*$", str(self.index.titles[exact_i])):
+                nm = u.subject.lower().strip()
+                prom = getattr(self.bm25, "prominence", lambda t: 0)
+                alias = re.compile(r"^[^.]{0,160}?\b(?:or|also (?:called|known as|termed)|commonly (?:called|known as)|sometimes (?:called|known as)|referred to as)\s+(?:an? |the )?" + re.escape(nm) + r"\b", re.I)
+                best = None
+                for sc, j in self.bm25.search(nm, k=120):
+                    p = self.index.passage(j)
+                    t = str(p.get("title", ""))
+                    if re.search(r"\(.+\)\s*$", t):
+                        continue
+                    if alias.match(p.get("text", "")[:300]):
+                        pr = prom(t)
+                        if best is None or pr > best[0]:
+                            best = (pr, p, j, t)
+                if best and best[0] > prom(str(self.index.titles[exact_i])):
+                    pr, p, j, t = best
+                    from ..retrieval import cut_words
+                    p["text"] = cut_words(p["text"], self.max_words); p["score"] = 97.0; p["index"] = j
+                    return u, p, f"alias — '{t}' introduces '{u.subject}' in its lead ({pr:,} mentions; the exact title '{self.index.titles[exact_i]}' is a namesake)"
             if exact_i is not None:
                 hit = self.by_title(u.subject)
                 if u.type == "definition" or looks_biographical(hit["text"]):
