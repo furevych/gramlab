@@ -484,6 +484,9 @@ class Project:
             except Project.Cooling as e:
                 self.log(f"search paused: {e}"); break
             except Exception as e:
+                if "getaddrinfo" in str(e) or "timed out" in str(e):
+                    Project.cool_down("https://en.wikipedia.org/", 60)
+                    self.log("offline? searches paused 1 min"); return -1          # not 'no candidates': try again soon
                 self.log(f"search '{s}' failed: {e}")
         self.log(f"seeded frontier: {n} candidates from {len(self.state['seeds'])} seeds")
         self.state["last_search"] = time.time()
@@ -521,7 +524,11 @@ class Project:
         if it is None:
             if time.time() < self.state.get("sleep_until", 0):
                 return {"waiting": True}
-            if self.seed_frontier() == 0:
+            n_seeded = self.seed_frontier()
+            if n_seeded < 0:                                   # offline: short pause, no backoff growth
+                self.state["sleep_until"] = time.time() + 60; self.save()
+                return {"waiting": True, "offline": True}
+            if n_seeded == 0:
                 # nothing found (or the search refused): wait before asking again instead of hammering
                 self.state["backoff"] = min(3600, max(60, int(self.state.get("backoff", 60)) * 2))
                 self.state["sleep_until"] = time.time() + self.state["backoff"]
@@ -546,6 +553,13 @@ class Project:
             return {"url": url, "cooling": str(e)}
         except Exception as e:
             msg = str(e)
+            if any(k in msg for k in ("getaddrinfo failed", "Name or service not known", "timed out", "Connection refused", "Connection reset", "Network is unreachable", "Temporary failure", "EOF occurred", "RemoteDisconnected")):
+                # the laptop's connection, not the page: keep the page, rest the domain a minute, count nothing
+                Project.cool_down(url, 60)
+                self.push([it]); self.state["sleep_until"] = time.time() + 60
+                if "offline" not in (self.state["log"][0] if self.state["log"] else ""):
+                    self.log(f"offline? ({msg[:60]}) — pausing 1 min, page kept"); self.save()
+                return {"url": url, "offline": True}
             if "429" in msg or "Too Many Requests" in msg or "503" in msg:
                 # throttled: keep the page, rest this domain (Retry-After when given, else 2 min, doubling to 20 min)
                 retry = getattr(getattr(e, "headers", None), "get", lambda k, dflt=None: dflt)("Retry-After", None)
