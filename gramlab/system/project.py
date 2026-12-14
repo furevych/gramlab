@@ -156,6 +156,24 @@ class Project:
                     out.add(r["url"])
         return out
 
+    def requeue_errors(self):
+        """Pages that failed for a transient reason (connection lost, timeout, 429) go back into the queue."""
+        if not self.visited_path.exists():
+            return 0
+        items, seen = [], set()
+        with open(self.visited_path, encoding="utf-8") as fv:
+            for l in fv:
+                if not l.strip():
+                    continue
+                r = json.loads(l)
+                v = str(r.get("verdict", ""))
+                if v.startswith("error") and any(k in v for k in ("getaddrinfo", "timed out", "429", "Too Many", "reset", "refused", "unreachable")) and r["url"] not in seen:
+                    seen.add(r["url"]); items.append({"url": r["url"], "title": r.get("title", ""), "why": "", "from": "retry"})
+        n = self.push(items) if items else 0
+        if n:
+            self.log(f"re-queued {n} page(s) that failed while offline or throttled"); self.save()
+        return n
+
     def push(self, items):
         """Add candidates (url, title, why) not seen before; the frontier is re-ranked on each tick."""
         seen = self.visited() | {f["url"] for f in self.frontier()}
@@ -725,6 +743,7 @@ class Runner:
         self.lock = threading.Lock()
         self.busy = busy            # callable → True while the app is (re)mounting shards: the collector waits then
         self.last_backup = 0.0      # automatic snapshot at start and every 6 hours while anything is collecting
+        self._requeued = set()      # projects whose transient failures were re-queued at this start
         self.backup_every = 6 * 3600
 
     def _wait_idle(self):
@@ -759,6 +778,12 @@ class Runner:
                     pr = Project(self.d, st["name"])
                 except Exception as e:
                     print(f"[runner] {st.get('name')}: cannot open ({e})", flush=True); continue
+                if st["name"] not in self._requeued:
+                    self._requeued.add(st["name"])
+                    try:
+                        pr.requeue_errors()
+                    except Exception as e:
+                        print(f"[runner] {pr.name}: requeue failed ({e})", flush=True)
                 before = pr.state["accepted"] // 5
                 self._wait_idle()
                 if self.stop:
