@@ -170,6 +170,10 @@ class Handler(BaseHTTPRequestHandler):
                     with STATE["ask_lock"]:
                         acr = chat.by_acronym(u.subject, all_hits=True) if len(u.subject.strip()) <= 6 else []
                         out["by_acronym"] = [str(p["title"]) for p in (acr or [])]
+                        try:
+                            out["search_top"] = [(round(float(sc), 2), str(chat.index.titles[j])) for sc, j in list(chat.bm25.search(u.subject.lower().strip(), k=15))]
+                        except Exception as e:
+                            out["search_top"] = repr(e)
                         probe = {}
                         for t in (out["by_acronym"][:3] + [str(p["title"]) for p in pool[:2]]):
                             try:
