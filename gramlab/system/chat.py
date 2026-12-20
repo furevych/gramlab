@@ -385,6 +385,30 @@ class Chat:
             if not re.search(r"\(.+\)\s*$", t) and alias.match(p.get("text", "")[:300]):
                 p["text"] = cut_words(p["text"], self.max_words); p["score"] = 97.0; p["index"] = j
                 return p, f"alias — '{t}' introduces '{u.subject}' in its lead; the same-named '{namesake_title}' is a namesake"
+        # the name is a common noun phrase (WordNet knows it): its synonym lemmas, or a near-synonym head word swap
+        # (nuclear energy ↔ nuclear power), as exact plain titles
+        wn = getattr(self, "wn", None)
+        tries = []
+        if wn is not None:
+            try:
+                for off in wn.synsets(nm.replace(" ", "_"), "n"):
+                    for lem in wn.lemmas("n", off):
+                        tries.append(lem.replace("_", " ").lower())
+            except Exception:
+                pass
+        SWAP = {"energy": "power", "power": "energy", "disease": "disorder", "disorder": "disease", "car": "automobile", "automobile": "car", "film": "movie", "movie": "film", "drug": "medication", "medication": "drug"}
+        words = nm.split()
+        for i, w in enumerate(words):
+            if w in SWAP:
+                tries.append(" ".join(words[:i] + [SWAP[w]] + words[i + 1:]))
+        for t_try in tries:
+            if t_try == nm:
+                continue
+            j = self._title.get(t_try)
+            if j is not None and not re.search(r"\(.+\)\s*$", str(self.index.titles[j])):
+                p = self.index.passage(j)
+                p["text"] = cut_words(p["text"], self.max_words); p["score"] = 96.0; p["index"] = j
+                return p, f"'{self.index.titles[j]}' — the concept '{u.subject}' under its other name; the same-named '{namesake_title}' is a namesake"
         nmw = {w for w in re.findall(r"[a-z]{4,}", nm)}
         cand, ex_rank = None, None
         for rank, (sc, j) in enumerate(results):
