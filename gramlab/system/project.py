@@ -245,6 +245,15 @@ class Project:
 
     def vocab(self):
         v = self.seed_vocab()
+        # the topic words and must-phrases you declared are the topic as much as the seeds are: without them the
+        # learned vocabulary drifted to what accepted pages happened to share (park, avenue, street) and
+        # "Rent regulation in New York" scored below a Queens neighbourhood
+        for t in list(self.state.get("topic_words", [])) + list(self.state.get("must", [])):
+            tw = words(t)
+            for w in tw:
+                v[w] += 2.0
+            for a, b in zip(tw, tw[1:]):
+                v[a + " " + b] += 3.0
         for w, x in self.state["vocab"].items():
             v[w] += float(x)
         return v
@@ -311,9 +320,22 @@ class Project:
         if must and not any(re.search(r"(?<![a-z])" + re.escape(x.lower()) + r"(?![a-z])", low) for x in must):   # whole words too
             return {"score": 0.0, "hits": [], "must_missing": True}
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
+        # negatives are learned from every rejected page, so after thousands of rejections they outweigh the topic
+        # vocabulary several times over (nyc-housing: 1,255 vs 218) and zeroed "Rent regulation in New York".
+        # They may halve a score, never sink it: a page is dropped by the hard rules or by a weak positive side
+        neg = min(neg, 0.5 * pos)
         mass = sum(v.values()) + 1e-9
         score = max(0.0, (pos - neg) / mass)
         return {"score": round(score, 3), "hits": sorted(hits, key=lambda h: -h[1])[:12]}
+
+    NEG_KEEP = 300
+
+    def prune_negatives(self):
+        """The negative list keeps only its strongest entries; the rest is forgotten. Without this it grew by every
+        rejected page (7,390 words after 3,600 rejections) and became a list of ordinary English."""
+        neg = self.state.get("negative", {})
+        if len(neg) > self.NEG_KEEP:
+            self.state["negative"] = dict(sorted(neg.items(), key=lambda kv: -float(kv[1]))[: self.NEG_KEEP])
 
     def learn_from(self, text: str, good: bool, weight: float = 1.0):
         """Distinctive words of a page move the vocabulary: accepted pages add their top terms (small weights, capped),
@@ -349,6 +371,8 @@ class Project:
         if good:
             for w in top:
                 self.state["negative"].pop(w, None)
+        else:
+            self.prune_negatives()
         self.save()
         return top
 
@@ -722,6 +746,7 @@ class Project:
             if r.get("source") in seen:
                 continue
             seen.add(r.get("source")); pool.append({k: v for k, v in r.items() if k not in ("demoted_score", "demoted")})
+        self.prune_negatives()
         keep, drop = [], []
         for r in pool:
             sc = self.gate_text(r.get("title", "") + " " + r.get("text", "")[:4000], title=r.get("title", ""))["score"]
