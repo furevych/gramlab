@@ -298,7 +298,7 @@ class Project:
         # about — "Greenwich Village" deep in a housing article is not a reason to drop it); must-mention phrases must
         # appear anywhere
         head = low[:400]
-        if any(x and x.lower() in head for x in self.state.get("exclude", [])):
+        if any(x and re.search(r"(?<![a-z])" + re.escape(x.lower()) + r"(?:s|es)?(?![a-z])", head) for x in self.state.get("exclude", [])):   # whole words: 'bus' is not 'business'
             return {"score": 0.0, "hits": [], "excluded": True}
         must = [x for x in self.state.get("must", []) if x]
         if title is not None and self.state.get("title_rule", True) and not self.title_ok(title):
@@ -308,7 +308,7 @@ class Project:
             opening_hits = {w for w in topic if w and w in low[:600]}
             if len(opening_hits) < 2:
                 return {"score": 0.0, "hits": [], "off_topic_title": True}
-        if must and not any(x.lower() in low for x in must):
+        if must and not any(re.search(r"(?<![a-z])" + re.escape(x.lower()) + r"(?![a-z])", low) for x in must):   # whole words too
             return {"score": 0.0, "hits": [], "must_missing": True}
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
         mass = sum(v.values()) + 1e-9
