@@ -441,6 +441,40 @@ class Project:
                     out.append({"url": u, "title": domain_of(u) + " " + u.rsplit("/", 1)[-1][:60], "why": "", "from": f"refs:{title}"})
         return out
 
+    def wiki_category_members(self, title, max_cats=2, n=50):
+        """The accepted article's categories whose names fit the topic, and their member articles: a structured
+        source of on-topic pages ('Category:Dietary minerals', 'Category:Large language models'), used when link
+        harvesting runs dry. Hidden/maintenance categories are skipped; each category is expanded once per project."""
+        done = set(self.state.get("categories_done", []))
+        q = urllib.parse.urlencode({"action": "query", "prop": "categories", "clshow": "!hidden", "cllimit": 30, "titles": title, "format": "json"})
+        data = self._api(q)
+        cats = []
+        for page in data.get("query", {}).get("pages", {}).values():
+            for c in page.get("categories", []):
+                name = c["title"].split(":", 1)[-1]
+                if name in done or re.search(r"\b(?:births|deaths|stubs|articles|pages|wikipedia|cs1|use \w+ dates|alumni|people|establishments|disestablishments)\b", name, re.I):
+                    continue
+                g = self.gate_text(name, title=None)
+                if g["score"] > 0 or self.title_ok(name):
+                    cats.append((g["score"], name))
+        cats.sort(reverse=True)
+        out = []
+        for sc, name in cats[:max_cats]:
+            q = urllib.parse.urlencode({"action": "query", "list": "categorymembers", "cmtitle": "Category:" + name, "cmnamespace": 0, "cmlimit": n, "format": "json"})
+            try:
+                d2 = self._api(q)
+            except Project.Cooling:
+                break
+            except Exception:
+                continue
+            for m in d2.get("query", {}).get("categorymembers", []):
+                out.append({"url": "https://en.wikipedia.org/wiki/" + urllib.parse.quote(m["title"].replace(" ", "_")), "title": m["title"], "why": name, "from": f"category:{name}"})
+            done.add(name)
+        self.state["categories_done"] = sorted(done)[-400:]
+        if out:
+            self.log(f"  +{len(out)} candidates from categories: {', '.join(n for _, n in cats[:max_cats])}")
+        return out
+
     def fetch(self, url):
         from .library import fetch_url
         import shutil
@@ -543,6 +577,13 @@ class Project:
             if time.time() < self.state.get("sleep_until", 0):
                 return {"waiting": True}
             n_seeded = self.seed_frontier()
+            if n_seeded == 0:
+                try:
+                    recent = [r for r in self.records()][-6:] if hasattr(self, "records") else []
+                    for r in recent:                                    # categories of recent accepted pages
+                        n_seeded += self.push(self.wiki_category_members(str(r.get("title", ""))))
+                except Exception:
+                    pass
             if n_seeded < 0:                                   # offline: short pause, no backoff growth
                 self.state["sleep_until"] = time.time() + 60; self.save()
                 return {"waiting": True, "offline": True}
@@ -617,6 +658,13 @@ class Project:
                 try:
                     n = self.push(self.wiki_links(title))
                     self.log(f"  +{n} candidates from its links/references")
+                    if n < 5 or len(self.frontier()) < 40:        # links ran dry: the page's categories feed the queue
+                        try:
+                            self.push(self.wiki_category_members(title))
+                        except Project.Cooling:
+                            pass
+                        except Exception as e:
+                            self.log(f"  categories failed: {e}")
                 except Exception as e:
                     self.log(f"  links failed: {e}")
             if self.state["accepted"] % 5 == 0:
