@@ -401,14 +401,19 @@ class Chat:
         for i, w in enumerate(words):
             if w in SWAP:
                 tries.append(" ".join(words[:i] + [SWAP[w]] + words[i + 1:]))
-        for t_try in tries:
+        found = []
+        for t_try in dict.fromkeys(tries):
             if t_try == nm:
                 continue
             j = self._title.get(t_try)
             if j is not None and not re.search(r"\(.+\)\s*$", str(self.index.titles[j])):
-                p = self.index.passage(j)
-                p["text"] = cut_words(p["text"], self.max_words); p["score"] = 96.0; p["index"] = j
-                return p, f"'{self.index.titles[j]}' — the concept '{u.subject}' under its other name; the same-named '{namesake_title}' is a namesake"
+                found.append((prom(str(self.index.titles[j])), j))
+        if found:
+            found.sort(reverse=True)                       # Nuclear power (thousands of mentions) over Atomic energy (a stub)
+            pr, j = found[0]
+            p = self.index.passage(j)
+            p["text"] = cut_words(p["text"], self.max_words); p["score"] = 96.0; p["index"] = j
+            return p, f"'{self.index.titles[j]}' — the concept '{u.subject}' under its other name ({pr:,} mentions); the same-named '{namesake_title}' is a namesake"
         nmw = {w for w in re.findall(r"[a-z]{4,}", nm)}
         cand, ex_rank = None, None
         for rank, (sc, j) in enumerate(results):
