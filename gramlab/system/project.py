@@ -248,12 +248,15 @@ class Project:
         # the topic words and must-phrases you declared are the topic as much as the seeds are: without them the
         # learned vocabulary drifted to what accepted pages happened to share (park, avenue, street) and
         # "Rent regulation in New York" scored below a Queens neighbourhood
+        seedv = set(v)
         for t in list(self.state.get("topic_words", [])) + list(self.state.get("must", [])):
             tw = words(t)
             for w in tw:
-                v[w] += 2.0
+                if w not in seedv:                      # a seed word already counts; weight 1, so the vocabulary mass stays close
+                    v[w] = max(v[w], 1.0)
             for a, b in zip(tw, tw[1:]):
-                v[a + " " + b] += 3.0
+                if a + " " + b not in seedv:
+                    v[a + " " + b] = max(v[a + " " + b], 1.5)
         for w, x in self.state["vocab"].items():
             v[w] += float(x)
         return v
