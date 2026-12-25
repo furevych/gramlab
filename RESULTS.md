@@ -1552,3 +1552,33 @@ human summaries (the set is the lever), then learn role weights on Kaggle instea
 Tuned on the same set (no essay worse): continuation credit ("The real question is not X. It is whether Y" scored as a
 pair), strong thesis cues (+0.5), evidence by number/percent count, title line deduped. Frames **R1 0.468 / R2 0.244**
 (lead-3 0.339 / 0.117). A length trim and a larger conclusion bonus were tried and dropped: each lowered one essay.
+
+## Dec 13–20 — collector at volume: shared limiter, offline handling, lead prior, category expansion, gate repair
+
+Four projects ran together (fed-monetary-policy, magnesium-nutrition, nyc-housing, transformer-models). Fixes forced
+by the run: one Wikipedia clock for all projects (429s), MediaWiki API calls throttled too, DNS/offline errors keep
+the page and pause a minute instead of marking it visited, half-written project.json → atomic save + .bak + tolerant
+load, runner never dies. Candidates are judged on the local lead before fetching (zero → not queued), frontier pruned,
+PLACE words ignored by the title rule; exhausted queues expand through the article's Wikipedia categories (fed +100
+from Monetary/Fiscal policy; transformers +50 from Natural language processing). Snapshots every 6 h (backup.py).
+
+Dec 20: nyc-housing had drifted to Queens neighbourhoods and bus routes. Cause: the negative word list grew by every
+rejected page — 7,390 words with weight 1,255 against a topic vocabulary of 218 — and had become ordinary English
+(city, households, home), zeroing "Rent regulation in New York" while neighbourhood pages passed on learned words
+(park, avenue). Repair: negatives capped at half the positive side and pruned to the 300 strongest; the declared
+topic/must words join the vocabulary (weight 1, seed words untouched); exclude/must match whole words ("bus" no
+longer kills "business"). Re-judge: nyc 17 → 68 kept (threshold 0.15), fed 211 unchanged, magnesium 31,
+transformers 88 → 80. Scan after the restart (rev d2f1dc8): general 12/12, fact recall 0.56, index 7.93M.
+
+## Dec 25 — fact recall 0.56 → 0.72 (rev 80c987c), collectors re-seeded
+
+The four scan misses were not data gaps but extraction gaps, found by reading the syntheses: "John Fitzgerald
+Kennedy" was not accepted as "John F. Kennedy" (initials), "was a Polish and naturalized-French physicist and
+chemist" stopped at the first adjective, "is a biguanide" was filed as is-a only, "she discovered polonium and
+radium" had a pronoun actor and one record for two objects, "Its metropolitan area … 41 million people" had a
+possessive subject and the nearest attribute word lost to an earlier one. Rules added in facts.py/synth.py for each
+(initials alias, profession chains, drug-class is-a also states class, pronoun actors in the subject's own article,
+conjunct splitting with shared surnames, possessive subject → qualified attribute, nearest attribute wins, namesake
+works with longer genre chains). Scan: article-right 12/12, fact recall 0.72 after the first half; the second half
+(radium, Tokyo population, Christmas namesakes) pending the next restart. Collectors: 30/20/25 new seeds for
+transformers/magnesium/nyc (their Wikipedia frontiers were empty), max_pages 2000; fed at 364 pages.
