@@ -138,7 +138,7 @@ class Synthesizer:
                 break
         return out
 
-    WORK = re.compile(r"\b(?:is|was) (?:an? |the )?(?:\d{4} )?(?:[A-Za-z-]+ ){0,5}?(?:film|movie|album|song|single|novel|book|series|band|game|episode|play|opera|musical|painting|sculpture|company|magazine|newspaper|label|special|short|track|ep|compilation|soundtrack|anthology|sitcom|miniseries|poem|carol|hymn|video)\b", re.I)
+    WORK = re.compile(r"\b(?:is|was) (?:an? |the )?(?:\d{4} )?(?:[A-Za-z'’-]+ ){0,5}?(?:film|movie|album|song|single|novel|book|series|band|game|episode|play|opera|musical|painting|sculpture|company|magazine|newspaper|label|special|short|track|ep|compilation|soundtrack|anthology|sitcom|miniseries|poem|carol|hymn|video)\b", re.I)
 
     @staticmethod
     def _namesake(title, text, subj_l):
@@ -147,7 +147,13 @@ class Synthesizer:
         tl = title.lower()
         if "(" in title and tl.split("(")[0].strip() == subj_l:
             return True
-        first = re.split(r"(?<=[.!?])\s+", text.strip(), maxsplit=1)[0][:220]
+        if tl != subj_l and subj_l in tl and re.search(r"\((?:[^)]*\b)?(?:film|movie|album|song|single|ep|band|video game|game|series|novel|book|episode|musical|tv series|miniseries|soundtrack)\)", tl):
+            return True                                     # "Christmas with You (Rick Springfield album)"
+        parts = re.split(r"(?<=[.!?])\s+", text.strip(), maxsplit=2)
+        first = parts[0]
+        if len(first) < 40 and len(parts) > 1:
+            first = first + " " + parts[1]                  # "Your Christmas or Mine? is a 2022 …": the title's own '?' is not a sentence end
+        first = first[:220]
         if tl != subj_l and subj_l in tl and Synthesizer.WORK.search(first):
             return True
         return False
@@ -210,8 +216,13 @@ class Synthesizer:
                 actors = _conjuncts(a) or [a]
                 objs = _conjuncts(o) or [o]
                 split_recs += [(x, v, y, st, sent) for x in actors for y in objs]
+            sw_ = subject_c.split()
             for a, v, o, st, sent in split_recs:
                 ac, oc = canon(a), canon(o)
+                # a bare first name in a sentence that carries the surname is the subject: "discovered by Marie and
+                # Pierre Curie" → the linker's actor "Marie" is Marie Curie
+                if len(sw_) >= 2 and ac == sw_[0] and sw_[-1] in sent.lower():
+                    ac = subject_c
                 if _alias_of(ac, subject_c):
                     ac = subject_c
                 if _alias_of(oc, subject_c):
