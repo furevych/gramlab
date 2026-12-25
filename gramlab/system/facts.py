@@ -179,6 +179,12 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
         subj = explicit or subject
         if not subj:
             continue
+        # "Its metropolitan area … has a population of 41 million": a possessive-pronoun subject belongs to the
+        # article's subject; the possessed noun phrase qualifies the attribute ("metropolitan area population")
+        part_of = ""
+        mp = re.match(r"^(?:its|his|her|their)\s+(.+)$", explicit or "", re.I)
+        if mp and subject:
+            part_of, subj = mp.group(1).strip().lower(), subject
         if si == 0:
             m = HEAD.search(sent[:300])
             if m:
@@ -261,10 +267,12 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
             attr = None
             if re.match(r"\s*(?:residents|inhabitants|people)\b", sent[m.end():m.end() + 14], re.I):
                 attr = re.search(r"(population)", "population")     # "with 41 million residents" states the population
-            attr = attr or ATTR_WORDS.search(sent[max(0, m.start() - 80):m.start()]) or ATTR_WORDS.search(sent[m.end():m.end() + 40])
+            before = list(ATTR_WORDS.finditer(sent[max(0, m.start() - 80):m.start()]))
+            attr = attr or (before[-1] if before else None) or ATTR_WORDS.search(sent[m.end():m.end() + 40])   # the nearest attribute word before the number
             if attr:
                 year = re.search(r"\b(?:19|20)\d{2}\b", sent)
-                facts.append(Fact(subj, "number", canon(attr.group(1)), attr.group(1), "asserted", 1.0, source, sent, value=(f"{val} {m.group(2) or ''}".strip() + (f" ({year.group(0)})" if year else ""))))
+                aname = (part_of + " " + attr.group(1)).strip() if part_of else attr.group(1)
+                facts.append(Fact(subj, "number", canon(aname), aname, "asserted", 1.0, source, sent, value=(f"{val} {m.group(2) or ''}".strip() + (f" ({year.group(0)})" if year else ""))))
     return facts
 
 

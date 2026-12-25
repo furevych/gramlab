@@ -57,6 +57,20 @@ def _alias_of(label_c: str, subject_c: str) -> bool:
     return len(sw) > 1 and len(lw) > len(sw) and lw[0] == sw[0] and lw[-1] == sw[-1] and f" {subject_c} " in f" {label_c} " and not any(x in lw[1:-1] for x in sw[1:-1] or []) if len(sw) > 2 else (len(sw) == 2 and len(lw) > 2 and lw[0] == sw[0] and lw[-1] == sw[-1])
 
 
+def _conjuncts(label: str):
+    """'polonium and radium' -> ['polonium', 'radium']; 'Marie and Pierre Curie' -> ['Marie Curie', 'Pierre Curie']
+    (a shared surname is distributed to a bare first name). None when the label is not a short coordination."""
+    if not re.search(r"\s+and\s+", label or ""):
+        return None
+    parts = [x.strip() for x in re.split(r"\s+and\s+|\s*,\s*", label) if x.strip()]
+    if not (1 < len(parts) <= 4 and all(len(x.split()) <= 3 for x in parts)):
+        return None
+    last = parts[-1].split()
+    if len(last) >= 2 and last[0][:1].isupper() and all(len(x.split()) == 1 and x[:1].isupper() for x in parts[:-1]):
+        parts = [f"{x} {' '.join(last[1:])}" for x in parts[:-1]] + [parts[-1]]
+    return parts
+
+
 @dataclass
 class Statement:
     subject: str
@@ -193,11 +207,9 @@ class Synthesizer:
                 # and a coordinated object is one record per conjunct
                 if own_article and a.lower().strip() in ("she", "he", "it", "they", "her", "his", "its", "their"):
                     a = subject
-                parts = [x.strip() for x in re.split(r"\s+and\s+|\s*,\s*", o) if x.strip()] if re.search(r"\s+and\s+", o) else [o]
-                if 1 < len(parts) <= 4 and all(len(x.split()) <= 3 for x in parts):
-                    split_recs += [(a, v, x, st, sent) for x in parts]
-                else:
-                    split_recs.append((a, v, o, st, sent))
+                actors = _conjuncts(a) or [a]
+                objs = _conjuncts(o) or [o]
+                split_recs += [(x, v, y, st, sent) for x in actors for y in objs]
             for a, v, o, st, sent in split_recs:
                 ac, oc = canon(a), canon(o)
                 if _alias_of(ac, subject_c):
