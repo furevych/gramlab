@@ -138,7 +138,7 @@ class Synthesizer:
                 break
         return out
 
-    WORK = re.compile(r"\b(?:is|was) (?:an? |the )?(?:\d{4} )?(?:[A-Za-z-]+ ){0,3}?(?:film|movie|album|song|single|novel|book|series|band|game|episode|play|opera|musical|painting|sculpture|company|magazine|newspaper|label)\b", re.I)
+    WORK = re.compile(r"\b(?:is|was) (?:an? |the )?(?:\d{4} )?(?:[A-Za-z-]+ ){0,5}?(?:film|movie|album|song|single|novel|book|series|band|game|episode|play|opera|musical|painting|sculpture|company|magazine|newspaper|label|special|short|track|ep|compilation|soundtrack|anthology|sitcom|miniseries|poem|carol|hymn|video)\b", re.I)
 
     @staticmethod
     def _namesake(title, text, subj_l):
