@@ -183,8 +183,23 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
             m = HEAD.search(sent[:300])
             if m:
                 head = m.group(2).lower()
-                if head not in NOT_A_PERSON_NOUNS and (head in PROFESSION_SET or head.rstrip("s") in PROFESSION_SET or (len(head) >= 6 and head.endswith(("ist", "ian")))):
+                is_prof = lambda h: h not in NOT_A_PERSON_NOUNS and (h in PROFESSION_SET or h.rstrip("s") in PROFESSION_SET or (len(h) >= 6 and h.endswith(("ist", "ian"))))
+                if is_prof(head):
                     facts.append(Fact(subj, "is_a", canon(m.group(1) + m.group(2)), (m.group(1) + m.group(2)).strip(), "asserted", 1.0, source, sent))
+                else:
+                    # "was a Polish and naturalized-French physicist and chemist": HEAD stops at the first adjective
+                    # before 'and'; the professions are the nouns of that phrase, up to the first clause break
+                    profs = []
+                    for w in re.findall(r"[A-Za-z][A-Za-z'-]*", (m.group(1) + m.group(2) + sent[m.end():m.end() + 120])):
+                        wl = w.lower()
+                        if is_prof(wl) and wl != "christ":
+                            profs.append(w)
+                        elif wl in ("and", "or", "a", "an", "the") or "-" in w or w[0].isupper() or wl.endswith(("ish", "ese", "ian", "an", "ch", "ic", "al", "ed")):
+                            continue                                    # adjective or connector: keep walking the phrase
+                        else:
+                            break                                       # 'commemorating', 'who' …: the phrase is over
+                    for w in profs[:3]:
+                        facts.append(Fact(subj, "is_a", canon(w), w, "asserted", 1.0, source, sent))
         neg_sent = bool(NEG.search(sent))
         state = ""
         ms = re.match(r"^(.+?)\s+(deficiency|excess|toxicity|overdose|supplementation|intake)$", subj or "", re.I)
@@ -221,6 +236,9 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
                 if rel == "mechanism":
                     items = [i for i in items if re.match(r"\w+ing\b", i)] or items[:1]
                 cert = certainty(sent, m.start())
+                if rel == "is_a" and re.search(r"\b(?:biguanide|sulfonylurea|statin|antibiotic|antidepressant|anticoagulant|antihistamine|benzodiazepine|opioid|beta[- ]blocker|ace inhibitor|inhibitor|agonist|antagonist|corticosteroid|steroid|nsaid|diuretic|antipsychotic|anticonvulsant|antiviral|antifungal|vaccine|analgesic|bronchodilator|glucocorticoid)s?\b", obj_text, re.I):
+                    cls = re.sub(r"^(?:main |first-line |oral |common |widely used )+", "", obj_text.strip(), flags=re.I)
+                    facts.append(Fact(subj, "class", canon(cls), cls, "asserted", certainty(sent, m.start()), source, sent))
                 for it in items:
                     if re.match(r"\s*(?:exhibits?|has|have|shows?|is|are|was|were|does|do|may|can)\b", it, re.I):
                         continue
@@ -240,7 +258,10 @@ def extract(text: str, source: str = "", subject: str = "") -> list[Fact]:
                 continue
             if not m.group(2) and not re.match(r"(?:US\$|\$|€|£|¥)", val) and not re.search(r"(?:billion|million|trillion|bn)$", val, re.I):
                 continue
-            attr = ATTR_WORDS.search(sent[max(0, m.start() - 80):m.start()]) or ATTR_WORDS.search(sent[m.end():m.end() + 40])
+            attr = None
+            if re.match(r"\s*(?:residents|inhabitants|people)\b", sent[m.end():m.end() + 14], re.I):
+                attr = re.search(r"(population)", "population")     # "with 41 million residents" states the population
+            attr = attr or ATTR_WORDS.search(sent[max(0, m.start() - 80):m.start()]) or ATTR_WORDS.search(sent[m.end():m.end() + 40])
             if attr:
                 year = re.search(r"\b(?:19|20)\d{2}\b", sent)
                 facts.append(Fact(subj, "number", canon(attr.group(1)), attr.group(1), "asserted", 1.0, source, sent, value=(f"{val} {m.group(2) or ''}".strip() + (f" ({year.group(0)})" if year else ""))))

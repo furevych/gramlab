@@ -38,6 +38,14 @@ def _alias_of(label_c: str, subject_c: str) -> bool:
     if label_c == subject_c:
         return True
     sw = subject_c.split()
+    lw = label_c.split()
+    # initials: "john f. kennedy" names "john fitzgerald kennedy"; "j. r. r. tolkien" names "john ronald reuel tolkien"
+    if len(sw) > 1 and len(lw) > 1 and lw[0] == sw[0] and lw[-1] == sw[-1] and any(len(x.rstrip(".")) == 1 for x in sw[1:-1] + lw[1:-1]):
+        mids_s, mids_l = sw[1:-1], lw[1:-1]
+        if len(mids_s) == len(mids_l) and all(a.rstrip(".") == b.rstrip(".") or a[0] == b[0] and (len(a.rstrip(".")) == 1 or len(b.rstrip(".")) == 1) for a, b in zip(mids_s, mids_l)):
+            return True
+        if not mids_s or not mids_l:
+            return True
     if len(sw) > 1 and label_c == sw[-1]:
         return True
     if label_c.rstrip("s") == subject_c.rstrip("s"):
@@ -178,7 +186,19 @@ class Synthesizer:
                     fs = [f for f in fs if not (f.relation in own and _alias_of(canon(f.subject), subject_c))]
                 facts += fs
             recs, about = self.records(p, components)
+            own_article = bool(subject) and _ct(title).lower() == subject.lower()
+            split_recs = []
             for a, v, o, st, sent in recs:
+                # "she discovered polonium and radium": in the subject's own article a pronoun actor is the subject,
+                # and a coordinated object is one record per conjunct
+                if own_article and a.lower().strip() in ("she", "he", "it", "they", "her", "his", "its", "their"):
+                    a = subject
+                parts = [x.strip() for x in re.split(r"\s+and\s+|\s*,\s*", o) if x.strip()] if re.search(r"\s+and\s+", o) else [o]
+                if 1 < len(parts) <= 4 and all(len(x.split()) <= 3 for x in parts):
+                    split_recs += [(a, v, x, st, sent) for x in parts]
+                else:
+                    split_recs.append((a, v, o, st, sent))
+            for a, v, o, st, sent in split_recs:
                 ac, oc = canon(a), canon(o)
                 if _alias_of(ac, subject_c):
                     ac = subject_c
