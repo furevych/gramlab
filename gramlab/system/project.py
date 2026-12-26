@@ -555,9 +555,18 @@ class Project:
             return None
 
     # ------------------------------------------------------------------ one step
+    SEEDS_PER_SEARCH = 10
+
     def seed_frontier(self):
+        """Search a slice of the seed list (10 per call, rotating through the list across calls). Every search takes
+        a 10 s slot of the shared Wikipedia clock while the runner lock is held, so a 50-seed project searched in one
+        go stalled every other project for eight minutes."""
         n = 0
-        for s in self.state["seeds"]:
+        seeds = list(self.state["seeds"])
+        start = int(self.state.get("seed_cursor", 0)) % max(1, len(seeds))
+        batch = (seeds + seeds)[start:start + self.SEEDS_PER_SEARCH] if len(seeds) > self.SEEDS_PER_SEARCH else seeds
+        self.state["seed_cursor"] = (start + len(batch)) % max(1, len(seeds))
+        for s in batch:
             try:
                 n += self.push(self.wiki_search(s))
             except Project.Cooling as e:
@@ -567,7 +576,7 @@ class Project:
                     Project.cool_down("https://en.wikipedia.org/", 60)
                     self.log("offline? searches paused 1 min"); return -1          # not 'no candidates': try again soon
                 self.log(f"search '{s}' failed: {e}")
-        self.log(f"seeded frontier: {n} candidates from {len(self.state['seeds'])} seeds")
+        self.log(f"seeded frontier: {n} candidates from {len(batch)} of {len(seeds)} seeds")
         self.state["last_search"] = time.time()
         if n:
             self.state["backoff"] = 60; self.state["sleep_until"] = 0
@@ -865,8 +874,11 @@ class Runner:
                 if self.stop:
                     break
                 try:
+                    t0 = time.time()
                     with self.lock:
                         pr.step()
+                    if time.time() - t0 > 90:
+                        pr.log(f"slow step: {int(time.time() - t0)} s"); pr.save()
                 except Exception as e:
                     try:
                         pr.log(f"step failed: {e}"); pr.save()
