@@ -305,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
                     for k in ("threshold", "delay", "max_pages"):
                         if body.get(k) not in (None, ""):
                             pr.state[k] = type(pr.state[k])(body[k])
-                    for k in ("exclude", "must", "topic_words"):
+                    for k in ("exclude", "must", "topic_words", "also"):
                         v = body.get(k)
                         if v is not None:
                             if isinstance(v, str):

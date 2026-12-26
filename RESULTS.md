@@ -1582,3 +1582,20 @@ conjunct splitting with shared surnames, possessive subject → qualified attrib
 works with longer genre chains). Scan: article-right 12/12, fact recall 0.72 after the first half; the second half
 (radium, Tokyo population, Christmas namesakes) pending the next restart. Collectors: 30/20/25 new seeds for
 transformers/magnesium/nyc (their Wikipedia frontiers were empty), max_pages 2000; fed at 364 pages.
+
+## Dec 25–26 — collector throughput: the hour-long silences explained; arXiv source
+
+Collectors went quiet for an hour at a time with nothing in their logs. Three causes, found by reading timestamps
+and the runner: (1) every 5 accepted pages the app re-mounted the module shard and then re-registered all 7.9M
+index titles — minutes of freeze per rebuild, four projects taking turns (fix: user/chat/module shards ordered last,
+title map refreshed for that ~20k-title tail only); (2) a 50-seed project's "queue is weak" re-search ran every seed
+through the 10 s Wikipedia slot while holding the runner lock — 8 minutes blocking the others (fix: rotating batches
+of 10 seeds; seed × learned-term searches only when the seeds found nothing); (3) the "offline" notice was deduped
+against the oldest log line, so repeat outages were invisible (fix: newest line). Steps over 90 s are now logged.
+
+New source: arXiv through the official export API for transformer-models (search per seed, abstract fetched by id,
+3 s politeness, abstracts only, title rule off for papers). First run: 99 candidates from 10 seeds, first accepts
+"Direct Preference Optimization with an Offset", BiLSTM POS tagging. New gate field `also`: a second requirement
+group (nyc-housing: housing words AND a New York place word) after a Hong Kong estate came in through a "public
+housing" category. Also: fact recall 0.83 confirmed on rev 6d7877e; a Windows reboot at 5:18 stopped the app
+(launcher added to the user's Startup folder); magnesium given must/exclude terms after it drifted to CYP enzymes.

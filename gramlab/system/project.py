@@ -322,6 +322,11 @@ class Project:
                 return {"score": 0.0, "hits": [], "off_topic_title": True}
         if must and not any(re.search(r"(?<![a-z])" + re.escape(x.lower()) + r"(?![a-z])", low) for x in must):   # whole words too
             return {"score": 0.0, "hits": [], "must_missing": True}
+        # a second, independent requirement — typically the place: nyc-housing needs housing words AND one of
+        # (new york, brooklyn, nycha …) or it accepts a Hong Kong estate from a "public housing" category
+        also = [x for x in self.state.get("also", []) if x]
+        if also and not any(re.search(r"(?<![a-z])" + re.escape(x.lower()) + r"(?![a-z])", low) for x in also):
+            return {"score": 0.0, "hits": [], "also_missing": True}
         neg = sum(float(x) * min(3, bag[w]) for w, x in self.state["negative"].items() if bag.get(w))
         # negatives are learned from every rejected page, so after thousands of rejections they outweigh the topic
         # vocabulary several times over (nyc-housing: 1,255 vs 218) and zeroed "Rent regulation in New York".
@@ -677,7 +682,9 @@ class Project:
             n = self.seed_frontier()
             terms = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:2]
             try:
-                for sd in self.state["seeds"][:4]:                  # 8 extra searches, not 32: each costs a 10 s slot
+                # seed × learned-term searches only when the seeds themselves found nothing (they rarely add
+                # candidates and cost 80 s under the runner lock)
+                for sd in (self.state["seeds"][:4] if n == 0 else []):
                     for w, _ in terms:
                         try:
                             n += self.push(self.wiki_search(f"{sd} {w}", 5))
