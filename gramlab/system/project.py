@@ -520,6 +520,86 @@ class Project:
     def uses_arxiv(self):
         return any("arxiv.org" in d for d in self.state.get("domains", []))
 
+    # ------------------------------------------------------------------ PubMed (NCBI E-utilities; abstracts only)
+    EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
+    PUBMED_DELAY = 1.0       # NCBI allows 3 requests/s without a key; one per second keeps a wide margin
+
+    def _eutils(self, tool, params):
+        url = self.EUTILS + tool + ".fcgi?" + urllib.parse.urlencode({**params, "tool": "gramlab", "db": "pubmed"})
+        d = domain_of(url)
+        until = Project._cool.get(d, 0)
+        if until > time.time():
+            raise Project.Cooling(f"{d} is cooling down until {time.strftime('%H:%M:%S', time.localtime(until))}")
+        with Project._hits_lock:
+            wait = self.PUBMED_DELAY - (time.time() - Project._hits.get(d, 0))
+            Project._hits[d] = time.time() + max(0.0, wait)
+        if wait > 0:
+            time.sleep(min(wait, 60))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=40) as r:
+                return r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 503):
+                Project.cool_down(url, 300); self.log("PubMed throttled: pausing 5 min")
+                raise Project.Cooling("pubmed cooling 300s")
+            raise
+
+    @staticmethod
+    def _pubmed_articles(xml_text):
+        import xml.etree.ElementTree as ET
+        out = []
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError:
+            return out
+        for a in root.iter("PubmedArticle"):
+            pmid = (a.findtext(".//PMID") or "").strip()
+            title = re.sub(r"\s+", " ", "".join((a.find(".//ArticleTitle") is not None and a.find(".//ArticleTitle").itertext()) or "")).strip()
+            parts = []
+            for ab in a.findall(".//Abstract/AbstractText"):
+                label = ab.get("Label")
+                txt = re.sub(r"\s+", " ", "".join(ab.itertext())).strip()
+                if txt:
+                    parts.append((label.capitalize() + ": " if label and label.upper() != "UNLABELLED" else "") + txt)
+            journal = (a.findtext(".//Journal/Title") or "").strip()
+            year = (a.findtext(".//PubDate/Year") or a.findtext(".//PubDate/MedlineDate") or "")[:4]
+            types = [t.text or "" for t in a.findall(".//PublicationType")]
+            if pmid and title and parts:
+                out.append({"pmid": pmid, "title": title.rstrip("."), "abstract": " ".join(parts), "journal": journal, "year": year, "review": any("Review" in t for t in types)})
+        return out
+
+    def pubmed_search(self, query, n=10):
+        """Review articles first (closest to reference text), then anything, for a seed phrase."""
+        ids = []
+        for term in (f"({query}) AND review[pt] AND hasabstract AND english[la]", f"({query}) AND hasabstract AND english[la]"):
+            try:
+                data = json.loads(self._eutils("esearch", {"term": term, "retmax": n, "retmode": "json", "sort": "relevance"}))
+                ids = data.get("esearchresult", {}).get("idlist", [])
+            except (json.JSONDecodeError, KeyError):
+                ids = []
+            if ids:
+                break
+        if not ids:
+            return []
+        out = []
+        for art in self._pubmed_articles(self._eutils("efetch", {"id": ",".join(ids), "retmode": "xml"})):
+            out.append({"url": f"https://pubmed.ncbi.nlm.nih.gov/{art['pmid']}/", "title": art["title"], "why": art["abstract"][:600], "from": f"search:pubmed:{query}"})
+        return out
+
+    def pubmed_fetch(self, url):
+        m = re.search(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d+)", url)
+        if not m:
+            raise ValueError("not a PubMed address")
+        arts = self._pubmed_articles(self._eutils("efetch", {"id": m.group(1), "retmode": "xml"}))
+        if not arts:
+            raise ValueError("PubMed: no abstract for this record")
+        a = arts[0]
+        text = f"{a['title']}. {a['abstract']} ({'Review, ' if a['review'] else ''}{a['journal']}{', ' + a['year'] if a['year'] else ''}; PubMed {a['pmid']}.)"
+        return a["title"], text, url
+
+    def uses_pubmed(self):
+        return any("pubmed.ncbi.nlm.nih.gov" in d for d in self.state.get("domains", []))
+
     def wiki_search(self, query, n=8):
         q = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": query, "srlimit": n, "format": "json"})
         data = self._api(q)
@@ -583,6 +663,8 @@ class Project:
         import shutil
         if "arxiv.org/abs/" in url:
             return self.arxiv_fetch(url)
+        if "pubmed.ncbi.nlm.nih.gov/" in url:
+            return self.pubmed_fetch(url)
         if url.lower().split("?")[0].endswith(".pdf") and not shutil.which("pdftotext"):
             raise ValueError("PDF skipped: pdftotext (poppler) is not installed on this machine")   # no fetch, no delay
         self._polite(url)
@@ -592,9 +674,10 @@ class Project:
     def record(self, title, text, url):
         url = canonical_url(url)
         d = domain_of(url)
-        tier = 2 if ("wikipedia.org" in d or "arxiv.org" in d) else (1 if TIER1.search(d) else 3)
-        rec = {"title": title, "text": text, "source": url, "publisher": d, "date": time.strftime("%Y-%m-%d"), "type": "paper" if "arxiv.org" in d else ("reference" if tier == 2 else ("statistics" if tier == 1 else "web")),
-               "domain": "general", "tier": tier, "license": "arXiv abstract (free to redistribute)" if "arxiv.org" in d else ("CC BY-SA 4.0" if tier == 2 else ("public domain" if ".gov" in d else "unknown")), "language": "en", "project": self.name}
+        paper = "arxiv.org" in d or "pubmed.ncbi" in d
+        tier = 2 if ("wikipedia.org" in d or paper) else (1 if TIER1.search(d) else 3)
+        rec = {"title": title, "text": text, "source": url, "publisher": d, "date": time.strftime("%Y-%m-%d"), "type": "paper" if paper else ("reference" if tier == 2 else ("statistics" if tier == 1 else "web")),
+               "domain": "general", "tier": tier, "license": "arXiv abstract (free to redistribute)" if "arxiv.org" in d else ("PubMed abstract (NLM terms)" if "pubmed.ncbi" in d else ("CC BY-SA 4.0" if tier == 2 else ("public domain" if ".gov" in d else "unknown"))), "language": "en", "project": self.name}
         self.mod_dir.mkdir(parents=True, exist_ok=True)
         with open(self.mod_dir / f"{self.name}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -645,13 +728,15 @@ class Project:
         batch = (seeds + seeds)[start:start + self.SEEDS_PER_SEARCH] if len(seeds) > self.SEEDS_PER_SEARCH else seeds
         self.state["seed_cursor"] = (start + len(batch)) % max(1, len(seeds))
         for s in batch:
-            if self.uses_arxiv():
+            for label, on, fn in (("arXiv", self.uses_arxiv(), self.arxiv_search), ("PubMed", self.uses_pubmed(), self.pubmed_search)):
+                if not on:
+                    continue
                 try:
-                    n += self.push(self.arxiv_search(s))
+                    n += self.push(fn(s))
                 except Project.Cooling as e:
                     self.log(f"search paused: {e}")
                 except Exception as e:
-                    self.log(f"arXiv search '{s}' failed: {str(e)[:60]}")
+                    self.log(f"{label} search '{s}' failed: {str(e)[:60]}")
             try:
                 n += self.push(self.wiki_search(s))
             except Project.Cooling as e:
@@ -760,7 +845,7 @@ class Project:
         self.state["throttles"] = 0
         # a paper's title rarely carries the topic word ("Attention Is All You Need" does, "LLaMA" does not): the
         # abstract is the judge for arXiv, the title rule stays for encyclopedia pages
-        g = self.gate_text(title + " " + text[:4000], title=None if "arxiv.org" in url else title)
+        g = self.gate_text(title + " " + text[:4000], title=None if ("arxiv.org" in url or "pubmed.ncbi" in url) else title)
         if g["score"] >= self.state["threshold"]:
             # duplicates: the same text reached by another address, a mirror, or a page that only repeats what is
             # already stored is kept as a *confirmation* of the record it overlaps, never as a second record —
