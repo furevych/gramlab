@@ -444,6 +444,77 @@ class Project:
                 raise Project.Cooling(f"wikipedia cooling {secs}s")
             raise
 
+    # ------------------------------------------------------------------ arXiv (official export API; abstracts only)
+    ARXIV_API = "https://export.arxiv.org/api/query"
+    ARXIV_DELAY = 3          # arXiv asks for one request every 3 seconds
+
+    def _arxiv_api(self, params):
+        url = self.ARXIV_API + "?" + urllib.parse.urlencode(params)
+        d = domain_of(url)
+        until = Project._cool.get(d, 0)
+        if until > time.time():
+            raise Project.Cooling(f"{d} is cooling down until {time.strftime('%H:%M:%S', time.localtime(until))}")
+        with Project._hits_lock:
+            wait = self.ARXIV_DELAY - (time.time() - Project._hits.get(d, 0))
+            Project._hits[d] = time.time() + max(0.0, wait)
+        if wait > 0:
+            time.sleep(min(wait, 60))
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=40) as r:
+                return r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 503):
+                Project.cool_down(url, 300); self.log("arXiv throttled: pausing 5 min")
+                raise Project.Cooling("arxiv cooling 300s")
+            raise
+
+    @staticmethod
+    def _arxiv_entries(xml_text):
+        import xml.etree.ElementTree as ET
+        ns = {"a": "http://www.w3.org/2005/Atom"}
+        out = []
+        try:
+            root = ET.fromstring(xml_text)
+        except ET.ParseError:
+            return out
+        for e in root.findall("a:entry", ns):
+            aid = (e.findtext("a:id", "", ns) or "").strip()
+            m = re.search(r"arxiv\.org/abs/([^v\s]+)(v\d+)?", aid)
+            if not m:
+                continue
+            title = re.sub(r"\s+", " ", e.findtext("a:title", "", ns) or "").strip()
+            summary = re.sub(r"\s+", " ", e.findtext("a:summary", "", ns) or "").strip()
+            date = (e.findtext("a:published", "", ns) or "")[:10]
+            authors = [re.sub(r"\s+", " ", a.findtext("a:name", "", ns) or "").strip() for a in e.findall("a:author", ns)]
+            out.append({"id": m.group(1), "title": title, "summary": summary, "date": date, "authors": authors[:6]})
+        return out
+
+    def arxiv_search(self, query, n=10):
+        """Candidates from arXiv for a seed phrase: title + abstract are the lead the gate judges."""
+        xml_text = self._arxiv_api({"search_query": "all:" + " AND all:".join(words(query)[:4]) if words(query) else query,
+                                    "start": 0, "max_results": n, "sortBy": "relevance"})
+        out = []
+        for e in self._arxiv_entries(xml_text):
+            out.append({"url": f"https://arxiv.org/abs/{e['id']}", "title": e["title"], "why": e["summary"][:600], "from": f"search:arxiv:{query}"})
+        return out
+
+    def arxiv_fetch(self, url):
+        """The abstract page's content through the API: title, authors, date, abstract (no HTML cleaning needed)."""
+        m = re.search(r"arxiv\.org/abs/([^v\s?#]+)", url)
+        if not m:
+            raise ValueError("not an arXiv abstract address")
+        entries = self._arxiv_entries(self._arxiv_api({"id_list": m.group(1), "max_results": 1}))
+        if not entries:
+            raise ValueError("arXiv: no such paper")
+        e = entries[0]
+        text = f"{e['title']}. {e['summary']}"
+        if e["authors"]:
+            text += f" (arXiv {e['id']}, {e['date']}; {', '.join(e['authors'])}{' et al.' if len(e['authors']) >= 6 else ''}.)"
+        return e["title"], text, url
+
+    def uses_arxiv(self):
+        return any("arxiv.org" in d for d in self.state.get("domains", []))
+
     def wiki_search(self, query, n=8):
         q = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": query, "srlimit": n, "format": "json"})
         data = self._api(q)
@@ -505,6 +576,8 @@ class Project:
     def fetch(self, url):
         from .library import fetch_url
         import shutil
+        if "arxiv.org/abs/" in url:
+            return self.arxiv_fetch(url)
         if url.lower().split("?")[0].endswith(".pdf") and not shutil.which("pdftotext"):
             raise ValueError("PDF skipped: pdftotext (poppler) is not installed on this machine")   # no fetch, no delay
         self._polite(url)
@@ -514,9 +587,9 @@ class Project:
     def record(self, title, text, url):
         url = canonical_url(url)
         d = domain_of(url)
-        tier = 2 if "wikipedia.org" in d else (1 if TIER1.search(d) else 3)
-        rec = {"title": title, "text": text, "source": url, "publisher": d, "date": time.strftime("%Y-%m-%d"), "type": "reference" if tier == 2 else ("statistics" if tier == 1 else "web"),
-               "domain": "general", "tier": tier, "license": "CC BY-SA 4.0" if tier == 2 else ("public domain" if ".gov" in d else "unknown"), "language": "en", "project": self.name}
+        tier = 2 if ("wikipedia.org" in d or "arxiv.org" in d) else (1 if TIER1.search(d) else 3)
+        rec = {"title": title, "text": text, "source": url, "publisher": d, "date": time.strftime("%Y-%m-%d"), "type": "paper" if "arxiv.org" in d else ("reference" if tier == 2 else ("statistics" if tier == 1 else "web")),
+               "domain": "general", "tier": tier, "license": "arXiv abstract (free to redistribute)" if "arxiv.org" in d else ("CC BY-SA 4.0" if tier == 2 else ("public domain" if ".gov" in d else "unknown")), "language": "en", "project": self.name}
         self.mod_dir.mkdir(parents=True, exist_ok=True)
         with open(self.mod_dir / f"{self.name}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -567,6 +640,13 @@ class Project:
         batch = (seeds + seeds)[start:start + self.SEEDS_PER_SEARCH] if len(seeds) > self.SEEDS_PER_SEARCH else seeds
         self.state["seed_cursor"] = (start + len(batch)) % max(1, len(seeds))
         for s in batch:
+            if self.uses_arxiv():
+                try:
+                    n += self.push(self.arxiv_search(s))
+                except Project.Cooling as e:
+                    self.log(f"search paused: {e}")
+                except Exception as e:
+                    self.log(f"arXiv search '{s}' failed: {str(e)[:60]}")
             try:
                 n += self.push(self.wiki_search(s))
             except Project.Cooling as e:
@@ -671,7 +751,9 @@ class Project:
             return {"url": url, "error": str(e)}
         self.state["fetched"] += 1
         self.state["throttles"] = 0
-        g = self.gate_text(title + " " + text[:4000], title=title)
+        # a paper's title rarely carries the topic word ("Attention Is All You Need" does, "LLaMA" does not): the
+        # abstract is the judge for arXiv, the title rule stays for encyclopedia pages
+        g = self.gate_text(title + " " + text[:4000], title=None if "arxiv.org" in url else title)
         if g["score"] >= self.state["threshold"]:
             # duplicates: the same text reached by another address, a mirror, or a page that only repeats what is
             # already stored is kept as a *confirmation* of the record it overlaps, never as a second record —
