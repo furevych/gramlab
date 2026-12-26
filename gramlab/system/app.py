@@ -60,10 +60,7 @@ def remount_modules():
                     chat.index.unmount(name)
                 for name, (path, w, t) in want.items():
                     chat.index.remount(name, BM25Index.load(str(path)), w, t)
-                chat._title = {}
-                for i, t in enumerate(chat.index.titles):
-                    _reg_title(chat._title, str(t), i)
-                chat._year_in = {}
+                chat.refresh_titles()                 # tail shards only — a full walk of 7.9M titles took minutes per remount
         except Exception:
             STATE["chat"] = None
 

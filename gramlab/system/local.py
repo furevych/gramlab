@@ -69,6 +69,9 @@ def load(models=True, index=True, writer=None):
                     shards.append((sd.name[5:], _B.load(str(sd)), 1.3 if sd.name == "bm25_user" else (1.1 if sd.name == "bm25_chat" else 1.15)))
                 except Exception as e:
                     print(f"note: shard {sd.name} not loaded ({type(e).__name__}: {e})", file=sys.stderr)
+        # shards that get swapped while the app runs (user, chat, modules) go last, so the leading shards' passage
+        # ids never move and the title map can be refreshed for the tail alone (chat.refresh_titles)
+        shards = [s for s in shards if s[0] not in ("user", "chat")] + [s for s in shards if s[0] in ("user", "chat")]
         tiers = {"general": 2, "med": 2, "chemfood": 2, "finance": 2, "it": 2, "user": 1, "chat": 3}
         try:
             from .modules import enabled_shards

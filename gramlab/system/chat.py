@@ -87,10 +87,42 @@ class Chat:
             self.index.remount(name, BM25Index.load(str(path)), weight, tier)
         else:
             self.index.unmount(name)
-        self._title = {}
-        for i, t in enumerate(self.index.titles):
-            _reg_title(self._title, str(t), i)
+        self.refresh_titles()
         return True
+
+    MOVABLE = ("user", "chat")      # shards that are remounted while the app runs (module shards too: "mod:*")
+
+    def refresh_titles(self):
+        """Refresh the title map after a shard swap without walking all 7.9M titles: the leading shards never move
+        (general, domain shards), so only the tail — module, user and chat shards, ~20k titles — is re-registered.
+        The first call turns the full map into the stable prefix by one scan; later calls cost the tail only."""
+        ix = self.index
+        stable = 0
+        for (name, sh, _w) in ix.shards:
+            if name.startswith("mod:") or name in self.MOVABLE:
+                break
+            stable += len(sh)
+        if getattr(self, "_title_stable_n", None) != stable:
+            # (re)derive the stable prefix: drop every entry that points into the movable tail
+            d = self._title
+            for k in [k for k, v in d.items() if v >= stable]:
+                del d[k]
+            self._title_stable_n = stable
+            self._title_tail_keys = set()
+        else:
+            for k in self._title_tail_keys:
+                self._title.pop(k, None)
+            self._title_tail_keys = set()
+        d = self._title
+        n = len(ix.titles)
+        before = set()
+        for i in range(stable, n):
+            t = str(ix.titles[i]).lower()
+            for k in (t, t.rstrip(".,").strip()):
+                if k not in d:
+                    d[k] = i
+                    self._title_tail_keys.add(k)
+        self._year_in = {}
 
     # ------------------------------------------------------------------ retrieval
     def by_title(self, name):
