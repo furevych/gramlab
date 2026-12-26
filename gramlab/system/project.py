@@ -652,7 +652,7 @@ class Project:
                 # the laptop's connection, not the page: keep the page, rest the domain a minute, count nothing
                 Project.cool_down(url, 60)
                 self.push([it]); self.state["sleep_until"] = time.time() + 60
-                if "offline" not in (self.state["log"][0] if self.state["log"] else ""):
+                if "offline" not in (self.state["log"][-1] if self.state["log"] else ""):   # the newest line, not the oldest
                     self.log(f"offline? ({msg[:60]}) — pausing 1 min, page kept"); self.save()
                 return {"url": url, "offline": True}
             if "429" in msg or "Too Many Requests" in msg or "503" in msg:
