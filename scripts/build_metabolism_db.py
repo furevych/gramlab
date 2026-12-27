@@ -37,7 +37,7 @@ for r in M['reactions']:
     x=rx.get(r['id'],{}); mm=r.get('metabolites') or {}; lo,up=r.get('lower_bound',0),r.get('upper_bound',0)
     side=lambda sign:' + '.join((f'{abs(v):g} ' if abs(v)!=1 else '')+name[k] for k,v in mm.items() if v*sign>0)
     rev=int(lo<0<up); rule=s(r.get('gene_reaction_rule'))
-    c.execute('insert into reactions values(?,?,?,?,?,?,?,?,?,?,?,?,?)',(r['id'],s(r.get('name')),s(r.get('subsystem')),rev,lo,up,f"{side(-1)} {'<=>' if rev else '->'} {side(1)}".strip(),rule,s(r.get('eccodes')),r.get('confidence_score'),x.get('rxnKEGGID',''),x.get('rxnRheaID',''),s(r.get('references'))))
+    c.execute('insert into reactions values(?,?,?,?,?,?,?,?,?,?,?,?,?)',(r['id'],s(r.get('name')),s(r.get('subsystem')),rev,lo,up,f"{side(-1)} {'<=>' if rev else '->'} {side(1)}".strip(),rule,s((r.get('annotation') or {}).get('ec-code')),r.get('confidence_score'),x.get('rxnKEGGID',''),x.get('rxnRheaID',''),s(r.get('references'))))
     c.executemany('insert into reaction_metabolites values(?,?,?,?)',[(r['id'],k,v,'consumed' if v<0 else 'produced') for k,v in mm.items()])
     c.executemany('insert into reaction_genes values(?,?)',[(r['id'],g) for g in sorted(set(re.findall(r'ENSG\d+',rule)))])
 for g in M['genes']:
