@@ -204,7 +204,7 @@ def light():
     from .tables import Tables
     from ..retrieval import BM25Index
     d = Path(data_dir()); shard = min((f.parent for f in d.glob("bm25_mod_*/weights.npz")), key=lambda f: (f / "weights.npz").stat().st_size); ix = BM25Index.load(str(shard)); tb = Tables(d); pk = rerank.load(d)
-    print(json.dumps({"light": True, "loaded_s": round(time.time() - t0), "python": sys.executable, "module": __file__, "data": str(d), "shard": shard.name, "passages": len(ix), "first": ix.passage(0)[0], "tables": sum(tb.file(x.name) is not None for x in (d / "datasets").glob("*")), "picker": pk is not None}), flush=True)
+    print(json.dumps({"light": True, "loaded_s": round(time.time() - t0), "python": sys.executable, "module": __file__, "data": str(d), "shard": shard.name, "passages": len(ix), "first": ix.passage(0)["title"], "tables": sum(tb.file(x.name) is not None for x in (d / "datasets").glob("*")), "picker": pk is not None}), flush=True)
 
 
 def selftest():
