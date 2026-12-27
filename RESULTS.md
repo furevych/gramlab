@@ -1665,3 +1665,11 @@ Same questions, index a little larger in the second run. "capital of France" is 
 Held-out 400: right 26.0% (same), confidently wrong 19.8% (19.0% before, 3 questions more), conversation 50/50, 1 crash (cause not found yet; the
 article-reading JSONDecodeError is the suspect). The test holds almost no table questions, so it shows no gain; it shows nothing broke.
 Checked by hand on the laptop: Ukraine inflation with follow-ups, age of the Earth (4.54 ± 0.05 billion years), "hi, who are you", Windows 10 support.
+
+## 2026-12-27 — crash found, whole-article reading, finance reading list (586130c)
+
+Crash: an index rebuild overwrote passages.jsonl while the chat still read it by old offsets (182 of 21,680 training questions). Reproduced: 5,520 of
+5,537 reads failed on the old code, 0 of 5,937 on the new. Rebuilds now write a new file.
+Whole-article reading: 160 training questions, 31 → 34 right, 0 lost (too few to be sure). Held-out 400: right 28.0% → 28.5%, confidently
+wrong 20.0% → 20.5%, crash 0, finance 19.2% → 17.9% (one question of 78). The rise from 26.0% to 28.0% before that came from world-basics articles.
+finance-basics: 4,381 titles from six Wikipedia lists, 102 stored at 12:31, about 7 a minute.
