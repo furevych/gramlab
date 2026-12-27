@@ -1618,3 +1618,14 @@ Gym baseline (rev fc36f7c, 400 held-out questions): right 12.2% (IT 21%, medicin
 31.2% wrong with no warning; 56.5% wrong but flagged as unsure or not found; 1 crash. First 103 training questions:
 6 right, 28 wrong article, 10 right article but wrong sentence, 59 with no matching passage found by the search.
 Some known answers are out of date (IMF head: Lagarde), so 100% is not reachable.
+
+## Dec 26 (evening) — core knowledge and a sentence reader
+
+Reading the loop's failures: the answer shown was always the FIRST sentence of the chosen passage, and only the first
+12 passages of an article were considered; the general index holds introductions only. Three changes:
+pick.py scores every sentence (rarity-weighted question coverage + holds a person/date/number/place/cause as asked);
+article_passages reads an article's run in every shard, longest first (it stopped at the first, the introduction);
+the collector's list mode reads a fixed list in full: `world-basics` = Wikipedia's Vital articles level 3 (999 topics),
+extended by the gym whenever the right article was opened but its stored text lacked the answer.
+On 282 saved mistakes (small pool, easier than the real index): first sentence 19%/25% → best sentence 45%/42%
+(development half / check half). The held-out score decides whether it is kept.

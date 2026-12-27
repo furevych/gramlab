@@ -204,7 +204,7 @@ def _understand(text: str) -> Question:
         elif m.group(3) and int(m.group(3)) > 1900:                   # "since 2019" captured as the number
             n = max(1, 2026 - int(m.group(3)))
         return Question("trend", q, subject=head, extra={"verb": m.group(2), "years": n}, shape=SHAPES["quantity"])
-    if re.search(r"\b(days?|weeks?|months?|years?)\s+(between|from|until|till|since|ago|after|before)\b|\bwhat day (of the week )?(was|is|will)\b|\bhow (old|long ago)\b", ql):
+    if re.search(r"\b(days?|weeks?|months?|years?)\s+(between|from|until|till|since|ago|after|before)\b|\bwhat day (of the week )?(was|is|will)\b|\bhow long ago\b|\bhow old (?:am i|is someone|would|will|was i)\b", ql):
         return Question("date", q, extra={})
     m = re.match(r"(?:how many (letters|characters|vowels|consonants|words)\s+(?:are |is )?(?:there )?in\s+['\"]?(.+?)['\"]?|spell\s+['\"]?(\w+)['\"]?\s*(backwards?|in reverse)?|reverse\s+(?:the word\s+)?['\"]?(\w+)['\"]?)$", ql)
     if m:

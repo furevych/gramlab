@@ -753,8 +753,82 @@ class Project:
         self.save()
         return n
 
+    # ------------------------------------------------------------------ list mode: a fixed reading list, in full
+    PER_TURN = 8                 # articles per turn; other projects take theirs in between
+    BUILD_AT = (40, 150, 400, 700)
+
+    def list_path(self):
+        return self.dir / "list.jsonl"
+
+    def reading_list(self):
+        if not self.list_path().exists():
+            return []
+        with open(self.list_path(), encoding="utf-8") as f:
+            return [json.loads(l) for l in f if l.strip()]
+
+    def add_titles(self, titles, why=""):
+        """Put article titles on the reading list (each once). The text is fetched whole; there is no topic gate."""
+        have = {r["title"].lower() for r in self.reading_list()}
+        new = [t for t in dict.fromkeys(t.strip() for t in titles) if t and t.lower() not in have]
+        if new:
+            with open(self.list_path(), "a", encoding="utf-8") as f:
+                for t in new:
+                    f.write(json.dumps({"title": t, "why": why}, ensure_ascii=False) + "\n")
+        return len(new)
+
+    def load_list_page(self, page):
+        """Article titles linked from a Wikipedia list page (e.g. 'Wikipedia:Vital articles/Level 3')."""
+        out, cont = [], {}
+        for _ in range(30):
+            data = self._api(urllib.parse.urlencode({"action": "query", "format": "json", "redirects": 1, "prop": "links", "plnamespace": 0, "pllimit": "max", "titles": page, **cont}))
+            for pg in data.get("query", {}).get("pages", {}).values():
+                out += [x["title"] for x in pg.get("links", [])]
+            cont = data.get("continue") or {}
+            if not cont:
+                break
+        return out
+
+    def step_list(self):
+        page = self.state.get("list_page")
+        if page and not self.state.get("list_loaded"):
+            try:
+                n = self.add_titles(self.load_list_page(page), why=page)
+            except Exception as e:
+                self.log(f"reading list not loaded yet: {str(e)[:80]}"); self.state["sleep_until"] = time.time() + 60; self.save()
+                return {"waiting": True}
+            self.state["list_loaded"] = True; self.log(f"reading list loaded: {n} titles from {page}"); self.save()
+        done, failed = set(self.state.get("list_done", [])), self.state.setdefault("list_failed", {})
+        todo = [r["title"] for r in self.reading_list() if r["title"].lower() not in done and failed.get(r["title"], 0) < 3]
+        got = 0
+        for title in todo[: self.PER_TURN]:
+            url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
+            try:
+                real, text, src = self.fetch(url)
+            except Project.Cooling:
+                break
+            except Exception as e:
+                msg = str(e)
+                if any(k in msg for k in ("getaddrinfo", "timed out", "refused", "reset", "unreachable", "Temporary failure", "EOF occurred", "RemoteDisconnected", "429", "503")):
+                    Project.cool_down(url, 120 if "429" in msg or "503" in msg else 60); self.log(f"paused, nothing lost: {msg[:60]}"); break
+                failed[title] = failed.get(title, 0) + 1; self.log(f"skip {title[:50]}: {msg[:60]}"); continue
+            self.state["fetched"] += 1
+            if real.lower() not in done:                       # two list entries can lead to one article
+                self.record(real, text, src); self.state["accepted"] += 1; got += 1
+            done |= {title.lower(), real.lower()}
+        self.state["list_done"] = sorted(done)
+        a, built = self.state["accepted"], self.state.get("built_at", 0)
+        left = len(todo) - got
+        if a > built and (any(built < b <= a for b in self.BUILD_AT) or a - built >= 300 or left <= 0):
+            self.build(); self.built = True; self.state["built_at"] = a; self.log(f"index rebuilt: {a} full articles searchable")
+        if got:
+            self.log(f"stored {got} full articles ({a} in total, {max(0, left)} to go)")
+        self.save()
+        return {"list": True, "stored": got, "left": left}
+
     def step(self):
         """Fetch one candidate, judge it, store or discard, expand. Returns a dict describing what happened."""
+        if self.state.get("mode") == "list":
+            return self.step_list()
         if self.state["accepted"] >= self.state["max_pages"]:
             self.state["enabled"] = False; self.log("max_pages reached; switched off"); self.save()
             return {"done": True}
@@ -978,7 +1052,8 @@ class Project:
             recs = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
         vocab = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:25]
         return {"name": self.name, "seeds": self.state["seeds"], "exclude": self.state.get("exclude", []), "must": self.state.get("must", []), "topic_words": self.state.get("topic_words", []), "enabled": self.state["enabled"], "threshold": self.state["threshold"], "delay": self.state["delay"],
-                "accepted": self.state["accepted"], "rejected": self.state["rejected"], "fetched": self.state["fetched"], "frontier": len(fr),
+                "accepted": self.state["accepted"], "rejected": self.state["rejected"], "fetched": self.state["fetched"], "mode": self.state.get("mode", "topic"),
+                "frontier": len(fr) if self.state.get("mode") != "list" else max(0, sum(1 for r in self.reading_list() if r["title"].lower() not in set(self.state.get("list_done", [])))),
                 "next": [{"title": f.get("title"), "score": f.get("score"), "url": f["url"]} for f in sorted(fr, key=lambda x: -x.get("score", 0))[:8]],
                 "pages": [{"title": r["title"], "url": r["source"], "tier": r["tier"], "words": len(r["text"].split()), "date": r["date"]} for r in recs[-30:]][::-1],
                 "learned_terms": vocab, "negative_terms": sorted(self.state["negative"].items(), key=lambda kv: -kv[1])[:12], "log": self.state["log"][-25:][::-1],
@@ -1040,10 +1115,11 @@ class Runner:
                 if st["name"] not in self._requeued:
                     self._requeued.add(st["name"])
                     try:
-                        pr.requeue_errors()
+                        if pr.state.get("mode") != "list":
+                            pr.requeue_errors()
                     except Exception as e:
                         print(f"[runner] {pr.name}: requeue failed ({e})", flush=True)
-                before = pr.state["accepted"] // 5
+                before = pr.state["accepted"] // 5; is_list = pr.state.get("mode") == "list"
                 self._wait_idle()
                 if self.stop:
                     break
@@ -1058,7 +1134,7 @@ class Runner:
                         pr.log(f"step failed: {e}"); pr.save()
                     except Exception as e2:                 # never let a save failure kill the collector thread
                         print(f"[runner] {pr.name}: save failed ({e2})", flush=True)
-                if pr.state["accepted"] // 5 != before and self.on_built:
+                if (getattr(pr, "built", False) if is_list else pr.state["accepted"] // 5 != before) and self.on_built:
                     try:
                         self.on_built()
                     except Exception:

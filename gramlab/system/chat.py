@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from ..retrieval import clean_title
 from .questions import understand, answer_local, pick_by_shape, Question
 
 
@@ -64,7 +65,7 @@ class Chat:
     DEFAULTS = {"learned": True, "exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
                 "candidates": 6, "max_words": 90, "components": None,      # components: None = all
                 "mode": "passage", "articles": 16,                         # mode: passage | synthesize
-                "senses": True, "enrich": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
+                "senses": True, "enrich": True, "reader": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
 
     def __init__(self, index=None, system=None, generate=None, wordnet=None, max_words=90, candidates=6):
         self.index, self.system, self.generate, self.wn = index, system, generate, wordnet
@@ -728,24 +729,31 @@ class Chat:
         return None
 
     def article_passages(self, title, limit=80):
-        """All passages stored under a title (its run in each shard), in order."""
+        """All passages stored under a title: its run in every shard, the longest run first — the full article of a
+        module before the introduction in the general index."""
         titles = getattr(self.index, "titles", None)
-        if titles is None:
+        if titles is None or not hasattr(self.bm25, "title_matches"):
             return []
         from ..retrieval import section_base
-        out = []
         tl = title.lower()
         same = lambda t: section_base(str(t)).lower() == tl          # "X — History" belongs to X's run
-        for i in self.bm25.title_matches(title) if hasattr(self.bm25, "title_matches") else []:
-            if not same(titles[i]):
+        runs, covered = [], set()
+        for i in self.bm25.title_matches(title):
+            if i in covered or not same(titles[i]):
                 continue
-            j = i
-            while j > 0 and same(titles[j - 1]):
-                j -= 1
-            k = j
-            while k < len(titles) and same(titles[k]) and len(out) < limit:
-                p = self.index.passage(k); p["index"] = k; out.append(p); k += 1
-            break
+            a = b = i
+            while a > 0 and same(titles[a - 1]):
+                a -= 1
+            while b + 1 < len(titles) and same(titles[b + 1]) and b - a < 2000:
+                b += 1
+            covered.update(range(a, b + 1)); runs.append((a, b))
+        runs.sort(key=lambda r: r[0] - r[1])
+        out = []
+        for a, b in runs:
+            for k in range(a, b + 1):
+                if len(out) >= limit:
+                    return out
+                p = self.index.passage(k); p["index"] = k; out.append(p)
         return out
 
     def _route_rest(self, u, q):
@@ -931,7 +939,7 @@ class Chat:
             a = said if said is not None else (dialogue.respond(self, q) if q != asked else None)
             if a is None:
                 a = self._ask(q, **kw)
-                note = dialogue.weak_fit(self, q, a) if talk else ""
+                note = dialogue.weak_fit(self, q, a) if talk and not str(a.why).startswith(("weak fit", "best sentence")) else ""
                 if note:
                     a.text = f"{note}\n\n{a.text}"; a.why = "weak fit; " + (a.why or "")
             if q != asked:
@@ -1014,6 +1022,10 @@ class Chat:
         if (u_c.extra or {}).get("intent") in ("explain", "summarize") and u_c.type in ("definition", "identity") and not getattr(self, "_plain_mode", False):
             return self.explain(u_c)
         u, p, why = self.route(q)
+        if self.opts.get("reader", True) and not getattr(self, "_plain_mode", False):
+            got = self.read_best(q, u, p, why)
+            if got is not None:
+                return got
         if p is None:
             return Answer("No passage found." + (f" {why}" if why else ""), "none", u.type, "", why or "")
         if u.type == "instances" and getattr(self, "_instances_text", ""):
@@ -1047,6 +1059,52 @@ class Chat:
                 ans.actions = self.actions(str(p["title"]))
             except Exception:
                 pass
+        return ans
+
+    READER_FLOOR = 0.62          # below this the best sentence covers too little of the question to be shown as an answer
+
+    def read_best(self, q, u, p, why):
+        """The sentence that answers the question (pick.py), read from the whole chosen article and the twelve best
+        passages of the index — instead of the first sentence of one passage. None: the usual answer is the right kind
+        (a definition from its own article, a stated attribute, a list, a learned answer)."""
+        from . import pick
+        why = str(why or "")
+        stated = "passage stating" in why or "the sentence with" in why or "office article" in why or "procedure — '" in why or why.startswith("learned")
+        own_def = u.type in ("identity", "definition") and u.subject and "no article titled" not in why and "no fit" not in why
+        if u.type in ("instances", "pathway", "distance", "exact") or stated or own_def or "events" in str((u.extra or {}).get("attribute")):
+            return None
+        if getattr(self, "_idf", None) is None or self._idf[0] is not self.index:
+            self._idf = (self.index, pick.Idf(self.index))
+        pool, seen = [], set()
+        def add(x, prior):
+            key = (str(x.get("title", "")), x.get("text", "")[:80])
+            if key not in seen:
+                seen.add(key); x = dict(x); x["prior"] = prior; pool.append(x)
+        hits = self.index.search(q, k=12)
+        top = hits[0][0] if hits else 1.0
+        for sc, j in hits:
+            x = self.index.passage(j); x["index"] = j; add(x, 0.15 * sc / top)
+        names = [n for n in (u.subject, u.patient) if n and self._title.get(n.lower().strip()) is not None][:2]
+        titles = [str(self.index.titles[self._title[n.lower().strip()]]) for n in names]
+        if p is not None and p.get("title"):
+            titles.append(clean_title(str(p["title"])))
+        titles += [clean_title(str(x["title"])) for x in pool[:2]]            # the full text of the best hits too
+        for t in list(dict.fromkeys(titles))[:4]:
+            for x in self.article_passages(t, limit=400):
+                add(x, 0.12)
+        got = pick.best(q, pool, self._idf[1], top=1)
+        if not got:
+            return None
+        score, sent, src = got[0]
+        ans = Answer(f"{sent}", "passage", u.type, clean_title(str(src["title"])), f"best sentence of {len(pool)} passages (score {score:.2f}, looking for: {pick.wants(q) or 'a statement'})")
+        if score < self.READER_FLOOR:
+            ans.why = "weak fit; " + ans.why
+            ans.text = f"I'm not sure about this one. The closest I found:\n\n{sent}"
+        try:
+            if self.opts.get("enrich"):
+                ans.path = self.concept_path(ans.title); ans.actions = self.actions(ans.title)
+        except Exception:
+            pass
         return ans
 
     def wordnet_expansions(self, acr):

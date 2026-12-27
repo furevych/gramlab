@@ -46,7 +46,7 @@ def read(p):
 class Gym(threading.Thread):
     HOLDOUT_EVERY = 2500          # questions between two measurements of the same version
 
-    def __init__(self, data, get_chat, ask_lock, rev="", user_idle=lambda: True):
+    def __init__(self, data, get_chat, ask_lock, rev="", user_idle=lambda: True, deepen=None):
         super().__init__(daemon=True, name="gym")
         self.dir = Path(data) / "user" / "gym"; self.dir.mkdir(parents=True, exist_ok=True)
         self.get_chat, self.ask_lock, self.rev, self.user_idle = get_chat, ask_lock, rev, user_idle
@@ -56,7 +56,7 @@ class Gym(threading.Thread):
         except (OSError, ValueError):
             pass
         self.train = read(SETS / "train.jsonl"); self.hold = read(SETS / "holdout.jsonl"); self.talk = read(SETS / "dialogue.jsonl")
-        self.error = ""
+        self.error = ""; self.deepen = deepen
 
     # ---- files
     def save(self):
@@ -163,6 +163,11 @@ class Gym(threading.Thread):
         self.append("results.jsonl", row)
         if r["grade"] == "wrong_article":
             self.append("pairs.jsonl", {"question": it["question"], "answer": it["answer"][:4], "good": {"title": r["good_title"], "text": r["good_text"]}, "bad": {"title": r["title"], "text": r["text"]}, "rev": self.rev})
+        if r["grade"] == "no_data" and self.deepen and r["title"]:
+            from .dialogue import missing_words
+            t = re.sub(r"\s+[—–]\s.*$", "", r["title"])
+            if not missing_words(t, it["question"]) and len(t) > 2:      # "PayPal" for a question about PayPal: right article, text too short
+                self.deepen(t)
         self.state["since"] = self.state.get("since", 0) + 1
         if self.state["since"] % 10 == 0 or str(it.get("id", "")).startswith("x"):
             self.save()

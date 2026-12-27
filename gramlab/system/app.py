@@ -328,6 +328,12 @@ class Handler(BaseHTTPRequestHandler):
                             if isinstance(v, str):
                                 v = [x.strip() for x in re.split(r"[,;\n]", v) if x.strip()]
                             pr.state[k] = v
+                    if body.get("list_page") or body.get("titles"):       # a reading list: these articles, whole, no topic gate
+                        pr.state["mode"] = "list"
+                        if body.get("list_page"):
+                            pr.state["list_page"] = body["list_page"]
+                        titles = body.get("titles") or []
+                        pr.add_titles([t for t in (titles.split("\n") if isinstance(titles, str) else titles)], why=str(body.get("why", "by hand")))
                     pr.save()
                 elif act in ("start", "stop"):
                     pr.state["enabled"] = act == "start"; pr.log("switched " + ("on" if act == "start" else "off")); pr.save()
@@ -861,9 +867,13 @@ def main(argv=None):
     prj.Project.lead_lookup = _lead
     STATE["runner"] = prj.Runner(data_dir(), on_built=remount_modules, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
     STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
+    def _deepen(title):
+        """The gym opened the right article but its stored text lacks the answer: read that article in full."""
+        pr = prj.Project(data_dir(), "world-basics")
+        return pr.state.get("mode") == "list" and pr.add_titles([title], why="gym: answer missing from the stored text")
     from .gym import Gym
     from .scan import _rev
-    STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20)
+    STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, deepen=_deepen)
     STATE["gym"].start()                                      # resumes by itself after a restart if it was on
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://127.0.0.1:{a.port}"
