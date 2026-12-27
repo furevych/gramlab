@@ -208,6 +208,7 @@ try:
     torch.onnx.export(Scores(model), tuple(sample[n] for n in names), full, dynamo=False, **kw)
 except TypeError:                                      # older torch has no 'dynamo' option
     torch.onnx.export(Scores(model), tuple(sample[n] for n in names), full, **kw)
+model.eval()                                           # the exporter leaves the model in training mode
 quantize_dynamic(full, small, weight_type=QuantType.QInt8)
 
 # the exported model must give the same numbers as the trained one, for short and long inputs alike
