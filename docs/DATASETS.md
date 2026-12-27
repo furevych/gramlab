@@ -15,3 +15,10 @@ Code: `gramlab/system/datasets.py`; API: `POST /api/datasets` `{action: list | c
 A collector builds a new file, runs its checks (complete download, unique keys, no broken links, plausible ranges, known
 values, no table more than 10% smaller than before) and swaps it in only if all pass. Queries are read-only with a time
 and a row limit.
+
+## The chat reads the tables
+
+`gramlab/system/tables.py`, before the article search. A question is taken only when every word of it is understood (what, about whom, when);
+"why was inflation high in Ukraine" still goes to the articles. The answer names the year and the source; a missing year gives the nearest one and says so.
+Understood: country indicators, rankings, comparisons, series; US debt and exchange rates; nutrients in foods; end of support, newest version, CVE numbers;
+ICD-10 codes. Of the 10,400 training and exam questions it takes 13. Everyday foods have fixed entries (`COMMON`); other matches name their alternatives.

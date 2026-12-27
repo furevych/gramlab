@@ -930,9 +930,17 @@ class Chat:
         asked = q
         self.opts = dict(self.DEFAULTS, max_words=self.max_words, candidates=self.candidates)
         self.opts.update({k: v for k, v in kw.items() if k in self.DEFAULTS})
+        q = asked = dialogue.after_greeting(q) if talk else q
+        table = self.from_tables(q, remember) if talk else None
+        if table is not None:
+            return table
         said = dialogue.respond(self, q) if talk else None                      # read as said first: "that is wrong" is not about "that"
         if said is None and talk and remember:
             q = dialogue.resolve(self, q)
+            table = self.from_tables(q, remember) if q != asked else None
+            if table is not None:
+                table.why = f"read as “{q}”; " + table.why
+                return table
         self.parse(q)
         first = dict(getattr(self, "last_parse", {}))
         try:
@@ -950,6 +958,22 @@ class Chat:
             return a
         finally:
             self.last_parse = first
+
+    def from_tables(self, q, remember):
+        """An exact value from the Data tab (tables.py), or None when the question is not completely understood."""
+        if getattr(self, "tables", None) is None or not self.opts.get("tables", True):
+            return None
+        try:
+            got = self.tables.answer(q)
+        except Exception as e:
+            print(f"[tables] {type(e).__name__}: {e}", flush=True); return None
+        if got is None:
+            return None
+        text, title, why, _ = got; self.last_parse = {}
+        if remember:
+            names = [k for k, c in self.tables.find_countries(" " + q.lower().strip(" ?.!") + " ")[0]] if self.tables.file("world-economy") else []
+            self.turn = {"question": q, "title": title, "subject": self.tables.subject or (names[0] if len(names) == 1 else title)}
+        return Answer(text, "table", "value", title, "data table: " + why)
 
     def _ask(self, q, **opts):
         self.opts = dict(self.DEFAULTS, max_words=self.max_words, candidates=self.candidates)
@@ -1143,6 +1167,12 @@ class Chat:
             arts = self.article_passages(t, limit=200)
             for _, _, x in (pick.best(q, arts, self._idf[1], top=6) if len(arts) > 6 else [(0, "", y) for y in arts]):
                 add(x)
+        if pick.wants(q) == "age" and u.subject:                                   # "how old is the earth" → the article Age of Earth
+            sub = re.sub(r"^the ", "", u.subject.lower().strip())
+            for t in (f"age of {sub}", f"age of the {sub}"):
+                if self._title.get(t) is not None:
+                    for x in self.article_passages(str(self.index.titles[self._title[t]]), limit=4):
+                        add(x)
         if not pool:
             return None
         s = self.picker.scores(q, [(x["title"], x["text"]) for x in pool]); order = sorted(range(len(pool)), key=lambda i: -s[i])[:3]
@@ -1152,7 +1182,9 @@ class Chat:
         if not lines:
             return None
         z = self.picker.scores(q, [(x["title"], y) for x, y, _ in lines], batch=16); fit = [pick.shape(want, y, qw) for _, y, _ in lines]
-        j = max(range(len(lines)), key=lambda i: z[i] + 2 * fit[i] + 0.5 * (lines[i][2] - s[order[0]])); src, sent, _ = lines[j]
+        # a question about now is not answered by what somebody once believed ("Kelvin estimated in 1864 …")
+        old = [3.0 if re.match(r"^(?:how|what|which|where) .*\b(?:is|are|does|do)\b", q.lower()) and re.search(r"\b1[0-8]\d\d\b", y) and re.search(r"\b(?:estimat|believ|thought|suppos|calculat|assum|propos|claim)", y) else 0.0 for _, y, _ in lines]
+        j = max(range(len(lines)), key=lambda i: z[i] + 2 * fit[i] - old[i] + 0.5 * (lines[i][2] - s[order[0]])); src, sent, _ = lines[j]
         ans = Answer(sent, "passage", u.type, src["title"], f"article picker: best sentence of {len(pool)} passages (score {z[j]:.1f}, looking for: {want or 'a statement'})")
         lost = missing_words(q, f"{ans.title} {sent}")
         if z[j] < self.SURE or (want and fit[j] < 0.5) or (z[j] < self.SURE + 1.5 and len(lost) >= 0.34 * max(1, len(content(q)))):

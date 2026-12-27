@@ -16,6 +16,7 @@ ABOUT = ("I'm gramlab, a small research assistant that runs on this computer. I 
          "articles and show the source; I am not ChatGPT or another large language model, and I don't write free text.")
 CAN = ("What I'm good at:\n"
        "  • facts with a source — 'what is inflation', 'side effects of metformin'\n"
+       "  • exact numbers from tables — 'inflation in Ukraine in 2022', 'how much magnesium is in a banana', 'is Windows 10 still supported'\n"
        "  • comparisons and changes over time — 'RAM vs ROM', 'how has rent in New York changed since 2019'\n"
        "  • summaries — paste a text under Summarize\n"
        "  • arithmetic and units — '78% of 345 + 24', '5 miles in km'\n"
@@ -113,6 +114,14 @@ def _pair(chat, a, b):
     return None
 
 
+_HELLO = re.compile(r"^(?:hi|hello|hey|hiya|good (?:morning|afternoon|evening|day)|привіт|привет)(?: (?:there|gramlab|bot))?\s*(?:[,.!:;—-]+\s*|\s+(?=(?:who|what|when|where|why|how|which|can|could|do|does|is|are|tell|please|i)\b))(?=\S+\s+\S)", re.I)
+
+
+def after_greeting(text):
+    """'hi, who are you' → 'who are you'; a bare greeting stays."""
+    return _HELLO.sub("", text.strip(), count=1) or text
+
+
 def resolve(chat, text):
     """Follow-up questions made complete with the previous turn: 'when was he born' after Einstein →
     'when was Albert Einstein born'; 'what about France' after 'population of Spain' → 'population of France'."""
@@ -123,7 +132,11 @@ def resolve(chat, text):
     m = _ABOUT.match(q)
     if m and last.get("subject"):
         new = (m.group(1) or m.group(2) or "").strip()
+        if re.fullmatch(r"(?:in )?(?:1[5-9]|20)\d\d", new):                      # "and in 2021": another year, the same subject
+            y = new[-4:]; old = re.search(r"\b(?:1[5-9]|20)\d\d\b", last["question"])
+            return last["question"][: old.start()] + y + last["question"][old.end():] if old else f"{last['question'].rstrip(' ?')} in {y}"
         out, n = re.subn(re.escape(last["subject"]), new, last["question"], count=1, flags=re.I)
+        out = re.sub(r"\b(?:an?|the) (an?|the) ", r"\1 ", out)
         return out if n else f"what is {new}"
     if _EXPLETIVE.search(q):
         return text

@@ -71,6 +71,8 @@ def ensure_loaded(writer=None):
             STATE["chat"], STATE["system"] = load(writer=writer or None)
             STATE["writer_name"] = writer or None
             from . import rerank
+            from .tables import Tables
+            STATE["chat"].tables = Tables(data_dir())
             STATE["chat"].picker = rerank.load(data_dir()); print(f"article picker: {'on' if STATE['chat'].picker else 'not installed'}", flush=True)
             bm = getattr(STATE["chat"], "bm25", None)
             if bm is not None and hasattr(bm, "warm"):
