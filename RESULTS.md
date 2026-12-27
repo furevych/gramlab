@@ -1613,3 +1613,8 @@ gym.py: 10,000 real Google queries with known answers (NQ-open train; 2,000 medi
 general) and 400 held-out ones from the separate dev file. Graded by string match, failures sorted by cause, wrong
 articles saved as training pairs for the reranker. Scores per code version are written to user/gym/scores.jsonl.
 The 50-message conversation set was written by the author of the rules: it is a regression test, not evidence.
+
+Gym baseline (rev fc36f7c, 400 held-out questions): right 12.2% (IT 21%, medicine 12.5%, finance 11.5%, general 10.6%);
+31.2% wrong with no warning; 56.5% wrong but flagged as unsure or not found; 1 crash. First 103 training questions:
+6 right, 28 wrong article, 10 right article but wrong sentence, 59 with no matching passage found by the search.
+Some known answers are out of date (IMF head: Lagarde), so 100% is not reachable.

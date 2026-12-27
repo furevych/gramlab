@@ -19,7 +19,7 @@ The retrieval-conditioned chat format (shared by scripts/make_rag_qa.py, finetun
     Context: <title>: <passage>
     Question: <user question>
 """
-import argparse, array, json, math, os, random, re, sys, time, unicodedata
+import argparse, array, json, math, os, random, re, sys, threading, time, unicodedata
 import numpy as np
 import scipy.sparse as sp
 
@@ -352,11 +352,17 @@ class BM25Index:
         top = top[np.argsort(-scores[top])]
         return [(float(scores[i]), int(i)) for i in top if scores[i] > 0]
 
+    _read_lock = threading.Lock()
+
     def passage(self, i: int):
-        if self._fh is None:
-            self._fh = open(self.passages_path, encoding="utf-8")
-        self._fh.seek(int(self.offsets[i]))
-        return json.loads(self._fh.readline())
+        # one file handle, several threads (chat, gym, collectors): seek + read must not interleave, or a line is read
+        # from the middle and fails to parse
+        with BM25Index._read_lock:
+            if self._fh is None:
+                self._fh = open(self.passages_path, encoding="utf-8")
+            self._fh.seek(int(self.offsets[i]))
+            line = self._fh.readline()
+        return json.loads(line)
 
     def retrieve(self, question: str, k=1, max_words=None):
         """Passages for a chat turn: top-k, optionally re-cut shorter so they fit the model's context."""
