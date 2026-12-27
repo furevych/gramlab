@@ -21,6 +21,8 @@ import time
 
 import numpy as np
 
+from ..retrieval import passages_file
+
 MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 
 
@@ -57,7 +59,7 @@ class DenseIndex:
         q = np.lib.format.open_memmap(os.path.join(out_dir, "q.npy"), mode="w+", dtype=np.int8, shape=(N, d))
         scale = np.zeros(N, dtype=np.float32)
         t0 = time.time(); buf, idx = [], []
-        with open(os.path.join(bm25_dir, "passages.jsonl"), encoding="utf-8") as f:
+        with open(passages_file(bm25_dir), encoding="utf-8") as f:
             for i, line in enumerate(f):
                 if i >= N:
                     break

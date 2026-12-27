@@ -794,6 +794,17 @@ class Project:
                     f.write(json.dumps({"title": t, "why": why}, ensure_ascii=False) + "\n")
         return len(new)
 
+    NOT_ARTICLES = re.compile(r"^(?:Outline|Index|List|Lists|Glossary|Timeline) of\b|\(list\)|\(journal\)|\bJournal\b|\(disambiguation\)")
+
+    def on_other_lists(self):
+        """Titles that another reading list already holds in full."""
+        out = set()
+        for f in self.dir.parent.glob("*/list.jsonl"):
+            if f.parent != self.dir:
+                with open(f, encoding="utf-8") as h:
+                    out |= {json.loads(l)["title"].lower() for l in h if l.strip()}
+        return out
+
     def load_list_page(self, page):
         """Article titles linked from a Wikipedia list page (e.g. 'Wikipedia:Vital articles/Level 3')."""
         out, cont = [], {}
@@ -843,11 +854,14 @@ class Project:
         page = self.state.get("list_page")
         if page and not self.state.get("list_loaded"):
             try:
-                n = self.add_titles(self.load_list_page(page), why=page)
+                pages, n = [page] if isinstance(page, str) else list(page), 0
+                other = self.on_other_lists() if len(pages) > 1 else set()
+                for one in pages:                                             # in this order: the first list is read first
+                    n += self.add_titles([t for t in self.load_list_page(one) if t.lower() not in other and not self.NOT_ARTICLES.search(t)], why=one)
             except Exception as e:
                 self.log(f"reading list not loaded yet: {str(e)[:80]}"); self.state["sleep_until"] = time.time() + 60; self.save()
                 return {"waiting": True}
-            self.state["list_loaded"] = True; self.log(f"reading list loaded: {n} titles from {page}"); self.save()
+            self.state["list_loaded"] = True; self.log(f"reading list loaded: {n} titles from {page if isinstance(page, str) else f'{len(page)} lists'}"); self.save()
         done, failed = set(self.state.get("list_done", [])), self.state.setdefault("list_failed", {})
         todo = [r for r in self.reading_list() if r["title"].lower() not in done and failed.get(r["title"], 0) < 3]
         todo.sort(key=lambda r: 0 if r.get("url") else 1)                    # the few textbook chapters first

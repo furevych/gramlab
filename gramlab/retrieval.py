@@ -173,6 +173,17 @@ def format_rag_user(passages, question: str) -> str:
     return "\n".join(lines + [f"Question: {question}"])
 
 
+def passages_file(folder, meta=None):
+    """Path of the article texts that belong to the index in this folder."""
+    if meta is None:
+        try:
+            with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, ValueError):
+            meta = {}
+    return os.path.join(folder, os.path.basename(str(meta.get("passages_file") or "passages.jsonl")))
+
+
 class BM25Index:
     def __init__(self, W, vocab, titles, offsets, passages_path, meta):
         self.W, self.vocab, self.titles, self.offsets, self.meta = W, vocab, titles, offsets, meta
@@ -190,7 +201,9 @@ class BM25Index:
         rows, cols, tfs = array.array("i"), array.array("i"), array.array("f")
         dl = array.array("i")
         t0 = time.time()
-        with open(os.path.join(out_dir, "passages.jsonl"), "w", encoding="utf-8") as fp:
+        # A running chat may still read the old texts by position: a rebuild never overwrites them, it writes a new file.
+        before = passages_file(out_dir); name = "passages.jsonl" if not os.path.exists(before) else f"passages-{int(time.time() * 1000)}.jsonl"
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as fp:
             for i, (title, text) in enumerate(pairs):
                 offsets.append(fp.tell())
                 fp.write(json.dumps({"title": title, "text": text}, ensure_ascii=False) + "\n")
@@ -217,9 +230,15 @@ class BM25Index:
         w = (idf[cols] * tfs * (k1 + 1.0) / (tfs + norm)).astype(np.float32)
         W = sp.csc_matrix((w, (rows, cols)), shape=(N, V), dtype=np.float32)
         meta = {"n_passages": N, "n_terms": V, "n_postings": int(len(w)), "k1": k1, "b": b, "title_weight": title_weight,
-                "avgdl": avgdl, "seconds": round(time.time() - t0, 1)}
-        idx = cls(W, vocab, titles, np.frombuffer(offsets, dtype=np.int64), os.path.join(out_dir, "passages.jsonl"), meta)
+                "avgdl": avgdl, "seconds": round(time.time() - t0, 1), "passages_file": name}
+        idx = cls(W, vocab, titles, np.frombuffer(offsets, dtype=np.int64), os.path.join(out_dir, name), meta)
         idx.save(out_dir)
+        for f in os.listdir(out_dir):                       # keep the new texts and the ones just replaced; older ones go
+            if re.fullmatch(r"passages(-\d+)?\.jsonl", f) and f not in (name, os.path.basename(before)):
+                try:
+                    os.remove(os.path.join(out_dir, f))
+                except OSError:
+                    pass                                    # still open somewhere (Windows): next time
         print(f"[bm25] built {N:,} passages x {V:,} terms ({meta['n_postings']:,} postings) in {meta['seconds']}s -> {out_dir}")
         return idx
 
@@ -241,7 +260,7 @@ class BM25Index:
         titles = json.load(open(os.path.join(d, "titles.json"), encoding="utf-8"))
         offsets = np.load(os.path.join(d, "offsets.npy"))
         meta = json.load(open(os.path.join(d, "meta.json")))
-        return cls(W, {t: i for i, t in enumerate(terms)}, titles, offsets, os.path.join(d, "passages.jsonl"), meta)
+        return cls(W, {t: i for i, t in enumerate(terms)}, titles, offsets, passages_file(d, meta), meta)
 
     def query_norm(self, terms):
         """Sum over the query's known terms of that term's largest weight in this shard — the score a passage would

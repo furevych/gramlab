@@ -65,7 +65,7 @@ class Chat:
     DEFAULTS = {"learned": True, "exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
                 "candidates": 6, "max_words": 90, "components": None,      # components: None = all
                 "mode": "passage", "articles": 16,                         # mode: passage | synthesize
-                "senses": True, "enrich": True, "reader": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
+                "senses": True, "enrich": True, "reader": True, "picker": True, "deep": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
 
     def __init__(self, index=None, system=None, generate=None, wordnet=None, max_words=90, candidates=6):
         self.index, self.system, self.generate, self.wn = index, system, generate, wordnet
@@ -1175,7 +1175,22 @@ class Chat:
                         add(x)
         if not pool:
             return None
-        s = self.picker.scores(q, [(x["title"], x["text"]) for x in pool]); order = sorted(range(len(pool)), key=lambda i: -s[i])[:3]
+        s = self.picker.scores(q, [(x["title"], x["text"]) for x in pool])
+        if self.opts.get("deep", True):
+            # the right article is often found by the wrong paragraph: look through the whole of the two best articles
+            best, n0 = [], len(pool)
+            for i in sorted(range(n0), key=lambda i: -s[i]):
+                if pool[i]["title"] not in best:
+                    best.append(pool[i]["title"])
+                if len(best) == 2:
+                    break
+            for t in best:
+                arts = [dict(x, title=clean_title(str(x.get("title", "")))) for x in self.article_passages(t, limit=400)]
+                for _, _, x in (pick.best(q, arts, self._idf[1], top=8) if len(arts) > 8 else [(0, "", y) for y in arts]):
+                    add(x)
+            if len(pool) > n0:
+                s = list(s) + self.picker.scores(q, [(x["title"], x["text"]) for x in pool[n0:]])
+        order = sorted(range(len(pool)), key=lambda i: -s[i])[:3]
         want = pick.wants(q); qw = {w.strip("'’.") for w in re.findall(r"[a-z0-9'’.-]+", q.lower())}; lines = []
         for i in order:
             lines += [(pool[i], x, s[i]) for x in pick.sentences(pool[i]["text"]) if len(x.split()) >= 4]

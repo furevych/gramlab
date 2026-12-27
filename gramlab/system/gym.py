@@ -132,6 +132,8 @@ class Gym(threading.Thread):
                 return
             with self.ask_lock:
                 r = self.grade(chat, it, diagnose=False)
+            if r["grade"] == "crash":
+                self.state["error"] = f"{time.strftime('%H:%M:%S')} test question “{it['question'][:60]}”: {r.get('note', '')}"[:200]
             c[r["grade"]] += 1; by.setdefault(it["topic"], Counter())[r["grade"]] += 1
             unsure_wrong += r["grade"] != "right" and bool(r.get("unsure"))
             self.state["measured"] = i + 1
