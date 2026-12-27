@@ -1645,3 +1645,10 @@ Training data for the article picker: pairs.jsonl was unusable — "take the lon
 stored at up to 900 characters, bad ones at 240, half of them with the app's own warning). Replaced by the gym's export:
 each question's real top-20 search results, cut alike, labelled by the known answer (candidates.jsonl). Notebook:
 notebooks/gramlab-article-picker.ipynb (split by question, shortcut check, bootstrap range, ONNX export verified).
+
+## 2026-12-27 — data room, six tabs
+
+Six datasets on the laptop, about 1.24 M rows: world-economy 290,659 (70 checks), us-treasury 32,644 (12), foods 666,841 (11), diseases 84,638 (10),
+software 11,989 (11), human-metabolism 152,123. The first us-treasury run was rejected by its own check: Zimbabwe 2019-09-30 is published as 0.0;
+now stored as empty. All 28 World Bank indicators state CC BY-4.0. Tabs: Chat, Data, Library, Summarize, Collect, Training
+(Board removed; My material + Data modules = Library; Charts moved into Data).
