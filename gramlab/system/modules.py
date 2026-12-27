@@ -40,11 +40,27 @@ def registry_path(d):
 
 def load_registry(d):
     p = registry_path(d)
-    return json.load(open(p, encoding="utf-8")) if p.exists() else {}
+    if not p.exists():
+        return {}
+    with open(p, encoding="utf-8") as f:
+        reg = json.load(f)
+    for rec in reg.values():                                   # a portable copy stores paths relative to its data folder
+        q = str(rec.get("path") or "")
+        if q and re.match(r"(?:modules|incoming)/", q):
+            rec["path"] = str(Path(d) / q)
+    return reg
 
 
 def save_registry(d, reg):
-    json.dump(reg, open(registry_path(d), "w", encoding="utf-8"), indent=1, ensure_ascii=False)
+    """Paths inside the data folder are stored relative to it, so the folder can move (USB drive letters change)."""
+    out = {}
+    for name, rec in reg.items():
+        try:
+            rec = {**rec, "path": Path(rec["path"]).relative_to(Path(d)).as_posix()} if rec.get("path") else rec
+        except ValueError:
+            pass
+        out[name] = rec
+    p = registry_path(d); tmp = p.with_name(p.name + ".tmp"); tmp.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8"); os.replace(tmp, p)
 
 
 def _slug(name):

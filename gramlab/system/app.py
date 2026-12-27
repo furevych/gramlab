@@ -320,6 +320,15 @@ class Handler(BaseHTTPRequestHandler):
                 if act == "copy":
                     return self._send(200, bk.copy_latest(d, str(body.get("to", ""))))
                 return self._send(200, {"backups": bk.listing(d)})
+            if self.path == "/api/portable":
+                from . import portable as pt
+                from .scan import _rev
+                if body.get("action") == "start":
+                    try:
+                        pt.start(data_dir(), str(body.get("to", "")), STATE["runner"].lock if STATE.get("runner") else STATE["lock"], _rev())
+                    except ValueError as e:
+                        return self._send(200, {"error": str(e)})
+                return self._send(200, dict(pt.JOB))
             if self.path == "/api/projects":
                 # focused permanent collector (project.py): create / set / start / stop / step / feedback / status
                 from . import project as prj
@@ -689,6 +698,9 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <div class="mut" style="margin-bottom:6px">Snapshots of everything the system produces itself — collected pages, project state, what it learned from chat, the summarizer weights — in <code>gramlab-data\backups\</code>. One is taken automatically every 6 hours while the collector runs and at each start; the newest 12 are kept (a label containing <b>keep</b> is never pruned). Restore puts a snapshot back and rebuilds the module shards; the state before the restore is snapshotted first. The big downloaded indexes are not included — they come from Kaggle again.</div>
   <div class="row"><input type="text" id="bk_label" placeholder="label (optional)" size="16"> <button id="bk_create">Back up now</button> <input type="text" id="bk_to" placeholder="copy newest to folder, e.g. D:\" size="22"> <button id="bk_copy">Copy</button></div>
   <div id="bk_list" class="mut"></div>
+  <h3 style="margin-top:18px">Copy to USB</h3>
+  <p class="mut">A complete copy with its own start file. It runs on another Windows computer with nothing installed. Run it again to refresh the copy.</p>
+  <div class="row"><input type="text" id="pt_to" value="D:\\" size="22" aria-label="drive or folder"> <button id="pt_go">Copy to USB</button> <span id="pt_s" class="mut"></span></div>
  </section>
  <section id="analyze">
   <div class="mut" style="margin-bottom:6px">Upload a .txt/.md or paste below. The extract is by role — <b>claim</b> (the most connected sentence with a claim cue), <b>support</b> (specific sentences that share its vocabulary) — and every pick shows its scores.</div>
@@ -789,7 +801,10 @@ async function bkList(){try{const r=await post('/api/backup',{action:'list'});co
  document.querySelectorAll('.bk_restore').forEach(b=>b.onclick=async()=>{if(!confirm('Restore '+b.dataset.bk+'? The current state is snapshotted first.'))return;b.textContent='…';const r=await post('/api/backup',{action:'restore',name:b.dataset.bk});alert(r.error?('failed: '+r.error):('restored '+r.restored+' (previous state saved as '+r.before+')'));bkList();pjList();});}catch(e){$('#bk_list').textContent='backups: '+e;}}
 $('#bk_create').onclick=async()=>{$('#bk_create').textContent='…';const r=await post('/api/backup',{action:'create',label:$('#bk_label').value});$('#bk_create').textContent='Back up now';if(r.error)alert(r.error);bkList();};
 $('#bk_copy').onclick=async()=>{const r=await post('/api/backup',{action:'copy',to:$('#bk_to').value});alert(r.error?('failed: '+r.error):('copied '+r.copied+' → '+r.to));};
-async function pjList(){ bkList();try{const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){$('#pj_list').innerHTML='<div>no projects yet</div>';return;}
+let PTW=0;
+async function ptShow(r){r=r||await post('/api/portable');const gb=x=>((x||0)/1e9).toFixed(1);$('#pt_s').textContent=r.error||(r.state==='idle'?'':r.state==='running'?`${r.message} … ${r.total?`${gb(r.done)} of ${gb(r.total)} GB`:''}`:`${r.state}: ${r.message}${r.state==='done'?' → '+r.target:''}`);clearTimeout(PTW);if(r.state==='running')PTW=setTimeout(ptShow,3000)}
+$('#pt_go').onclick=async()=>ptShow(await post('/api/portable',{action:'start',to:$('#pt_to').value}));
+async function pjList(){ ptShow();bkList();try{const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){$('#pj_list').innerHTML='<div>no projects yet</div>';return;}
  $('#pj_list').innerHTML=P.map(p=>`<div class="pj" data-n="${esc(p.name)}" style="border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0">
   <div><b>${esc(p.name)}</b> ${p.enabled?'<span class="pill on">running</span>':'<span class="pill off">off</span>'} · accepted ${p.accepted} · rejected ${p.rejected} · queue ${p.frontier} · last ${esc(p.last||'—')}
    <button data-a="${p.enabled?'stop':'start'}">${p.enabled?'stop':'start'}</button> <button data-a="step">one step</button> <button data-a="build">rebuild shard</button> <button data-a="rejudge" title="re-score stored pages with the current gate; demote the ones that fail">re-judge</button> <button data-a="reset_learning">reset learned terms</button> <button data-a="sheet">indicator sheet</button></div>
@@ -906,7 +921,7 @@ status();
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=8765); ap.add_argument("--writer", default=None); ap.add_argument("--no-browser", action="store_true")
+    ap = argparse.ArgumentParser(); ap.add_argument("--port", type=int, default=8765); ap.add_argument("--writer", default=None); ap.add_argument("--no-browser", action="store_true"); ap.add_argument("--free-port", action="store_true", help="use the next free port when another gramlab already runs here")
     a = ap.parse_args(argv)
     # a crash (MemoryError while mounting shards, a hard fault in numpy) leaves its trace in gramlab-crash.log
     import faulthandler, traceback
@@ -940,6 +955,12 @@ def main(argv=None):
     from .scan import _rev
     STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, deepen=_deepen)
     STATE["gym"].start()                                      # resumes by itself after a restart if it was on
+    if a.free_port:
+        import socket
+        for port in range(a.port, a.port + 20):
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) != 0:
+                    a.port = port; break
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://127.0.0.1:{a.port}"
     print(f"gramlab app -> {url}   (data: {data_dir()})", flush=True)
