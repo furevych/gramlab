@@ -1652,3 +1652,10 @@ Six datasets on the laptop, about 1.24 M rows: world-economy 290,659 (70 checks)
 software 11,989 (11), human-metabolism 152,123. The first us-treasury run was rejected by its own check: Zimbabwe 2019-09-30 is published as 0.0;
 now stored as empty. All 28 World Bank indicators state CC BY-4.0. Tabs: Chat, Data, Library, Summarize, Collect, Training
 (Board removed; My material + Data modules = Library; Charts moved into Data).
+
+## 2026-12-27 — the trained article picker is in the chat (8d2eb37)
+
+Held-out 400 questions on the laptop: right 13.5% (04:35) → **26.0%** (05:29), confidently wrong 43.8% → **19.0%**, admits doubt when
+wrong 49% → 74%, conversation 50/50, no crash. By topic: medicine 12.5 → 30.0, IT 20.9 → 37.2, general 14.6 → 25.1, finance 7.7 → 17.9.
+Same questions, index a little larger in the second run. "capital of France" is right again. Still wrong: "how old is the earth"
+(Kelvin's 1864 estimate), "hi, who are you" (searched as a title), "inflation in ukraine in 2022" (the data tables are not read by the chat).
