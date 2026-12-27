@@ -29,7 +29,7 @@ system says what it cannot do and answers the factual residue.
 | 16 | history / timeline of X | trend (history) | dated sentences of X's article by year | partial |
 | 17 | what happened in YYYY | aspect events | year article + "<year> in …" articles | answers |
 | 18 | summarize X · overview of X · key facts about X | definition + intent summarize | article + top-k sentences by the trained scorer | answers |
-| 19 | summarize this text (pasted) | — | Analyze text → Summarize a text (frames / condensed / extract) | answers |
+| 19 | summarize this text (pasted) | — | Summarize tab (frames / condensed / extract) | answers |
 | 20 | who founded X · who is the CEO of X · what borders X · side effects of X · X used for | agent / aspect | relation records, attribute sentences | answers |
 | 21 | does X interact with Y · is X safe · can I take X with Y | yesno | record (X, V, Y), reversal, negation | partial |
 | 22 | convert 5 miles to km · how many grams in a pound · 15% of 240 | conversion / arithmetic | exact solvers | answers |

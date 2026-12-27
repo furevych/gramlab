@@ -1,6 +1,6 @@
 # Projects — a permanent, focused collector that learns relevance
 
-Projects tab → name + seed phrases ("new york real estate - nyc housing - inheritance tax rates 2026 - taxes new york")
+Collect tab → name + seed phrases ("new york real estate - nyc housing - inheritance tax rates 2026 - taxes new york")
 → **start**. While the app runs and the project is on, a background loop takes one step every few seconds:
 
 1. **Find.** Wikipedia search for each seed (later: seed + the heaviest learned terms) → candidates.
@@ -26,7 +26,7 @@ under an answer to add it as a seed. Files: `<data>/projects/<name>/project.json
 CLI-free control via API: `POST /api/projects {"action": "create|start|stop|step|feedback|add_seed|build|list", …}`.
 
 ## Links you insert by hand
-A URL given with a taught fact, or in *My material → Fetch & add*, now teaches three things at once: the page is
+A URL given with a taught fact, or in *Library → Fetch & add*, now teaches three things at once: the page is
 stored and searchable (as before); the question you were asking is remembered → that question reads this page next
 time (and two such questions make a subject rule); and, if you pick a project in the selector next to the URL, the
 page is a labelled example for it — vocabulary learned with full weight, the page kept as a tier-1/2/3 record, and
@@ -55,7 +55,7 @@ rates, so the scoring gate counted them as housing + taxes + New York.
 Everything the system produces itself — `modules/` (collected and uploaded records), `projects/` (collector state),
 `user/` (facts taught in chat, library, feedback, query memory), `modules.json`, `models/summarizer*.pkl` — is
 snapshotted into `gramlab-data\backups\gramlab-data-<date>-<time>[-label].zip`: automatically at each start of the
-collector and every 6 hours while it runs, and on demand (Projects tab → Back up now, or `POST /api/backup
+collector and every 6 hours while it runs, and on demand (Collect tab → Back up now, or `POST /api/backup
 {"action":"create","label":"…"}`). The newest 12 are kept; a label containing `keep` is never pruned. **Restore**
 (button, or `{"action":"restore","name":…}`) snapshots the current state as `-before-restore`, puts the snapshot's
 folders back, rebuilds the module shards from the restored records and remounts them. `{"action":"copy","to":"D:\\"}`

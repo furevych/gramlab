@@ -8,7 +8,7 @@ unit or scale AND a date (year, month + year, quarter, fiscal year), names the m
 
     {"subject", "metric", "value", "unit", "text", "date", "sort", "source", "tier", "sentence"}
 
-Nothing is interpolated or computed; `sort` is a YYYY-MM key for ordering. The app's Charts tab draws these rows, and
+Nothing is interpolated or computed; `sort` is a YYYY-MM key for ordering. The app's Data tab draws these rows, and
 a Dashboard artifact can be fed the same JSON.
 """
 from __future__ import annotations

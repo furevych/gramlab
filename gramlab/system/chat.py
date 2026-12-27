@@ -797,7 +797,7 @@ class Chat:
                 return u, hit, f"{missing}article '{hit['title']}' — passage stating {attr}"
             if u.type in ("aspect", "quantity") and self._title.get(u.subject.lower().strip()) is None and not self.by_name(u.subject, limit=1):
                 # nothing in any shard is titled with the subject: say so instead of drifting to whatever shares a word
-                return u, None, f"no article about '{u.subject}' in this index (add one in My material, or a data module)"
+                return u, None, f"no article about '{u.subject}' in this index (add one in Library)"
             if u.type == "aspect" and self._title.get(u.subject.lower().strip()) is not None:
                 # the article exists but its indexed text says nothing about the aspect: say so, don't drift to a namesake
                 hit = self.by_title(u.subject)

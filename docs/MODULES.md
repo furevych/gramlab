@@ -27,7 +27,7 @@ my-module/
 - **enabled** — switch the module in or out without deleting its shard.
 
 ## Operations
-App → **Data modules** tab: scan a folder (registers + indexes every module in it), then per module: enabled,
+App → **Library** tab → Collections: scan a folder (registers + indexes every module in it), then per module: enabled,
 domain, tier, weight, chunk, rebuild, remove. CLI:
 ```
 python -m gramlab.system.local modules scan E:\research
@@ -47,7 +47,7 @@ questions to the per-domain set). A module written as `title / text` records wit
 numbers: metric – value – unit – date facts are read from such lines directly.
 
 ## Upload from the app
-Data modules → *Upload zip / jsonl*: a zip holding one or several module folders (each with its `.jsonl` and
+Library → Collections → *Upload zip / jsonl*: a zip holding one or several module folders (each with its `.jsonl` and
 `module.json`, exactly as the collector delivers them) or a single `.jsonl`. The file is unpacked under
 `<data>/modules/`, scanned (same checks as a folder scan), indexed and mounted on the running index — no restart.
 Switching a module off/on or changing its tier also takes effect at once. API: `POST /api/modules`

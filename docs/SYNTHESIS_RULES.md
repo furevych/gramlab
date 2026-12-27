@@ -161,9 +161,9 @@ Three things a conversation may change, each behind a gate; nothing is retrained
 - **Sources.** A fact taught with a URL fetches the page (any site; Wikipedia through its API; PDFs through pdftotext),
   stores its readable text in the personal shard with the URL, and checks the fact against it: all content words and
   every number must be on the page → *verified by source*, tier 1. Words there but a different figure → rejected with
-  the reason (confirm stores it as *stated*, tier 3). "My material → Fetch & add" takes any URL the same way.
+  the reason (confirm stores it as *stated*, tier 3). "Library → Fetch & add" takes any URL the same way.
 
-## 11. Summarizing a free text (Analyze text → Summarize a text)
+## 11. Summarizing a free text (Summarize tab)
 
 The trained scorer learned what a Wikipedia lead keeps: first sentence, definitions, numbers. An essay is built the
 other way round — vague opener, evidence in the middle, claim at the end — so a free text is summarized by role:
@@ -218,7 +218,7 @@ compressed with the §11a rules and set into a fixed frame:
 A negated thesis ("does not believe X. Y, that might be") becomes "the danger is not X but Y". Every slot shows its
 source sentence(s) and rules. Evaluation: `scripts/eval_summarizer.py` scores lead-3 / extract / condensed / frames
 against human summaries in `data/essays/essays.jsonl` (3 seed essays, add your own): ROUGE-1 0.34 / 0.40 / 0.40 / 0.44,
-ROUGE-2 0.12 / 0.17 / 0.19 / 0.20. The frames mode is the default for essays in Analyze text → Summarize a text.
+ROUGE-2 0.12 / 0.17 / 0.19 / 0.20. The frames mode is the default for essays in Summarize tab.
 
 ## 14. Trend questions (Dec 6)
 

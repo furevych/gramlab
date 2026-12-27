@@ -17,7 +17,7 @@ ABOUT = ("I'm gramlab, a small research assistant that runs on this computer. I 
 CAN = ("What I'm good at:\n"
        "  • facts with a source — 'what is inflation', 'side effects of metformin'\n"
        "  • comparisons and changes over time — 'RAM vs ROM', 'how has rent in New York changed since 2019'\n"
-       "  • summaries — paste a text under Analyze text\n"
+       "  • summaries — paste a text under Summarize\n"
        "  • arithmetic and units — '78% of 345 + 24', '5 miles in km'\n"
        "My strongest topics are finance, medicine and IT.\n"
        "What I can't do: make images, video or audio, write essays or code, or look at live data (weather, news, prices).")

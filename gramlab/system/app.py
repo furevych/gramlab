@@ -221,6 +221,19 @@ class Handler(BaseHTTPRequestHandler):
                     from .gym import read
                     return self._send(200, {"pairs": read(g.dir / "pairs.jsonl")})
                 return self._send(200, g.status(int(body.get("examples", 6))))
+            if self.path == "/api/datasets":
+                from . import datasets as ds
+                act, d, name = body.get("action", "list"), data_dir(), body.get("name")
+                try:
+                    if act == "query":
+                        return self._send(200, ds.query(d, name, str(body.get("sql", "")), limit=max(1, min(5000, int(body.get("limit", 1000))))))
+                    if act == "csv":
+                        return self._send(200, ds.as_csv(d, name, str(body.get("sql", ""))))
+                except ValueError as e:
+                    return self._send(200, {"error": str(e)})
+                if act == "collect":
+                    ds.start(d, [name] if name else list(ds.RECIPES))
+                return self._send(200, {"datasets": ds.listing(d), "folder": str(ds.root(d))})
             if self.path == "/api/scan":
                 from .scan import run as scan_run, fmt as scan_fmt, QUERIES, run_finance, fmt_finance
                 chat, _ = ensure_loaded(None)
@@ -593,7 +606,6 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
 <aside>
  <h1>gramlab <span class="mut" style="font-weight:400">· local</span></h1>
  <div id="sys" class="mut" style="font-size:12px"></div>
- <h2>Components on the board</h2><div id="comps"></div>
  <h2>Chat functions</h2>
  <label class="row"><input type="checkbox" id="o_synth"> synthesize across articles <small>records counted over many articles</small></label>
  <label class="row"><input type="checkbox" id="o_exact" checked> exact solvers <small>math · units · dates · WordNet</small></label>
@@ -608,11 +620,12 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <label class="row">quoted words <small id="v_words">90</small></label><input type="range" id="o_words" min="30" max="300" step="10" value="90">
  <div class="mut" style="font-size:11px;margin:-2px 0 6px">length of the passage quoted in a passage answer</div>
  <label class="row">Analyze-text depth <select id="o_upto" style="margin-left:6px"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select></label>
- <div class="mut" style="font-size:11px;margin:-2px 0 6px">applies to the Analyze text tab only</div>
+ <div class="mut" style="font-size:11px;margin:-2px 0 6px">applies to "Look inside a text" only</div>
+ <div class="mut" style="margin:8px 0 4px">Language parts</div><div id="comps"></div>
  </details>
 </aside>
 <main>
- <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button><button data-t="charts">Charts</button><button data-t="projects">Projects</button><button data-t="gym">Training</button></nav>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="data">Data</button><button data-t="library">Library</button><button data-t="analyze">Summarize</button><button data-t="projects">Collect</button><button data-t="gym">Training</button></nav>
  <section id="chat" class="on">
   <div id="log"></div>
   <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
@@ -626,22 +639,40 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <textarea id="gy_txt" rows="5" style="width:100%" placeholder="what is the normal resting heart rate for adults | 60 to 100"></textarea>
   <div><button id="gy_add">Add</button> <span id="gy_at" class="mut"></span></div>
  </section>
+ <section id="data">
+  <p class="mut">Tables for your own analysis, kept apart from the articles the chat reads. Each one comes from its publisher, with the licence checked. An update replaces the old data only if every check passes.</p>
+  <div><button id="ds_all">Collect or update all</button> <span id="ds_t" class="mut"></span></div>
+  <div id="ds_cards" class="grid" style="margin-top:12px"></div>
+  <div id="ds_room" style="display:none;margin-top:18px">
+   <h3 id="ds_name"></h3><div id="ds_info" class="mut"></div>
+   <div id="ds_tables" style="margin:8px 0"></div>
+   <div id="ds_ex" class="acts"></div>
+   <textarea id="ds_sql" rows="3" style="width:100%;margin-top:8px;font-family:monospace" spellcheck="false" aria-label="query"></textarea>
+   <div><button id="ds_run">Run</button> <button id="ds_csv">Download CSV</button> <span id="ds_qt" class="mut"></span></div>
+   <div id="ds_chart"></div><div id="ds_out" style="overflow:auto;max-height:460px;margin-top:8px"></div>
+  </div>
+  <details id="art_numbers" style="margin-top:22px"><summary><b>Numbers found in articles</b></summary>
+  <p class="mut">Numbers over time, read from sentences in every mounted shard ("US CPI inflation was 3.4% in December 2023", "Nvidia reported revenue of US$60.9 billion in fiscal 2024"). One line per subject × metric; the table under the chart shows every point with its source and tier. Nothing is interpolated.</p>
+  <div class="ask"><input type="text" id="ch_subjects" placeholder="subjects, comma-separated: Nvidia, AMD, Intel  or  US CPI inflation"><input type="text" id="ch_metric" placeholder="metric (optional): revenue, net income, debt…" size="26"><button id="ch_go">Chart</button></div>
+  <div class="ask"><input type="text" id="pf_subject" placeholder="indicator sheet for: NVIDIA CORP  ·  Hong Kong  ·  United States"><input type="text" id="pf_peers" placeholder="compare with (optional): ADVANCED MICRO DEVICES INC, INTEL CORP" size="40"><button id="pf_go">Indicator sheet</button></div>
+  <div id="ch_out" class="mut"></div>
+  </details>
+ </section>
  <section id="library">
   <p class="mut">Add your own articles. They go into a personal shard searched beside Wikipedia and the domain shards — full text, no retraining. Fetch a Wikipedia article by title or URL, or paste any text.</p>
-  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title, or any URL (article, statistics page, PDF): fetched, cleaned, indexed with its source"><select id="lib_project"><option value="">no project</option></select><button id="lib_fetch">Fetch & add</button></div>
+  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title, or any URL (article, statistics page, PDF): fetched, cleaned, indexed with its source"><select id="lib_project" style="width:170px;flex:none"><option value="">no project</option></select><button id="lib_fetch">Fetch & add</button></div>
   <input type="text" id="lib_title" placeholder="title for pasted text" style="width:100%;margin:6px 0">
   <textarea id="lib_text" rows="8" style="width:100%" placeholder="paste text here"></textarea>
   <div><button id="lib_add">Add pasted text</button></div>
   <h2>In the library</h2><div id="lib_list" class="mut">…</div>
   <h2>Learned from chat</h2><p class="mut">Facts you taught (gate: one sentence, subject named, relation or number with unit/year, supported by a passage or sourced or confirmed) live in the shard <code>bm25_chat</code>, tier 3, and show up in synthesis with their date. Corrections ("this one") are remembered per question; two questions agreeing make a subject rule.</p>
   <div id="learned" class="mut">…</div>
- </section>
- <section id="modules">
+  <h2 style="margin-top:22px">Collections</h2>
   <p class="mut">External data modules: a folder (flash drive, share, project) with documents — .txt/.md (one per file), .jsonl ({"title","text"}), .csv (title,text), .html — and an optional <code>module.json</code> with its options. Scan registers and indexes it into its own shard; switch modules on/off and set how they are read and trusted. The drive can be unplugged afterwards.</p>
   <div class="ask"><input type="text" id="mod_path" placeholder="folder to scan, e.g. E:\research or C:\Users\me\papers"><button id="mod_scan">Scan & index</button></div>
   <div class="ask"><input type="file" id="mod_file" accept=".zip,.jsonl" multiple><button id="mod_upload">Upload zip / jsonl</button><span id="mod_up_status" class="mut"></span></div>
   <p class="mut">Upload: a zip with one or several module folders (each with its .jsonl and module.json, as the collector delivers them) or a single .jsonl. It is unpacked into the data folder, validated by scan, indexed and mounted at once — no restart.</p>
-  <h2>Modules</h2><div id="mod_list" class="mut">…</div>
+<div id="mod_list" class="mut">…</div>
  </section>
  <section id="projects">
   <p class="mut">A project is a topic the system collects on its own while switched on: seed phrases → Wikipedia search → each candidate page is read and judged against the project's vocabulary (seeds + the distinctive words of accepted pages; rejected pages count against) → accepted pages become a data module shard (tier 2 Wikipedia, 1 official statistics/government, 3 other) → the article's links and its references on allowed domains join the queue → the learned terms become new searches. One request per domain per 10 s, robots.txt honoured, only allowed domains. 👍/👎 on a page moves what it learns; right-click a path link to send it here as a seed.</p>
@@ -655,23 +686,17 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <div class="row"><input type="text" id="bk_label" placeholder="label (optional)" size="16"> <button id="bk_create">Back up now</button> <input type="text" id="bk_to" placeholder="copy newest to folder, e.g. D:\" size="22"> <button id="bk_copy">Copy</button></div>
   <div id="bk_list" class="mut"></div>
  </section>
- <section id="charts">
-  <p class="mut">Numbers over time, read from sentences in every mounted shard ("US CPI inflation was 3.4% in December 2023", "Nvidia reported revenue of US$60.9 billion in fiscal 2024"). One line per subject × metric; the table under the chart shows every point with its source and tier. Nothing is interpolated.</p>
-  <div class="ask"><input type="text" id="ch_subjects" placeholder="subjects, comma-separated: Nvidia, AMD, Intel  or  US CPI inflation"><input type="text" id="ch_metric" placeholder="metric (optional): revenue, net income, debt…" size="26"><button id="ch_go">Chart</button></div>
-  <div class="ask"><input type="text" id="pf_subject" placeholder="indicator sheet for: NVIDIA CORP  ·  Hong Kong  ·  United States"><input type="text" id="pf_peers" placeholder="compare with (optional): ADVANCED MICRO DEVICES INC, INTEL CORP" size="40"><button id="pf_go">Indicator sheet</button></div>
-  <div id="ch_out" class="mut"></div>
- </section>
  <section id="analyze">
-  <textarea id="txt" rows="8" placeholder="paste a paragraph, an abstract, a chapter…"></textarea>
-  <div style="margin:8px 0"><button id="run">Run board</button> <span id="an_t" class="mut"></span></div>
-  <div id="an_out" class="grid"></div>
-  <h3 style="margin-top:22px">Summarize a text</h3>
   <div class="mut" style="margin-bottom:6px">Upload a .txt/.md or paste below. The extract is by role — <b>claim</b> (the most connected sentence with a claim cue), <b>support</b> (specific sentences that share its vocabulary) — and every pick shows its scores.</div>
   <div class="row"><input type="file" id="sm_file" accept=".txt,.md,.text"> <label>mode <select id="sm_mode"><option value="auto" selected>auto (frames for essays)</option><option value="frames">argument frames</option><option value="condensed">condensed</option><option value="extract">extract only</option></select></label> <label>sentences <select id="sm_k"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>7</option></select></label> <button id="sm_run">Summarize</button> <span id="sm_t" class="mut"></span></div>
   <textarea id="sm_txt" rows="7" placeholder="…or paste the text here"></textarea>
   <div id="sm_out"></div>
+  <details style="margin-top:22px"><summary><b>Look inside a text</b> <span class="mut">who did what to whom, entities, sentence structure</span></summary>
+  <textarea id="txt" rows="8" placeholder="paste a paragraph, an abstract, a chapter…"></textarea>
+  <div style="margin:8px 0"><button id="run">Analyze</button> <span id="an_t" class="mut"></span></div>
+  <div id="an_out" class="grid"></div>
+  </details>
  </section>
- <section id="board"><div id="board_out"></div></section>
 </main>
 <script>
 const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
@@ -689,8 +714,7 @@ $('#o_cand').oninput=e=>$('#v_cand').textContent=e.target.value;$('#o_words').on
 async function status(){const s=await (await fetch('/api/status')).json();COMPS=s.components;
  $('#sys').innerHTML=`data: <code>${esc(s.data_dir)}</code><br>models ${s.models?'✓':'✗'} · index ${s.index?'✓ '+s.index_size.toLocaleString()+' passages':'✗'} · WordNet ${s.wordnet?'✓':'✗'} · writer ${s.writer?esc(s.writer):'off'}`;
  if(s.torch||s.writer){$('#row_writer').style.display='';$('#o_wmodel').style.display='';}
- $('#comps').innerHTML=s.components.map(c=>`<label class="row"><input type="checkbox" id="c_${c.name}" ${c.name==='writer'?'':'checked'}> ${c.name}<small title="${esc(c.benchmark)}">${esc(c.value??'')}</small></label>`).join('');
- $('#board_out').innerHTML=`<table><tr><th>component</th><th>version</th><th>reads → writes</th><th>benchmark</th><th>value</th><th>date</th></tr>`+s.components.map(c=>`<tr><td>${c.name}</td><td>${esc(c.version)}</td><td>${esc(c.reads.join(','))||'-'} → ${esc(c.writes)}</td><td>${esc(c.benchmark)}</td><td>${esc(c.value??'')}</td><td>${esc(c.date)}</td></tr>`).join('')+'</table>'}
+ $('#comps').innerHTML=s.components.map(c=>`<label class="row"><input type="checkbox" id="c_${c.name}" ${c.name==='writer'?'':'checked'}> ${c.name}<small title="${esc(c.benchmark)}">${esc(c.value??'')}</small></label>`).join('');}
 function add(cls,html){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
 async function post(u,b){return await (await fetch(u,{method:'POST',body:JSON.stringify(b||{})})).json()}
 async function modList(reg){try{const r=reg||await post('/api/modules',{action:'list'});const M=r.modules||{};const names=Object.keys(M);
@@ -772,7 +796,7 @@ async function pjList(){ bkList();try{const r=await post('/api/projects',{action
   <details><summary class="mut">log</summary><pre style="font-size:11px">${esc(p.log.join('\n'))}</pre></details></div>`).join('');
  $('#pj_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{const n=b.closest('.pj').dataset.n;const a=b.dataset.a;
   if(a==='ask'){document.querySelector('nav button[data-t="chat"]').click();$('#q').value='tell me about '+b.dataset.q;ask();return;}
-  if(a==='sheet'){document.querySelector('nav button[data-t="charts"]').click();$('#pf_subject').value=n;profileSheet();return;}
+  if(a==='sheet'){document.querySelector('nav button[data-t="data"]').click();$('#art_numbers').open=true;$('#pf_subject').value=n;profileSheet();return;}
   if(a==='up'||a==='down'){await post('/api/projects',{action:'feedback',name:n,url:b.dataset.u,good:a==='up'});}
   else{b.textContent='…';await post('/api/projects',{action:a,name:n});}
   pjList();});}catch(e){$('#pj_list').textContent=String(e);}}
@@ -801,12 +825,12 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
  w.innerHTML=h;
  (async()=>{try{const pr=await post('/api/projects',{action:'list'});const sel=w.querySelector('.fbp');if(sel)(pr.projects||[]).forEach(p=>{const o=document.createElement('option');o.value=p.name;o.textContent='→ project '+p.name;sel.appendChild(o);});}catch(e){}})();
  w.querySelectorAll('.path .pill').forEach(el=>{el.onclick=()=>{const t=el.dataset.q;$('#q').value=(/ of /.test(t)?'what is the '+t:'tell me about '+t);ask();};
-  el.oncontextmenu=async ev=>{ev.preventDefault();const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){alert('create a project first (Projects tab)');return;}const n=P.length===1?P[0].name:prompt('add “'+el.dataset.q+'” as a seed to which project? '+P.map(p=>p.name).join(', '),P[0].name);if(!n)return;await post('/api/projects',{action:'add_seed',name:n,seed:el.dataset.q});el.title='seed added to '+n;el.style.outline='1px solid var(--acc)';};});
+  el.oncontextmenu=async ev=>{ev.preventDefault();const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){alert('create a project first (Collect tab)');return;}const n=P.length===1?P[0].name:prompt('add “'+el.dataset.q+'” as a seed to which project? '+P.map(p=>p.name).join(', '),P[0].name);if(!n)return;await post('/api/projects',{action:'add_seed',name:n,seed:el.dataset.q});el.title='seed added to '+n;el.style.outline='1px solid var(--acc)';};});
  w.querySelectorAll('.path .pu').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_up',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling.style.textDecoration='none';el.previousElementSibling.classList.remove('off');el.previousElementSibling.classList.add('on');el.remove();});
  w.querySelectorAll('.path .pd').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_down',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling&&el.previousElementSibling.classList&&el.previousElementSibling.classList.contains('pill')?el.previousElementSibling.remove():null;el.textContent='hidden';el.disabled=true;});
  w.querySelectorAll('.acts button').forEach(el=>el.onclick=async()=>{const a=r.actions[+el.dataset.i];
-  if(a.kind==='chart'){document.querySelector('nav button[data-t="charts"]').click();$('#ch_subjects').value=a.subject;$('#ch_metric').value=a.metric||'';chart();}
-  else if(a.kind==='profile'){document.querySelector('nav button[data-t="charts"]').click();$('#pf_subject').value=a.subject;$('#pf_peers').value='';profileSheet();}
+  if(a.kind==='chart'){document.querySelector('nav button[data-t="data"]').click();$('#art_numbers').open=true;$('#ch_subjects').value=a.subject;$('#ch_metric').value=a.metric||'';chart();}
+  else if(a.kind==='profile'){document.querySelector('nav button[data-t="data"]').click();$('#art_numbers').open=true;$('#pf_subject').value=a.subject;$('#pf_peers').value='';profileSheet();}
   else if(a.kind==='inspect'){const ww=add('',`<span class="mut">inspecting ${esc(a.subject)} as ${esc(a.frame)}…</span>`);const rr=await post('/api/inspect',{frame:a.frame,subject:a.subject});ww.innerHTML=`<div class="tag"><b>${esc(a.frame)} inspection</b> · ${esc(a.subject)}</div>`+esc(rr.text||rr.error||'');}
   else if(a.kind==='synth'){$('#o_synth').checked=true;$('#q').value='what is '+a.subject;ask();}
   else if(a.kind==='summarize'){const ww=add('',`<span class="mut">summarizing ${esc(a.subject)}…</span>`);const rr=await post('/api/summarize',{subject:a.subject,question:q});ww.innerHTML=`<div class="tag"><b>summary</b> · ${esc(rr.subject||a.subject)} · ${rr.read} passages · ${esc(rr.scorer)} scorer</div>`+(rr.items||[]).map(it=>`<div>${esc(it.sentence)} <small class="mut">[${esc(it.title)} · ${it.score}: ${esc(it.why)}]</small></div>`).join('');}});
@@ -816,7 +840,7 @@ async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';
   if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();body.project=w.querySelector('.fbp').value;if(!body.text)return;}
   let rr=await post('/api/feedback',body);const out=w.querySelector('.fbr');
   if(k==='fact'&&rr.ok===false&&rr.reasons&&rr.reasons.some(x=>x.includes('confirm'))&&confirm('Not supported by any indexed passage. Save it as a fact you state yourself (tier 3)?\n'+rr.reasons.join('\n'))){body.confirm=true;rr=await post('/api/feedback',body);}
-  if(k==='fact'){const msg=rr.error?rr.error:((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored in My material: “${rr.page.title}” (${rr.page.words} words)${rr.page.remembered?' · this question will read it next time':''}${rr.page.project?' · project learned '+(rr.page.project.learned||[]).slice(0,5).join(', ')+' (+'+(rr.page.project.candidates||0)+' candidates)':''} · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; ')));add('',`<div class="tag"><b>teach</b></div>${esc(msg)}`);}
+  if(k==='fact'){const msg=rr.error?rr.error:((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored in Library: “${rr.page.title}” (${rr.page.words} words)${rr.page.remembered?' · this question will read it next time':''}${rr.page.project?' · project learned '+(rr.page.project.learned||[]).slice(0,5).join(', ')+' (+'+(rr.page.project.candidates||0)+' candidates)':''} · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; ')));add('',`<div class="tag"><b>teach</b></div>${esc(msg)}`);}
   out.textContent=rr.error?rr.error:(k==='fact'?((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored: “${rr.page.title}” (${rr.page.words} words) · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; '))):(k==='pick'?`will answer this question from “${body.title}”`+(rr.learned&&rr.learned.subject_rule?` — and “${rr.learned.subject_rule[0]}” now means it everywhere`:''):'noted'));});}
 $('#send').onclick=ask;$('#q').onkeydown=e=>{if(e.key==='Enter')ask()};
 $('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
@@ -840,6 +864,39 @@ async function gym(act){const s=await post('/api/gym',{action:act||'status'});if
  $('#gy_out').innerHTML=h}
 $('#gy_go').onclick=()=>gym('start');$('#gy_stop').onclick=()=>gym('stop');$('#gy_ref').onclick=()=>gym();document.querySelector('nav button[data-t=gym]').addEventListener('click',()=>gym());
 $('#gy_add').onclick=async()=>{const items=$('#gy_txt').value.split('\n').map(l=>l.split('|')).filter(x=>x.length>1).map(x=>({question:x[0].trim(),answer:x.slice(1).map(y=>y.trim())}));const r=await post('/api/gym',{action:'import',items});$('#gy_at').textContent=r.error||`${r.added} added`;if(r.added)$('#gy_txt').value='';};
+let DS=[],DSN='',DSW=0;
+const dsize=b=>b>1048576?(b/1048576).toFixed(0)+' MB':Math.ceil(b/1024)+' KB';
+async function dsList(r){r=r&&r.datasets?r:await post('/api/datasets');if(!r.datasets){$('#ds_t').textContent=r.error||'';return}DS=r.datasets;$('#ds_t').textContent='saved in '+r.folder;
+ $('#ds_cards').innerHTML=DS.map(d=>{const j=d.job,busy=j&&(j.state==='running'||j.state==='waiting');const n=(d.tables||[]).reduce((a,t)=>a+(t.rows||0),0);
+  return `<div class="card"><h3>${esc(d.title)} <span class="pill">${esc(d.topic||'')}</span></h3>${esc(d.about)}<div class="mut" style="font-size:12px;margin-top:6px">${d.ready?`${n.toLocaleString()} rows · ${dsize(d.bytes)} · collected ${esc((d.collected||'').slice(0,10))}<br>`:'not collected yet<br>'}${esc(d.source)} · ${esc(d.licence)}</div>${j&&j.state!=='done'?`<div class="${j.state==='failed'?'dir-reversed':'mut'}" style="margin-top:4px">${esc(j.message)}</div>`:''}<div style="margin-top:8px">${d.ready?`<button data-o="${esc(d.name)}">Open</button> `:''}${d.can_update&&!busy?`<button data-u="${esc(d.name)}">${d.ready?'Update':'Collect'}</button>`:''}</div></div>`}).join('');
+ $('#ds_cards').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>dsOpen(b.dataset.o));
+ $('#ds_cards').querySelectorAll('[data-u]').forEach(b=>b.onclick=async()=>dsList(await post('/api/datasets',{action:'collect',name:b.dataset.u})));
+ clearTimeout(DSW);if(DS.some(d=>d.job&&(d.job.state==='running'||d.job.state==='waiting')))DSW=setTimeout(dsList,3000)}
+function dsOpen(n){const d=DS.find(x=>x.name===n);if(!d)return;DSN=n;$('#ds_room').style.display='';$('#ds_name').textContent=d.title;
+ $('#ds_info').innerHTML=`${esc(d.version||'')}${d.notes?' · '+esc(d.notes):''} · <a href="${esc(d.source_url)}" target="_blank" rel="noopener" style="color:var(--acc)">source</a> · <a href="${esc(d.licence_url)}" target="_blank" rel="noopener" style="color:var(--acc)">licence</a>`+((d.checks||[]).length?`<details><summary>${d.checks.length} checks passed</summary>${d.checks.map(c=>`<div>✓ ${esc(c.check)}${c.detail?` <small>${esc(c.detail)}</small>`:''}</div>`).join('')}</details>`:'');
+ $('#ds_tables').innerHTML=(d.tables||[]).map(t=>`<div style="margin:4px 0"><button data-tb="${esc(t.name)}">${esc(t.name)}</button> <span class="mut">${t.rows!=null?t.rows.toLocaleString()+' rows · ':'ready-made view · '}${esc(t.columns.join(', '))}${(d.table_notes||{})[t.name]?'<br><small>'+esc(d.table_notes[t.name])+'</small>':''}</span></div>`).join('');
+ $('#ds_tables').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('#ds_sql').value=`SELECT * FROM ${b.dataset.tb} LIMIT 100`;dsRun()});
+ $('#ds_ex').innerHTML=(d.examples||[]).length?'try: '+d.examples.map((e,i)=>`<button data-e="${i}">${esc(e.title)}</button>`).join(' '):'';
+ $('#ds_ex').querySelectorAll('button').forEach(b=>b.onclick=()=>{$('#ds_sql').value=d.examples[+b.dataset.e].sql;dsRun()});
+ $('#ds_sql').value='';$('#ds_out').innerHTML='';$('#ds_chart').innerHTML='';$('#ds_qt').textContent='';$('#ds_name').scrollIntoView({behavior:'smooth'})}
+async function dsRun(){$('#ds_qt').textContent='…';const r=await post('/api/datasets',{action:'query',name:DSN,sql:$('#ds_sql').value});$('#ds_chart').innerHTML='';$('#ds_out').innerHTML='';
+ if(r.error){$('#ds_qt').textContent=r.error;return}$('#ds_qt').textContent=`${r.rows.length.toLocaleString()} rows${r.more?' shown, there are more (Download CSV gets all)':''} · ${r.seconds}s`;
+ $('#ds_chart').innerHTML=dsChart(r);
+ $('#ds_out').innerHTML=`<table><tr>${r.columns.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>${r.rows.slice(0,500).map(x=>`<tr>${x.map(v=>`<td>${v==null?'<span class="mut">–</span>':esc(typeof v==='number'&&Math.abs(v)>=10000?v.toLocaleString():v)}</td>`).join('')}</tr>`).join('')}</table>`}
+function dsChart(r){const R=r.rows;if(R.length<2||r.columns.length!==2||!R.every(x=>x[0]!=null&&(x[1]==null||typeof x[1]==='number')))return '';
+ const P=R.filter(x=>x[1]!=null),v=P.map(x=>x[1]);if(P.length<2)return '';const f=n=>Math.abs(n)>=1e4?Number(n.toPrecision(3)).toLocaleString():String(+n.toFixed(2));
+ const isT=P.every(x=>/^\d{4}(-\d\d(-\d\d)?)?$/.test(String(x[0])))&&P.every((x,i)=>!i||String(x[0])>=String(P[i-1][0]));
+ if(isT){const W=760,H=240,L=70,B=24,T=12,t=x=>{const a=String(x).split('-');return +a[0]+((+a[1]||1)-1)/12+((+a[2]||1)-1)/372},t0=t(P[0][0]),t1=t(P[P.length-1][0]);let lo=Math.min(...v),hi=Math.max(...v);if(lo>0&&lo<hi*0.5)lo=0;if(hi===lo)hi=lo+1;
+  const X=x=>L+(W-L-14)*(t(x)-t0)/((t1-t0)||1),Y=y=>T+(H-T-B)*(1-(y-lo)/(hi-lo));let g='';for(let i=0;i<=4;i++){const y=lo+(hi-lo)*i/4;g+=`<line x1="${L}" x2="${W-14}" y1="${Y(y)}" y2="${Y(y)}" stroke="var(--line)"/><text x="${L-8}" y="${Y(y)+4}" text-anchor="end" fill="var(--mut)" font-size="11">${f(y)}</text>`}
+  const step=Math.max(1,Math.ceil(P.length/7));P.forEach((p,i)=>{if(i%step===0)g+=`<text x="${X(p[0])}" y="${H-6}" text-anchor="middle" fill="var(--mut)" font-size="11">${esc(String(p[0]).slice(0,7))}</text>`});
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:860px;margin-top:10px" role="img" aria-label="${esc(r.columns[1])} over time">${g}<path fill="none" stroke="var(--acc)" stroke-width="2" d="${P.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('')}"/>${P.length<=400?P.map(p=>`<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="${P.length>60?4:3}" fill="${P.length>60?'transparent':'var(--acc)'}"><title>${esc(p[0])}: ${f(p[1])}</title></circle>`).join(''):''}</svg>`}
+ if(P.length>40||v.some(x=>x<0))return '';const m=Math.max(...v)||1;
+ return `<div style="max-width:860px;margin-top:10px">${P.map(p=>`<div style="display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12px"><span style="width:240px;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(p[0])}">${esc(p[0])}</span><span style="flex:1"><span style="display:block;height:12px;border-radius:0 3px 3px 0;background:var(--acc);width:${Math.max(0.3,100*p[1]/m)}%"></span></span><span style="width:80px" class="mut">${f(p[1])}</span></div>`).join('')}</div>`}
+$('#ds_run').onclick=dsRun;$('#ds_sql').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))dsRun()};
+$('#ds_csv').onclick=async()=>{if(!$('#ds_sql').value.trim())return;$('#ds_qt').textContent='preparing…';const r=await post('/api/datasets',{action:'csv',name:DSN,sql:$('#ds_sql').value.replace(/\s+LIMIT 100\s*$/,'')});if(r.error){$('#ds_qt').textContent=r.error;return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+r.csv],{type:'text/csv'}));a.download=DSN+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);$('#ds_qt').textContent=`${r.rows.toLocaleString()} rows saved${r.more?' (cut at one million)':''}`};
+$('#ds_all').onclick=async()=>dsList(await post('/api/datasets',{action:'collect'}));
+document.querySelector('nav button[data-t=data]').addEventListener('click',()=>dsList());
 status();
 </script></body></html>"""
 
