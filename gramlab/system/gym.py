@@ -80,7 +80,7 @@ class Gym(threading.Thread):
             a = chat.ask(q, **ASK)
         except Exception as e:
             return {"grade": "crash", "note": f"{type(e).__name__}: {e}"[:160], "title": "", "text": "", "sec": round(time.time() - t0, 2)}
-        row = {"title": str(a.title), "text": a.text[:240], "sec": round(time.time() - t0, 2)}
+        row = {"title": str(a.title), "text": a.text[:240], "why": str(a.why)[:160], "sec": round(time.time() - t0, 2)}
         row["unsure"] = a.kind == "none" or str(a.why).startswith("weak fit")
         if has_answer(a.text, ans):
             return {**row, "grade": "right"}

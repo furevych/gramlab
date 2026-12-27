@@ -939,7 +939,7 @@ class Chat:
             a = said if said is not None else (dialogue.respond(self, q) if q != asked else None)
             if a is None:
                 a = self._ask(q, **kw)
-                note = dialogue.weak_fit(self, q, a) if talk and not str(a.why).startswith(("weak fit", "best sentence")) else ""
+                note = dialogue.weak_fit(self, q, a) if talk and not str(a.why).startswith("weak fit") else ""
                 if note:
                     a.text = f"{note}\n\n{a.text}"; a.why = "weak fit; " + (a.why or "")
             if q != asked:
@@ -1097,9 +1097,16 @@ class Chat:
             return None
         score, sent, src = got[0]
         ans = Answer(f"{sent}", "passage", u.type, clean_title(str(src["title"])), f"best sentence of {len(pool)} passages (score {score:.2f}, looking for: {pick.wants(q) or 'a statement'})")
-        if score < self.READER_FLOOR:
+        # doubt is shown when a third of the question is never mentioned, or the kind of thing asked for (a date, a
+        # person, a number …) is not in the sentence
+        from .dialogue import missing_words, content
+        want = pick.wants(q)
+        lost = missing_words(q, f"{ans.title} {sent}")
+        absent = bool(want) and pick.shape(want, sent, {w.strip("'’.") for w in re.findall(r"[a-z0-9'’.-]+", q.lower())}) < 0.5
+        if score < self.READER_FLOOR or absent or len(lost) >= 0.34 * max(1, len(content(q))):
             ans.why = "weak fit; " + ans.why
-            ans.text = f"I'm not sure about this one. The closest I found:\n\n{sent}"
+            about = f" It says nothing about {', '.join(f'“{w}”' for w in lost[:3])}." if lost else ""
+            ans.text = f"I'm not sure about this one.{about} The closest I found:\n\n{sent}"
         try:
             if self.opts.get("enrich"):
                 ans.path = self.concept_path(ans.title); ans.actions = self.actions(ans.title)

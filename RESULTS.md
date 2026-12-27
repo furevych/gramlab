@@ -1629,3 +1629,12 @@ the collector's list mode reads a fixed list in full: `world-basics` = Wikipedia
 extended by the gym whenever the right article was opened but its stored text lacked the answer.
 On 282 saved mistakes (small pool, easier than the real index): first sentence 19%/25% → best sentence 45%/42%
 (development half / check half). The held-out score decides whether it is kept.
+
+Held-out after the sentence reader + 3 textbook modules (rev 5f4744f): right 13.3% (was 12.2%; within noise, 4 questions
+of 400), confidently wrong 72% (was 31%) — a REGRESSION: reader answers skipped the doubt check. Restored and widened:
+doubt when a third of the question is not mentioned or the asked kind (date, person, number…) is absent.
+Reading: choosing the sentence helps only when the right article is among the candidates; it usually is not. The next
+lever is article choice (reranker trained on the saved pairs).
+Sources checked for the thin modules: added d2l.ai (CC BY-SA 4.0), Open Data Structures (CC BY 2.5 CA), WikiPathways
+(CC0). Rejected: OpenStax A&P 2e (CC BY-NC-SA, and its preface forbids use in LLM/generative AI without permission).
+Not reachable for the collector: LMU Human Physiology (403), Hawaii Human Nutrition (certificate error) — not bypassed.
