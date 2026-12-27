@@ -1070,11 +1070,18 @@ class Chat:
         from . import pick
         why = str(why or "")
         stated = "passage stating" in why or "the sentence with" in why or "office article" in why or "procedure — '" in why or why.startswith("learned")
-        own_def = u.type in ("identity", "definition") and u.subject and "no article titled" not in why and "no fit" not in why
+        own_def = u.type in ("identity", "definition") and u.subject and "no article titled" not in why and "no fit" not in why and not (getattr(self, "picker", None) is not None and ("sense by context" in why or "most prominent" in why))
         if u.type in ("instances", "pathway", "distance", "exact") or stated or own_def or "events" in str((u.extra or {}).get("attribute")):
             return None
         if getattr(self, "_idf", None) is None or self._idf[0] is not self.index:
             self._idf = (self.index, pick.Idf(self.index))
+        if getattr(self, "picker", None) is not None and self.opts.get("picker", True):
+            try:
+                ans = self.read_picked(q, u, p)
+                if ans is not None:
+                    return ans
+            except Exception as e:                      # the picker is a help, never a reason to fail
+                print(f"[picker] {type(e).__name__}: {e}", flush=True)
         pool, seen = [], set()
         def add(x, prior):
             key = (str(x.get("title", "")), x.get("text", "")[:80])
@@ -1104,6 +1111,51 @@ class Chat:
         lost = missing_words(q, f"{ans.title} {sent}")
         absent = bool(want) and pick.shape(want, sent, {w.strip("'’.") for w in re.findall(r"[a-z0-9'’.-]+", q.lower())}) < 0.5
         if score < self.READER_FLOOR or absent or len(lost) >= 0.34 * max(1, len(content(q))):
+            ans.why = "weak fit; " + ans.why
+            about = f" It says nothing about {', '.join(f'“{w}”' for w in lost[:3])}." if lost else ""
+            ans.text = f"I'm not sure about this one.{about} The closest I found:\n\n{sent}"
+        try:
+            if self.opts.get("enrich"):
+                ans.path = self.concept_path(ans.title); ans.actions = self.actions(ans.title)
+        except Exception:
+            pass
+        return ans
+
+    SURE = 4.0                   # picker score of a sentence from which it is stated without a warning (docs/PICKER.md)
+
+    def read_picked(self, q, u, p):
+        """The trained picker (rerank.py) chooses: first the three best of the ~20 passages found, then the sentence."""
+        from . import pick
+        from .dialogue import missing_words, content
+        pool, seen = [], set()
+        def add(x):
+            text = re.sub(r"\s+", " ", x.get("text", "")).strip()[:700]; title = clean_title(str(x.get("title", ""))); key = (title, text[:120])
+            if text and key not in seen:
+                seen.add(key); pool.append(dict(x, title=title, text=text))
+        for sc, j in self.index.search(q, k=40):
+            x = self.index.passage(j); x["index"] = j; add(x)
+            if len(pool) == 20:
+                break
+        if p is not None and p.get("text"):
+            add(p)
+        # the article named in the question may hold the answer further down: its few closest passages come along
+        for t in [str(self.index.titles[self._title[n.lower().strip()]]) for n in (u.subject, u.patient) if n and self._title.get(n.lower().strip()) is not None][:2]:
+            arts = self.article_passages(t, limit=200)
+            for _, _, x in (pick.best(q, arts, self._idf[1], top=6) if len(arts) > 6 else [(0, "", y) for y in arts]):
+                add(x)
+        if not pool:
+            return None
+        s = self.picker.scores(q, [(x["title"], x["text"]) for x in pool]); order = sorted(range(len(pool)), key=lambda i: -s[i])[:3]
+        want = pick.wants(q); qw = {w.strip("'’.") for w in re.findall(r"[a-z0-9'’.-]+", q.lower())}; lines = []
+        for i in order:
+            lines += [(pool[i], x, s[i]) for x in pick.sentences(pool[i]["text"]) if len(x.split()) >= 4]
+        if not lines:
+            return None
+        z = self.picker.scores(q, [(x["title"], y) for x, y, _ in lines], batch=16); fit = [pick.shape(want, y, qw) for _, y, _ in lines]
+        j = max(range(len(lines)), key=lambda i: z[i] + 2 * fit[i] + 0.5 * (lines[i][2] - s[order[0]])); src, sent, _ = lines[j]
+        ans = Answer(sent, "passage", u.type, src["title"], f"article picker: best sentence of {len(pool)} passages (score {z[j]:.1f}, looking for: {want or 'a statement'})")
+        lost = missing_words(q, f"{ans.title} {sent}")
+        if z[j] < self.SURE or (want and fit[j] < 0.5) or (z[j] < self.SURE + 1.5 and len(lost) >= 0.34 * max(1, len(content(q)))):
             ans.why = "weak fit; " + ans.why
             about = f" It says nothing about {', '.join(f'“{w}”' for w in lost[:3])}." if lost else ""
             ans.text = f"I'm not sure about this one.{about} The closest I found:\n\n{sent}"

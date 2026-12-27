@@ -70,6 +70,8 @@ def ensure_loaded(writer=None):
         if STATE["chat"] is None or (writer and writer != STATE["writer_name"]):
             STATE["chat"], STATE["system"] = load(writer=writer or None)
             STATE["writer_name"] = writer or None
+            from . import rerank
+            STATE["chat"].picker = rerank.load(data_dir()); print(f"article picker: {'on' if STATE['chat'].picker else 'not installed'}", flush=True)
             bm = getattr(STATE["chat"], "bm25", None)
             if bm is not None and hasattr(bm, "warm"):
                 print("warming the title index (about a minute for full Wikipedia)...", flush=True)
@@ -94,7 +96,7 @@ def status_payload():
             comps.append({"name": c.name, "version": c.version, "reads": list(c.reads), "writes": c.writes,
                           "benchmark": c.benchmark_name, "value": c.benchmark_value, "date": c.benchmark_date})
     return {"data_dir": str(d), "models": system is not None, "index": chat.index is not None,
-            "index_size": len(chat.index) if chat.index else 0, "retriever": type(chat.index).__name__ if chat.index else None, "wordnet": chat.wn is not None,
+            "index_size": len(chat.index) if chat.index else 0, "retriever": type(chat.index).__name__ if chat.index else None, "wordnet": chat.wn is not None, "picker": getattr(chat, "picker", None) is not None,
             "writer": STATE["writer_name"], "torch": _has("torch"), "components": comps, "opts": chat.opts}
 
 
@@ -712,7 +714,7 @@ $('#sm_run').onclick=async()=>{const t=$('#sm_txt').value.trim();if(!t)return;$(
  <div class="mut" style="margin-top:6px">keywords: ${(r.keywords||[]).map(esc).join(', ')}<br>${esc(r.why)}</div></div>`;};
 $('#o_cand').oninput=e=>$('#v_cand').textContent=e.target.value;$('#o_words').oninput=e=>$('#v_words').textContent=e.target.value;
 async function status(){const s=await (await fetch('/api/status')).json();COMPS=s.components;
- $('#sys').innerHTML=`data: <code>${esc(s.data_dir)}</code><br>models ${s.models?'✓':'✗'} · index ${s.index?'✓ '+s.index_size.toLocaleString()+' passages':'✗'} · WordNet ${s.wordnet?'✓':'✗'} · writer ${s.writer?esc(s.writer):'off'}`;
+ $('#sys').innerHTML=`data: <code>${esc(s.data_dir)}</code><br>models ${s.models?'✓':'✗'} · index ${s.index?'✓ '+s.index_size.toLocaleString()+' passages':'✗'} · WordNet ${s.wordnet?'✓':'✗'} · picker ${s.picker?'✓':'✗'} · writer ${s.writer?esc(s.writer):'off'}`;
  if(s.torch||s.writer){$('#row_writer').style.display='';$('#o_wmodel').style.display='';}
  $('#comps').innerHTML=s.components.map(c=>`<label class="row"><input type="checkbox" id="c_${c.name}" ${c.name==='writer'?'':'checked'}> ${c.name}<small title="${esc(c.benchmark)}">${esc(c.value??'')}</small></label>`).join('');}
 function add(cls,html){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
