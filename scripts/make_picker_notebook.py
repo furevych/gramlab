@@ -88,6 +88,11 @@ tok = AutoTokenizer.from_pretrained(MODEL)
 model = AutoModelForSequenceClassification.from_pretrained(MODEL, num_labels=1).to(device)
 passage = lambda c: f"{c['title']}. {c['text']}"
 
+sample_ids = [i for r in test[:50] for c in r["candidates"][:3] for i in tok(passage(c), truncation=True, max_length=MAX_LEN)["input_ids"]]
+unknown = sum(i == tok.unk_token_id for i in sample_ids) / max(1, len(sample_ids))
+print(f"words the model cannot read: {unknown:.1%}")
+assert unknown < 0.05, "the tokenizer did not load correctly"
+
 def encode(questions, passages):
     return tok(questions, passages, truncation="only_second", max_length=MAX_LEN, padding=True, return_tensors="pt")
 
