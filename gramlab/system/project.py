@@ -756,6 +756,7 @@ class Project:
         return n
 
     # ------------------------------------------------------------------ list mode: a fixed reading list, in full
+    COMBOS_PER_TURN = 10         # wider searches per turn when a topic has run out of candidates
     PER_TURN = 8                 # articles per turn; other projects take theirs in between
     BUILD_AT = (40, 150, 400, 700)
 
@@ -912,13 +913,26 @@ class Project:
                 self.state["sleep_until"] = time.time() + self.state["backoff"]
                 self.log(f"no candidates; waiting {self.state['backoff'] // 60} min before searching again"); self.save()
                 # expand by learned terms: the heaviest learned words combined with each seed
+                # (a few per turn, continuing where the last turn stopped: 50 seeds × 6 words at once held the other
+                # projects up for 23 minutes)
                 terms = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:6]
-                for s in self.state["seeds"]:
-                    for w, _ in terms:
-                        try:
-                            self.push(self.wiki_search(f"{s} {w}", 5))
-                        except Exception:
-                            pass
+                combos = [f"{s} {w}" for s in self.state["seeds"] for w, _ in terms]
+                at, t0, found = int(self.state.get("combo_at", 0)), time.time(), 0
+                for q in range(min(self.COMBOS_PER_TURN, len(combos))):
+                    if time.time() - t0 > 60:
+                        break
+                    try:
+                        found += self.push(self.wiki_search(combos[at % len(combos)], 5)) or 0
+                    except Project.Cooling:
+                        break
+                    except Exception:
+                        pass
+                    at += 1
+                self.state["combo_at"] = at % max(1, len(combos))
+                if found:                                  # something to read: no reason to keep waiting
+                    self.state["sleep_until"] = 0; self.state["backoff"] = 60
+                    self.log(f"wider search: {found} new candidates")
+                self.save()
             return {"seeded": True}
         url = it["url"]
         if Project.cooling_until(url) > time.time():
