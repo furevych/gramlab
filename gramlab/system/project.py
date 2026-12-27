@@ -20,6 +20,7 @@ statistics, government, central-bank and regulator sites by default — add your
 from __future__ import annotations
 
 import json
+import socket
 import os
 import math
 import re
@@ -59,6 +60,15 @@ def words(text: str):
 
 def domain_of(url: str) -> str:
     return urllib.parse.urlparse(url).netloc.lower().split(":")[0]
+
+
+def online() -> bool:
+    """Does the connection itself work? (tells a dead site from a sleeping network)"""
+    try:
+        socket.create_connection(("en.wikipedia.org", 443), timeout=6).close()
+        return True
+    except OSError:
+        return False
 
 
 def allowed(url: str, domains) -> bool:
@@ -206,6 +216,11 @@ class Project:
                 for it in new:
                     f.write(json.dumps(it, ensure_ascii=False) + "\n")
         return len(new)
+
+    def push_back(self, it):
+        """Return a page to the queue as it is, with its counters (push() would treat it as a new candidate)."""
+        with open(self.frontier_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(it, ensure_ascii=False) + "\n")
 
     def pop(self):
         fr = self.frontier()
@@ -946,6 +961,17 @@ class Project:
         except Exception as e:
             msg = str(e)
             if any(k in msg for k in ("getaddrinfo failed", "Name or service not known", "timed out", "Connection refused", "Connection reset", "Network is unreachable", "Temporary failure", "EOF occurred", "RemoteDisconnected")):
+                if online():
+                    # the connection works, so it is this address: three tries, then let it go (a site that no longer
+                    # exists stood first in the queue and was retried for hours)
+                    it = dict(it, net_tries=int(it.get("net_tries", 0)) + 1)
+                    if it["net_tries"] >= 3:
+                        self.mark_visited(url, "gone: site not reachable", it.get("score", 0), it.get("title", ""))
+                        self.log(f"skip {url[:70]}: site not reachable (3 tries)"); self.save()
+                        return {"url": url, "gone": True}
+                    Project.cool_down(url, 60); self.push_back(it)
+                    self.log(f"{domain_of(url)} does not answer (try {it['net_tries']} of 3)"); self.save()
+                    return {"url": url, "unreachable": True}
                 # the laptop's connection, not the page: keep the page, rest the domain a minute, count nothing
                 Project.cool_down(url, 60)
                 self.push([it]); self.state["sleep_until"] = time.time() + 60
