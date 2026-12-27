@@ -213,6 +213,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(503, {"error": "still loading"})
                 if act in ("start", "stop"):
                     g.switch(act == "start")
+                if act == "export":
+                    g.start_export(); g.switch(True)
                 if act == "import":
                     return self._send(200, {"added": g.add((body.get("items") or [])[:5000])})
                 if act == "pairs":
@@ -831,7 +833,7 @@ $('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
  $('#an_out').innerHTML=h};
 const GN={right:'right',right_article:'right article, wrong sentence',wrong_article:'wrong article (answer is in the index)',no_data:'answer not found in the index',crash:'crash'};
 async function gym(act){const s=await post('/api/gym',{action:act||'status'});if(s.error&&!s.total){$('#gy_t').textContent=s.error;return}
- $('#gy_t').textContent=`${s.on?(s.phase==='measure'?`measuring ${s.measured}/${s.holdout_size}`:'running'):'stopped'} · question ${s.cursor.toLocaleString()} of ${s.total.toLocaleString()} · ${s.sec_per_question}s each · ${s.pairs.toLocaleString()} training pairs saved`+(s.error?' · '+s.error:'');
+ $('#gy_t').textContent=`${s.on?(s.phase==='measure'?`measuring ${s.measured}/${s.holdout_size}`:s.phase==='export'?`preparing training data ${s.export.cursor.toLocaleString()}/10,400`:'running'):'stopped'} · question ${s.cursor.toLocaleString()} of ${s.total.toLocaleString()} · ${s.sec_per_question}s each · ${s.pairs.toLocaleString()} training pairs saved`+(s.error?' · '+s.error:'');
  let h='';if(s.scores.length)h+='<h3>Held-out score per version</h3><table><tr><th>when</th><th>version</th><th>right</th><th>confidently wrong</th><th>conversation</th><th>by topic</th></tr>'+s.scores.slice().reverse().map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.rev)}</td><td>${(100*x.right).toFixed(1)}%</td><td>${(100*x.confidently_wrong).toFixed(1)}%</td><td>${(100*x.dialogue).toFixed(0)}%</td><td>${esc(Object.entries(x.topics).map(([k,v])=>k+' '+(100*v).toFixed(0)+'%').join(', '))}</td></tr>`).join('')+'</table>';
  h+=`<h3>This version so far: ${s.asked.toLocaleString()} questions</h3><table>`+Object.keys(GN).filter(k=>s.grades[k]).map(k=>`<tr><td>${GN[k]}</td><td>${s.grades[k]}</td><td>${(100*s.share[k]).toFixed(1)}%</td></tr>`).join('')+'</table>';
  for(const k in s.examples)if(s.examples[k].length)h+=`<details><summary>${GN[k]||esc(k)} — latest examples</summary>`+s.examples[k].map(e=>`<div style="margin:6px 0"><b>${esc(e.question)}</b> <span class="mut">expected ${esc((e.answer||[]).join(' / '))}</span><br>read “${esc(e.title)}”${e.good_title?`, should be “${esc(e.good_title)}”`:''}${e.note?' · '+esc(e.note):''}</div>`).join('')+'</details>';

@@ -1638,3 +1638,10 @@ lever is article choice (reranker trained on the saved pairs).
 Sources checked for the thin modules: added d2l.ai (CC BY-SA 4.0), Open Data Structures (CC BY 2.5 CA), WikiPathways
 (CC0). Rejected: OpenStax A&P 2e (CC BY-NC-SA, and its preface forbids use in LLM/generative AI without permission).
 Not reachable for the collector: LMU Human Physiology (403), Hawaii Human Nutrition (certificate error) — not bypassed.
+
+Rev 52b335e (doubt check restored): right 13.5%, confidently wrong 43% (31% before the reader, 72% with the bug).
+
+Training data for the article picker: pairs.jsonl was unusable — "take the longer text" scored 93% on it (good passages
+stored at up to 900 characters, bad ones at 240, half of them with the app's own warning). Replaced by the gym's export:
+each question's real top-20 search results, cut alike, labelled by the known answer (candidates.jsonl). Notebook:
+notebooks/gramlab-article-picker.ipynb (split by question, shortcut check, bootstrap range, ONNX export verified).

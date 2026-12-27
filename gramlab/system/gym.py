@@ -172,11 +172,60 @@ class Gym(threading.Thread):
         if self.state["since"] % 10 == 0 or str(it.get("id", "")).startswith("x"):
             self.save()
 
+    # ---- export: training data for the article picker
+    def export_items(self):
+        return [("train", it) for it in self.train] + [("holdout", it) for it in self.hold]
+
+    def export_step(self, n=20):
+        """One question → its real top-20 search results with labels, all cut the same way (so length or wording of the
+        app cannot give the label away). good: contains the known answer and covers the question; a passage with the
+        answer but little of the question is left out as doubtful. Questions without both kinds are only counted."""
+        from .dialogue import missing_words, content
+        st = self.state["export"]; items = self.export_items()
+        if st["cursor"] >= len(items):
+            st["on"] = False; st["done"] = True; self.save(); return
+        split, it = items[st["cursor"]]; st["cursor"] += 1
+        chat = self.get_chat(); q, ans = it["question"], it["answer"]
+        with self.ask_lock:
+            ps = [(sc, chat.index.passage(j)) for sc, j in chat.index.search(q, k=2 * n)]
+        need, cands, seen = max(1, len(content(q))), [], set()
+        for sc, p in ps:
+            text = re.sub(r"\s+", " ", p["text"]).strip()[:700]; title = str(p.get("title", ""))
+            if (title, text[:120]) in seen:
+                continue
+            seen.add((title, text[:120]))
+            label = 0
+            if has_answer(text, ans):
+                if len(missing_words(q, f"{title} {text}")) > need * 0.4:
+                    continue
+                label = 1
+            cands.append({"title": title, "text": text, "label": label, "bm25": round(float(sc), 3)})
+            if len(cands) == n:
+                break
+        st[split] = st.get(split, 0) + 1
+        if any(c["label"] for c in cands) and not all(c["label"] for c in cands):
+            st[split + "_kept"] = st.get(split + "_kept", 0) + 1
+            self.append("candidates.jsonl", {"id": it["id"], "split": split, "topic": it["topic"], "question": q, "answer": it["answer"][:6], "candidates": cands})
+        if st["cursor"] % 25 == 0:
+            self.save()
+
+    def start_export(self):
+        st = self.state.setdefault("export", {"cursor": 0})
+        if st.get("done"):
+            self.state["export"] = st = {"cursor": 0}
+            (self.dir / "candidates.jsonl").unlink(missing_ok=True)
+        st["on"] = True; self.save()
+
     def run(self):
         while True:
             try:
                 if not self.state["on"] or self.get_chat() is None:
                     self.state["phase"] = "idle"; time.sleep(2); continue
+                if (self.state.get("export") or {}).get("on"):    # first the export, then the usual questions
+                    self.state["phase"] = "export"
+                    if self.wait_turn():
+                        self.export_step(); time.sleep(0.02)
+                    continue
                 if self.state.get("measured_rev") != self.rev:
                     self.measure(); continue
                 if self.wait_turn():
@@ -211,7 +260,7 @@ class Gym(threading.Thread):
         by = {}
         for r in rows:
             by.setdefault(r["topic"], Counter())[r["grade"]] += 1
-        return {"on": self.state["on"], "phase": self.state["phase"], "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
+        return {"on": self.state["on"], "phase": self.state["phase"], "export": self.state.get("export"), "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
                 "asked": len(rows), "grades": dict(c), "share": {k: round(v / n, 3) for k, v in c.items()}, "topics": {t: dict(k) for t, k in by.items()},
                 "sec_per_question": round(sum(r.get("sec", 0) for r in rows) / n, 2), "pairs": len(read(self.dir / "pairs.jsonl")), "extra": len(read(self.dir / "extra.jsonl")),
                 "scores": read(self.dir / "scores.jsonl")[-12:], "examples": ex, "error": self.error}
