@@ -328,6 +328,8 @@ class Handler(BaseHTTPRequestHandler):
                             if isinstance(v, str):
                                 v = [x.strip() for x in re.split(r"[,;\n]", v) if x.strip()]
                             pr.state[k] = v
+                    for b in body.get("books") or []:
+                        pr.state["mode"] = "list"; pr.add_book(b["url"], b.get("license", ""), b.get("only", ""))
                     if body.get("list_page") or body.get("titles"):       # a reading list: these articles, whole, no topic gate
                         pr.state["mode"] = "list"
                         if body.get("list_page"):

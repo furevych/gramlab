@@ -671,13 +671,15 @@ class Project:
         return fetch_url(url)
 
     # ------------------------------------------------------------------ records
-    def record(self, title, text, url):
+    def record(self, title, text, url, license=""):
         url = canonical_url(url)
         d = domain_of(url)
         paper = "arxiv.org" in d or "pubmed.ncbi" in d
         tier = 2 if ("wikipedia.org" in d or paper) else (1 if TIER1.search(d) else 3)
         rec = {"title": title, "text": text, "source": url, "publisher": d, "date": time.strftime("%Y-%m-%d"), "type": "paper" if paper else ("reference" if tier == 2 else ("statistics" if tier == 1 else "web")),
                "domain": "general", "tier": tier, "license": "arXiv abstract (free to redistribute)" if "arxiv.org" in d else ("PubMed abstract (NLM terms)" if "pubmed.ncbi" in d else ("CC BY-SA 4.0" if tier == 2 else ("public domain" if ".gov" in d else "unknown"))), "language": "en", "project": self.name}
+        if license:
+            rec["license"] = license; rec["tier"] = 2; rec["type"] = "reference"
         self.mod_dir.mkdir(parents=True, exist_ok=True)
         with open(self.mod_dir / f"{self.name}.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -788,7 +790,40 @@ class Project:
                 break
         return out
 
+    def add_book(self, url, license="", only=""):
+        """An open textbook by its address: its chapter pages join the reading list (`only`: a pattern the chapter
+        address must match). The licence is the one checked by hand; it is stored with every page."""
+        books = self.state.setdefault("books", [])
+        if not any(b["url"] == url for b in books):
+            books.append({"url": url, "license": license, "only": only, "loaded": False})
+
+    def load_book(self, b):
+        self._polite(b["url"])
+        with urllib.request.urlopen(urllib.request.Request(b["url"], headers=UA), timeout=40) as r:
+            page = r.read(8_000_000).decode("utf-8", errors="replace")
+        base = b["url"].rstrip("/") + "/"
+        links = []
+        for h in re.findall(r'href=["\']([^"\'#?]+)', page):
+            u = urllib.parse.urljoin(base, h)
+            if u.startswith(base) and "/chapter/" in u and (not b.get("only") or re.search(b["only"], u)) and u not in links:
+                links.append(u)
+        have = {r.get("url") for r in self.reading_list()}
+        with open(self.list_path(), "a", encoding="utf-8") as f:
+            for u in links:
+                if u not in have:
+                    f.write(json.dumps({"title": u, "url": u, "license": b.get("license", ""), "why": base}, ensure_ascii=False) + "\n")
+        return len(links)
+
     def step_list(self):
+        for b in self.state.get("books", []):
+            if not b.get("loaded") and b.get("tries", 0) < 3:
+                try:
+                    n = self.load_book(b); b["loaded"] = True; self.log(f"textbook {b['url'][:60]}: {n} chapters on the list")
+                except Project.Cooling:
+                    pass
+                except Exception as e:
+                    b["tries"] = b.get("tries", 0) + 1; self.log(f"textbook {b['url'][:60]} not loaded: {str(e)[:70]}")
+                self.save()
         page = self.state.get("list_page")
         if page and not self.state.get("list_loaded"):
             try:
@@ -798,10 +833,12 @@ class Project:
                 return {"waiting": True}
             self.state["list_loaded"] = True; self.log(f"reading list loaded: {n} titles from {page}"); self.save()
         done, failed = set(self.state.get("list_done", [])), self.state.setdefault("list_failed", {})
-        todo = [r["title"] for r in self.reading_list() if r["title"].lower() not in done and failed.get(r["title"], 0) < 3]
+        todo = [r for r in self.reading_list() if r["title"].lower() not in done and failed.get(r["title"], 0) < 3]
+        todo.sort(key=lambda r: 0 if r.get("url") else 1)                    # the few textbook chapters first
         got = 0
-        for title in todo[: self.PER_TURN]:
-            url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
+        for item in todo[: self.PER_TURN]:
+            title = item["title"]
+            url = item.get("url") or "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"))
             try:
                 real, text, src = self.fetch(url)
             except Project.Cooling:
@@ -812,9 +849,9 @@ class Project:
                     Project.cool_down(url, 120 if "429" in msg or "503" in msg else 60); self.log(f"paused, nothing lost: {msg[:60]}"); break
                 failed[title] = failed.get(title, 0) + 1; self.log(f"skip {title[:50]}: {msg[:60]}"); continue
             self.state["fetched"] += 1
-            if real.lower() not in done:                       # two list entries can lead to one article
-                self.record(real, text, src); self.state["accepted"] += 1; got += 1
-            done |= {title.lower(), real.lower()}
+            if item.get("url") or real.lower() not in done:    # two list entries can lead to one article
+                self.record(real, text, src, license=item.get("license", "")); self.state["accepted"] += 1; got += 1
+            done |= {title.lower()} if item.get("url") else {title.lower(), real.lower()}
         self.state["list_done"] = sorted(done)
         a, built = self.state["accepted"], self.state.get("built_at", 0)
         left = len(todo) - got
