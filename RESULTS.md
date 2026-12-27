@@ -1659,3 +1659,9 @@ Held-out 400 questions on the laptop: right 13.5% (04:35) → **26.0%** (05:29),
 wrong 49% → 74%, conversation 50/50, no crash. By topic: medicine 12.5 → 30.0, IT 20.9 → 37.2, general 14.6 → 25.1, finance 7.7 → 17.9.
 Same questions, index a little larger in the second run. "capital of France" is right again. Still wrong: "how old is the earth"
 (Kelvin's 1864 estimate), "hi, who are you" (searched as a title), "inflation in ukraine in 2022" (the data tables are not read by the chat).
+
+## 2026-12-27 — the chat reads the data tables (28c80f6)
+
+Held-out 400: right 26.0% (same), confidently wrong 19.8% (19.0% before, 3 questions more), conversation 50/50, 1 crash (cause not found yet; the
+article-reading JSONDecodeError is the suspect). The test holds almost no table questions, so it shows no gain; it shows nothing broke.
+Checked by hand on the laptop: Ukraine inflation with follow-ups, age of the Earth (4.54 ± 0.05 billion years), "hi, who are you", Windows 10 support.
