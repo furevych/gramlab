@@ -1,0 +1,212 @@
+"""The gym: a permanent loop that asks the system real questions, grades the answers against known ones, sorts every
+failure by its CAUSE, and turns failures into material that improves the system.
+
+One pass per code version:
+    measure   dialogue set + 400 held-out questions (never learned from) → one score line per version
+    train     10,000 questions; each failure becomes one of
+                crash          the code raised                             → fix the rule
+                right_article  the article was right, the sentence was not → sentence picker
+                wrong_article  another passage in the index has the answer → a training pair (question, good, bad)
+                no_data        nothing in the index has it                 → material to collect
+Questions you add (import) are asked first. Grading is by string match with the known answer, so it needs no other AI;
+it is strict (a right answer worded differently counts as wrong) and slightly lucky on very short answers.
+
+Files, in <data>/user/gym/: state.json, results.jsonl, pairs.jsonl, extra.jsonl, scores.jsonl
+"""
+import json, re, threading, time
+from collections import Counter
+from pathlib import Path
+
+SETS = Path(__file__).resolve().parent / "data" / "gym"
+ASK = {"mode": "passage", "learned": False, "enrich": False, "evidence": False, "writer": False, "remember": False}
+
+
+def norm(s):
+    s = re.sub(r"[^\w\s]", " ", str(s).lower().replace(",", ""))
+    return " " + re.sub(r"\s+", " ", re.sub(r"\b(?:a|an|the)\b", " ", s)).strip() + " "
+
+
+def has_answer(text, answers):
+    t = norm(text)
+    return any(norm(a).strip() and norm(a) in t for a in answers)
+
+
+def read(p):
+    if not Path(p).exists():
+        return []
+    out = []
+    for l in open(p, encoding="utf-8"):
+        try:
+            out.append(json.loads(l))
+        except ValueError:
+            pass                                           # a line cut by a power loss is skipped
+    return out
+
+
+class Gym(threading.Thread):
+    HOLDOUT_EVERY = 2500          # questions between two measurements of the same version
+
+    def __init__(self, data, get_chat, ask_lock, rev="", user_idle=lambda: True):
+        super().__init__(daemon=True, name="gym")
+        self.dir = Path(data) / "user" / "gym"; self.dir.mkdir(parents=True, exist_ok=True)
+        self.get_chat, self.ask_lock, self.rev, self.user_idle = get_chat, ask_lock, rev, user_idle
+        self.state = {"on": False, "cursor": 0, "passes": 0, "phase": "idle"}
+        try:
+            self.state.update(json.loads((self.dir / "state.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+        self.train = read(SETS / "train.jsonl"); self.hold = read(SETS / "holdout.jsonl"); self.talk = read(SETS / "dialogue.jsonl")
+        self.error = ""
+
+    # ---- files
+    def save(self):
+        tmp = self.dir / "state.tmp"
+        tmp.write_text(json.dumps(self.state), encoding="utf-8")
+        for _ in range(5):
+            try:
+                tmp.replace(self.dir / "state.json"); return
+            except OSError:
+                time.sleep(0.2)                              # Windows: a virus scanner can hold the file for a moment
+
+    def append(self, name, row):
+        with open(self.dir / name, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    # ---- one question
+    def grade(self, chat, item, diagnose=True):
+        q, ans = item["question"], item["answer"]
+        t0 = time.time()
+        try:
+            a = chat.ask(q, **ASK)
+        except Exception as e:
+            return {"grade": "crash", "note": f"{type(e).__name__}: {e}"[:160], "title": "", "text": "", "sec": round(time.time() - t0, 2)}
+        row = {"title": str(a.title), "text": a.text[:240], "sec": round(time.time() - t0, 2)}
+        row["unsure"] = a.kind == "none" or str(a.why).startswith("weak fit")
+        if has_answer(a.text, ans):
+            return {**row, "grade": "right"}
+        if not diagnose:
+            return {**row, "grade": "wrong"}
+        from .dialogue import missing_words, content
+        if a.title and any(has_answer(p, ans) for p in self.texts(chat, str(a.title))):
+            return {**row, "grade": "right_article"}
+        need = len(content(q))
+        for _s, j in chat.index.search(q, k=40):
+            p = chat.index.passage(j)
+            if has_answer(p["text"], ans) and len(missing_words(q, f"{p.get('title', '')} {p['text']}")) <= need * 0.4:
+                return {**row, "grade": "wrong_article", "good_title": str(p.get("title", "")), "good_text": p["text"][:900]}
+        return {**row, "grade": "no_data"}
+
+    @staticmethod
+    def texts(chat, title):
+        from ..retrieval import clean_title
+        try:
+            return [p["text"] if isinstance(p, dict) else str(p) for p in chat.article_passages(clean_title(title))]
+        except Exception:
+            return []
+
+    # ---- phases
+    def wait_turn(self):
+        while self.state["on"] and not self.user_idle():
+            time.sleep(1)                                    # you are chatting: the gym steps aside
+        return self.state["on"]
+
+    def measure(self):
+        self.state["phase"] = "measure"
+        chat = self.get_chat(); talk_bad, c, unsure_wrong = [], Counter(), 0
+        by = {}
+        for it in self.talk:
+            if not self.wait_turn():
+                return
+            with self.ask_lock:
+                turn, chat.turn = getattr(chat, "turn", None), None       # scored without your conversation, which is put back
+                try:
+                    got = chat.ask(it["question"], **ASK).qtype
+                except Exception as e:
+                    got = f"crash {type(e).__name__}"
+                finally:
+                    chat.turn = turn
+            if got != it["expect"]:
+                talk_bad.append([it["question"], got, it["expect"]])
+        for i, it in enumerate(self.hold):
+            if not self.wait_turn():
+                return
+            with self.ask_lock:
+                r = self.grade(chat, it, diagnose=False)
+            c[r["grade"]] += 1; by.setdefault(it["topic"], Counter())[r["grade"]] += 1
+            unsure_wrong += r["grade"] != "right" and bool(r.get("unsure"))
+            self.state["measured"] = i + 1
+            time.sleep(0.05)
+        n = max(1, len(self.hold)); wrong = n - c["right"]
+        row = {"when": time.strftime("%Y-%m-%d %H:%M"), "rev": self.rev, "n": n, "right": round(c["right"] / n, 3), "crash": c["crash"],
+               "admits_unsure_when_wrong": round(unsure_wrong / max(1, wrong), 3), "confidently_wrong": round((wrong - unsure_wrong) / n, 3),
+               "topics": {t: round(k["right"] / max(1, sum(k.values())), 3) for t, k in by.items()},
+               "dialogue": round(1 - len(talk_bad) / max(1, len(self.talk)), 3), "dialogue_misses": talk_bad[:12]}
+        self.append("scores.jsonl", row)
+        self.state["measured_rev"] = self.rev; self.state["since"] = 0; self.save()
+
+    def next_item(self):
+        extra = read(self.dir / "extra.jsonl"); k = self.state.get("extra_cursor", 0)
+        if k < len(extra):
+            self.state["extra_cursor"] = k + 1
+            return extra[k]
+        if self.state["cursor"] >= len(self.train):
+            self.state["cursor"] = 0; self.state["passes"] += 1
+        it = self.train[self.state["cursor"]]; self.state["cursor"] += 1
+        return it
+
+    def step(self):
+        self.state["phase"] = "train"
+        chat = self.get_chat(); it = self.next_item()
+        with self.ask_lock:
+            r = self.grade(chat, it)
+        row = {"id": it.get("id", ""), "rev": self.rev, "question": it["question"], "answer": it["answer"][:4], "topic": it.get("topic", "yours"), **{k: v for k, v in r.items() if k != "good_text"}}
+        self.append("results.jsonl", row)
+        if r["grade"] == "wrong_article":
+            self.append("pairs.jsonl", {"question": it["question"], "answer": it["answer"][:4], "good": {"title": r["good_title"], "text": r["good_text"]}, "bad": {"title": r["title"], "text": r["text"]}, "rev": self.rev})
+        self.state["since"] = self.state.get("since", 0) + 1
+        if self.state["since"] % 10 == 0 or str(it.get("id", "")).startswith("x"):
+            self.save()
+
+    def run(self):
+        while True:
+            try:
+                if not self.state["on"] or self.get_chat() is None:
+                    self.state["phase"] = "idle"; time.sleep(2); continue
+                if self.state.get("measured_rev") != self.rev:
+                    self.measure(); continue
+                if self.wait_turn():
+                    self.step(); time.sleep(0.1)
+                    if self.state.get("since", 0) >= self.HOLDOUT_EVERY:
+                        self.measure()
+            except Exception as e:                           # the loop never dies; the reason is shown in the status
+                self.error = f"{time.strftime('%H:%M:%S')} {type(e).__name__}: {e}"[:200]; time.sleep(5)
+
+    # ---- control
+    def switch(self, on):
+        self.state["on"] = bool(on); self.save()
+
+    def add(self, items):
+        ok = 0
+        for it in items:
+            q = str(it.get("question", "")).strip(); a = it.get("answer") or it.get("answers") or []
+            a = [a] if isinstance(a, str) else [str(x) for x in a]
+            a = [x.strip() for x in a if x and x.strip()]
+            if q and a:
+                self.append("extra.jsonl", {"id": f"x{int(time.time())}-{ok}", "question": q[:400], "answer": a, "topic": it.get("topic", "yours")}); ok += 1
+        return ok
+
+    def status(self, examples=6):
+        rows = [r for r in read(self.dir / "results.jsonl") if r.get("rev") == self.rev]
+        c = Counter(r["grade"] for r in rows); n = max(1, len(rows)); ex = {}
+        for r in reversed(rows):
+            e = ex.setdefault(r["grade"], [])
+            if r["grade"] != "right" and len(e) < examples:
+                e.append({k: r.get(k) for k in ("question", "answer", "title", "good_title", "note", "text")})
+        ex.pop("right", None)
+        by = {}
+        for r in rows:
+            by.setdefault(r["topic"], Counter())[r["grade"]] += 1
+        return {"on": self.state["on"], "phase": self.state["phase"], "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
+                "asked": len(rows), "grades": dict(c), "share": {k: round(v / n, 3) for k, v in c.items()}, "topics": {t: dict(k) for t, k in by.items()},
+                "sec_per_question": round(sum(r.get("sec", 0) for r in rows) / n, 2), "pairs": len(read(self.dir / "pairs.jsonl")), "extra": len(read(self.dir / "extra.jsonl")),
+                "scores": read(self.dir / "scores.jsonl")[-12:], "examples": ex, "error": self.error}

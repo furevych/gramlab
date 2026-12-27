@@ -778,7 +778,6 @@ class Chat:
             if not hit and u.type == "aspect":
                 # no cue sentence: the subject's own article (resolved like 'what is X' — 'nuclear energy' → Nuclear power)
                 # rather than a title that happens to match the attribute words ('Pros & Cons', a film)
-                from .questions import Question
                 try:
                     _, lead, why0 = self.route_subject(Question("definition", f"what is {u.subject}", subject=u.subject))
                 except Exception:
@@ -918,10 +917,29 @@ class Chat:
 
     def ask(self, q, **kw):
         """Answer; `last_parse` describes how the question itself was read (sub-routing for paths/actions is not it)."""
+        from . import dialogue
+        talk, remember = kw.pop("dialogue", True), kw.pop("remember", True)     # the gym asks without touching the conversation
+        asked = q
+        self.opts = dict(self.DEFAULTS, max_words=self.max_words, candidates=self.candidates)
+        self.opts.update({k: v for k, v in kw.items() if k in self.DEFAULTS})
+        said = dialogue.respond(self, q) if talk else None                      # read as said first: "that is wrong" is not about "that"
+        if said is None and talk and remember:
+            q = dialogue.resolve(self, q)
         self.parse(q)
         first = dict(getattr(self, "last_parse", {}))
         try:
-            return self._ask(q, **kw)
+            a = said if said is not None else (dialogue.respond(self, q) if q != asked else None)
+            if a is None:
+                a = self._ask(q, **kw)
+                note = dialogue.weak_fit(self, q, a) if talk else ""
+                if note:
+                    a.text = f"{note}\n\n{a.text}"; a.why = "weak fit; " + (a.why or "")
+            if q != asked:
+                a.why = f"read as “{q}”; " + (a.why or "")
+            if remember and a.title and a.kind != "none":
+                from ..retrieval import clean_title
+                self.turn = {"question": q, "title": clean_title(str(a.title)), "subject": str(first.get("subject") or "")}
+            return a
         finally:
             self.last_parse = first
 
@@ -1250,9 +1268,9 @@ class Chat:
         obj = re.sub(r"^(?:a |an |the |some |me |my )+", "", (u.subject or "").strip())
         obj = re.sub(r"^(?:good |great |best |nice )+", "", obj)
         obj = re.sub(r"\s+(?:to|for|about|on)\s+.*$", "", obj) if kind == "generation" else re.sub(r"^(?:invest in|buy|sell|read|use|learn|take)\s+", "", obj)
-        heads = {"generation": "This system cites sources; it does not write new text.",
-                 "translation": "This system does not translate.",
-                 "recommendation": "This system does not give recommendations or advice — it shows what its sources state, with the source, and leaves the judgement to you."}
+        heads = {"generation": "Writing new text is not my strength — I look things up and cite the source.",
+                 "translation": "Translating is not something I can do.",
+                 "recommendation": "I don't give recommendations — I can show what sources state and leave the choice to you."}
         text = heads.get(kind, heads["generation"])
         why = f"out of scope ({kind})"
         # the factual residue: an article on the object of the request
@@ -1263,7 +1281,7 @@ class Chat:
             except Exception:
                 a = None
             if a is not None and a.kind not in ("none",):
-                text += f"\n\nWhat it holds on {sub}:\n{a.text}"
+                text += f"\n\nHere is what I found on {sub}:\n{a.text}"
                 why += f"; facts on '{sub}' from {a.title}"
                 ans = Answer(text, "out_of_scope", "out_of_scope", a.title, why)
                 ans.path, ans.actions = getattr(a, "path", None), getattr(a, "actions", None)

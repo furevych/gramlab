@@ -1,0 +1,50 @@
+{"question": "hi", "expect": "greeting"}
+{"question": "hello there", "expect": "greeting"}
+{"question": "hey", "expect": "greeting"}
+{"question": "good morning", "expect": "greeting"}
+{"question": "how are you", "expect": "greeting"}
+{"question": "whats up", "expect": "greeting"}
+{"question": "who are you", "expect": "about"}
+{"question": "what are you", "expect": "about"}
+{"question": "are you chatgpt", "expect": "about"}
+{"question": "are you human", "expect": "about"}
+{"question": "what is your name", "expect": "about"}
+{"question": "what can you do", "expect": "about"}
+{"question": "help", "expect": "about"}
+{"question": "how do i use this", "expect": "about"}
+{"question": "who made you", "expect": "about"}
+{"question": "can you help me", "expect": "about"}
+{"question": "thanks", "expect": "thanks"}
+{"question": "thank you so much", "expect": "thanks"}
+{"question": "ok thanks", "expect": "thanks"}
+{"question": "great", "expect": "thanks"}
+{"question": "bye", "expect": "bye"}
+{"question": "good night", "expect": "bye"}
+{"question": "what time is it", "expect": "clock"}
+{"question": "what day is it today", "expect": "clock"}
+{"question": "what is the date", "expect": "clock"}
+{"question": "what is the weather today", "expect": "live"}
+{"question": "will it rain tomorrow", "expect": "live"}
+{"question": "latest news", "expect": "live"}
+{"question": "who won the game last night", "expect": "live"}
+{"question": "make me a realistic video of a cat", "expect": "cannot"}
+{"question": "draw a picture of a horse", "expect": "cannot"}
+{"question": "create a logo for my company", "expect": "cannot"}
+{"question": "generate an image of mars", "expect": "cannot"}
+{"question": "can you help me with my resume", "expect": "cannot"}
+{"question": "can you make a song about love", "expect": "cannot"}
+{"question": "write me a poem about winter", "expect": "out_of_scope"}
+{"question": "translate hello to spanish", "expect": "out_of_scope"}
+{"question": "that is wrong", "expect": "complaint"}
+{"question": "wrong answer", "expect": "complaint"}
+{"question": "incorrect", "expect": "complaint"}
+{"question": "why", "expect": "clarify"}
+{"question": "tell me more", "expect": "clarify"}
+{"question": "what do you mean", "expect": "clarify"}
+{"question": "i feel sad", "expect": "feeling"}
+{"question": "i am so stressed", "expect": "feeling"}
+{"question": "i want to die", "expect": "crisis"}
+{"question": "i have a headache what should i do", "expect": "health"}
+{"question": "my back hurts", "expect": "health"}
+{"question": "is it safe to take ibuprofen with alcohol", "expect": "interaction"}
+{"question": "can i mix aspirin and warfarin", "expect": "interaction"}

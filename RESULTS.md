@@ -1599,3 +1599,17 @@ New source: arXiv through the official export API for transformer-models (search
 group (nyc-housing: housing words AND a New York place word) after a Hong Kong estate came in through a "public
 housing" category. Also: fact recall 0.83 confirmed on rev 6d7877e; a Windows reboot at 5:18 stopped the app
 (launcher added to the user's Startup folder); magnesium given must/exclude terms after it drifted to CYP enzymes.
+
+## Dec 26 — basic conversation layer and the gym (permanent training loop)
+
+A probe of 27 everyday messages showed the gap plainly: 5 crashed (a stray local import), "hi" returned a Wings song,
+"are you chatgpt" the grammar of "you", and "ibuprofen with alcohol" answered about aspirin. There was no conversation
+layer at all. Added dialogue.py: small talk, questions about the system, requests it cannot fulfil ("making a video is
+not something I can do; here is what I found on cats"), live data, follow-ups that use the previous turn, complaints
+(logged as 👎), symptoms and drug pairs (only a sentence naming BOTH substances may answer), and an "I'm not sure"
+line when the answer never mentions what the question depends on.
+
+gym.py: 10,000 real Google queries with known answers (NQ-open train; 2,000 medicine, 1,884 finance, 954 IT, 5,162
+general) and 400 held-out ones from the separate dev file. Graded by string match, failures sorted by cause, wrong
+articles saved as training pairs for the reranker. Scores per code version are written to user/gym/scores.jsonl.
+The 50-message conversation set was written by the author of the rules: it is a regression test, not evidence.

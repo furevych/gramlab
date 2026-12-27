@@ -143,9 +143,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if self.path == "/api/ask":
                 chat, _ = ensure_loaded(body.get("writer_model") if body.get("writer") else None)
-                t = time.time()
+                t = time.time(); STATE["last_user"] = t
+                before = dict(getattr(chat, "turn", None) or {})
                 with STATE["ask_lock"]:
                     a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
+                STATE["last_user"] = time.time()
+                if a.qtype == "complaint" and before.get("question"):
+                    from . import learn                      # "that is wrong" typed in the chat is a 👎 on the previous answer
+                    learn.log(data_dir(), {"kind": "down", "question": before["question"], "title": before.get("title", ""), "why": "said in chat"})
                 return self._send(200, {"text": a.text, "kind": a.kind, "qtype": a.qtype, "title": a.title, "why": a.why,
                                         "evidence": a.evidence, "direction": a.direction, "path": getattr(a, "path", {}), "actions": getattr(a, "actions", []), "parse": getattr(chat, "last_parse", {}), "trace": getattr(chat, "last_trace", []),
                                         "seconds": round(time.time() - t, 2)})
@@ -202,6 +207,18 @@ class Handler(BaseHTTPRequestHandler):
                                 out["by_context"] = {"error": repr(e)}
                     out["exact_title"] = chat._title.get(u.subject.lower().strip())
                 return self._send(200, out)
+            if self.path == "/api/gym":
+                g = STATE.get("gym"); act = body.get("action", "status")
+                if g is None:
+                    return self._send(503, {"error": "still loading"})
+                if act in ("start", "stop"):
+                    g.switch(act == "start")
+                if act == "import":
+                    return self._send(200, {"added": g.add((body.get("items") or [])[:5000])})
+                if act == "pairs":
+                    from .gym import read
+                    return self._send(200, {"pairs": read(g.dir / "pairs.jsonl")})
+                return self._send(200, g.status(int(body.get("examples", 6))))
             if self.path == "/api/scan":
                 from .scan import run as scan_run, fmt as scan_fmt, QUERIES, run_finance, fmt_finance
                 chat, _ = ensure_loaded(None)
@@ -585,10 +602,19 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  </details>
 </aside>
 <main>
- <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button><button data-t="charts">Charts</button><button data-t="projects">Projects</button></nav>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Analyze text</button><button data-t="board">Board</button><button data-t="library">My material</button><button data-t="modules">Data modules</button><button data-t="charts">Charts</button><button data-t="projects">Projects</button><button data-t="gym">Training</button></nav>
  <section id="chat" class="on">
   <div id="log"></div>
   <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
+ </section>
+ <section id="gym">
+  <p class="mut">The system asks itself 10,000 real questions with known answers, grades each answer, and sorts the failures by cause. It pauses while you chat and continues after a restart. The held-out score is the honest one: those 400 questions are never learned from.</p>
+  <div class="ask"><button id="gy_go">Start</button><button id="gy_stop">Stop</button><button id="gy_ref">Refresh</button><span id="gy_t" class="mut"></span></div>
+  <div id="gy_out"></div>
+  <h3>Add your own questions</h3>
+  <p class="mut">One per line: question | correct answer. They are asked first.</p>
+  <textarea id="gy_txt" rows="5" style="width:100%" placeholder="what is the normal resting heart rate for adults | 60 to 100"></textarea>
+  <div><button id="gy_add">Add</button> <span id="gy_at" class="mut"></span></div>
  </section>
  <section id="library">
   <p class="mut">Add your own articles. They go into a personal shard searched beside Wikipedia and the domain shards — full text, no retraining. Fetch a Wikipedia article by title or URL, or paste any text.</p>
@@ -795,6 +821,15 @@ $('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
  if(r.tags)h+=card('Front end (first sentences)',r.tags.map(s=>s.map(([w,t])=>`${esc(w)}<sub class="mut">${esc(t)}</sub>`).join(' ')).join('<br><br>'));
  if(r.prose)h+=card('Writer',esc(r.prose));
  $('#an_out').innerHTML=h};
+const GN={right:'right',right_article:'right article, wrong sentence',wrong_article:'wrong article (answer is in the index)',no_data:'answer not found in the index',crash:'crash'};
+async function gym(act){const s=await post('/api/gym',{action:act||'status'});if(s.error&&!s.total){$('#gy_t').textContent=s.error;return}
+ $('#gy_t').textContent=`${s.on?(s.phase==='measure'?`measuring ${s.measured}/${s.holdout_size}`:'running'):'stopped'} · question ${s.cursor.toLocaleString()} of ${s.total.toLocaleString()} · ${s.sec_per_question}s each · ${s.pairs.toLocaleString()} training pairs saved`+(s.error?' · '+s.error:'');
+ let h='';if(s.scores.length)h+='<h3>Held-out score per version</h3><table><tr><th>when</th><th>version</th><th>right</th><th>confidently wrong</th><th>conversation</th><th>by topic</th></tr>'+s.scores.slice().reverse().map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.rev)}</td><td>${(100*x.right).toFixed(1)}%</td><td>${(100*x.confidently_wrong).toFixed(1)}%</td><td>${(100*x.dialogue).toFixed(0)}%</td><td>${esc(Object.entries(x.topics).map(([k,v])=>k+' '+(100*v).toFixed(0)+'%').join(', '))}</td></tr>`).join('')+'</table>';
+ h+=`<h3>This version so far: ${s.asked.toLocaleString()} questions</h3><table>`+Object.keys(GN).filter(k=>s.grades[k]).map(k=>`<tr><td>${GN[k]}</td><td>${s.grades[k]}</td><td>${(100*s.share[k]).toFixed(1)}%</td></tr>`).join('')+'</table>';
+ for(const k in s.examples)if(s.examples[k].length)h+=`<details><summary>${GN[k]||esc(k)} — latest examples</summary>`+s.examples[k].map(e=>`<div style="margin:6px 0"><b>${esc(e.question)}</b> <span class="mut">expected ${esc((e.answer||[]).join(' / '))}</span><br>read “${esc(e.title)}”${e.good_title?`, should be “${esc(e.good_title)}”`:''}${e.note?' · '+esc(e.note):''}</div>`).join('')+'</details>';
+ $('#gy_out').innerHTML=h}
+$('#gy_go').onclick=()=>gym('start');$('#gy_stop').onclick=()=>gym('stop');$('#gy_ref').onclick=()=>gym();document.querySelector('nav button[data-t=gym]').addEventListener('click',()=>gym());
+$('#gy_add').onclick=async()=>{const items=$('#gy_txt').value.split('\n').map(l=>l.split('|')).filter(x=>x.length>1).map(x=>({question:x[0].trim(),answer:x.slice(1).map(y=>y.trim())}));const r=await post('/api/gym',{action:'import',items});$('#gy_at').textContent=r.error||`${r.added} added`;if(r.added)$('#gy_txt').value='';};
 status();
 </script></body></html>"""
 
@@ -826,6 +861,10 @@ def main(argv=None):
     prj.Project.lead_lookup = _lead
     STATE["runner"] = prj.Runner(data_dir(), on_built=remount_modules, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
     STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
+    from .gym import Gym
+    from .scan import _rev
+    STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20)
+    STATE["gym"].start()                                      # resumes by itself after a restart if it was on
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
     url = f"http://127.0.0.1:{a.port}"
     print(f"gramlab app -> {url}   (data: {data_dir()})", flush=True)
