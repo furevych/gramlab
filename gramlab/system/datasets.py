@@ -100,6 +100,25 @@ WB = {"NY.GDP.MKTP.CD": "GDP (US$)", "NY.GDP.PCAP.CD": "GDP per person (US$)", "
       "SE.XPD.TOTL.GD.ZS": "Education spending (% of GDP)", "SE.ADT.LITR.ZS": "Adult literacy (%)", "IT.NET.USER.ZS": "Internet users (%)", "IT.CEL.SETS.P2": "Mobile subscriptions (per 100 people)"}
 
 
+def stated_licence(ind):
+    """The licence the World Bank states for one indicator ('' when it states none)."""
+    try:
+        j = json.loads(get(f"https://api.worldbank.org/v2/sources/2/series/{ind}/metadata?format=json", tries=3))
+    except (RuntimeError, ValueError):
+        return ""
+    stack, found = [j], {}
+    while stack:
+        x = stack.pop()
+        if isinstance(x, dict):
+            i = str(x.get("id", "")).lower().replace("_", "")
+            if "license" in i and isinstance(x.get("value"), str):
+                found[i] = x["value"].strip()
+            stack += x.values()
+        elif isinstance(x, list):
+            stack += x
+    return found.get("licensetype") or next(iter(found.values()), "")
+
+
 def world_economy(b):
     api = "https://api.worldbank.org/v2/"
     page = json.loads(get(api + "country?format=json&per_page=400"))
@@ -107,9 +126,12 @@ def world_economy(b):
     b.table("countries", [("code", "text"), ("name", "text"), ("region", "text"), ("income_level", "text"), ("capital", "text"), ("longitude", "real"), ("latitude", "real"), ("is_group", "integer")],
             [(c["id"], c["name"].strip(), c["region"]["value"].strip(), c["incomeLevel"]["value"].strip(), c.get("capitalCity") or None, num(c.get("longitude")), num(c.get("latitude")), int(c["region"]["id"] == "NA")) for c in cs],
             "one row per country; is_group = 1 marks regions and income groups, leave them out when you add countries up", key=["code"])
-    codes = {c["id"] for c in cs}; vals, meta, dropped = [], [], 0
+    codes = {c["id"] for c in cs}; vals, meta, dropped, closed, silent = [], [], 0, [], 0
     for k, (ind, short) in enumerate(WB.items()):
         b.say(f"indicator {k + 1} of {len(WB)}: {short}")
+        lic = stated_licence(ind); silent += not lic
+        if lic and not re.match(r"cc[ -]?(by[ -]?4|0)", lic.lower()):
+            closed.append(f"{short} ({lic})"); continue
         info = json.loads(get(api + f"indicator/{ind}?format=json"))[1][0]
         got, p, pages = [], 1, 1
         while p <= pages:
@@ -118,9 +140,9 @@ def world_economy(b):
         rows = [(r["countryiso3code"], ind, int(r["date"]), float(r["value"])) for r in got if r["value"] is not None and str(r["date"]).isdigit() and r["countryiso3code"] in codes]
         dropped += sum(1 for r in got if r["value"] is not None and r["countryiso3code"] not in codes)
         b.check(f"{short}: enough values", len(rows) > 500, len(rows)); vals += rows
-        meta.append((ind, short, info.get("name"), info.get("sourceOrganization", "")[:600], (info.get("sourceNote") or "")[:1500], min(r[2] for r in rows), max(r[2] for r in rows), len(rows), j[0].get("lastupdated")))
+        meta.append((ind, short, info.get("name"), info.get("sourceOrganization", "")[:600], (info.get("sourceNote") or "")[:1500], min(r[2] for r in rows), max(r[2] for r in rows), len(rows), j[0].get("lastupdated"), lic or "not stated separately"))
         time.sleep(0.4)
-    b.table("indicators", [("indicator", "text"), ("label", "text"), ("full_name", "text"), ("original_source", "text"), ("definition", "text"), ("first_year", "integer"), ("last_year", "integer"), ("values_count", "integer"), ("last_updated", "text")], meta, "what each indicator means and who measured it", key=["indicator"])
+    b.table("indicators", [("indicator", "text"), ("label", "text"), ("full_name", "text"), ("original_source", "text"), ("definition", "text"), ("first_year", "integer"), ("last_year", "integer"), ("values_count", "integer"), ("last_updated", "text"), ("licence", "text")], meta, "what each indicator means and who measured it", key=["indicator"])
     b.table("values_by_year", [("code", "text"), ("indicator", "text"), ("year", "integer"), ("value", "real")], vals, "one number: country, indicator, year", key=["code", "indicator", "year"])
     b.links("values_by_year", "code", "countries", "code"); b.links("values_by_year", "indicator", "indicators", "indicator")
     q = "select value from values_by_year where code=? and indicator=? and year=?"
@@ -130,7 +152,8 @@ def world_economy(b):
     b.check("countries add up to the world population (within 1%)", abs(s / w - 1) < 0.01, f"{s / w:.4f}")
     b.check("percentages stay between 0 and 100", b.one("select count(*) from values_by_year where indicator in ('SP.URB.TOTL.IN.ZS','IT.NET.USER.ZS','SE.ADT.LITR.ZS','SL.UEM.TOTL.ZS') and (value<0 or value>100.01)") == 0)
     b.c.execute("create view country_values as select c.name country, c.region, c.income_level, i.label indicator, v.year, v.value from values_by_year v join countries c using(code) join indicators i using(indicator) where c.is_group=0")
-    return {"version": "World Bank update " + max(str(m[8]) for m in meta), "notes": f"{dropped} values for areas outside the country list were left out."}
+    return {"version": "World Bank update " + max(str(m[8]) for m in meta), "notes": f"{len(meta) - silent} of {len(meta)} indicators state their own open licence."
+            + (f" Left out because their licence is not open: {', '.join(closed)}." if closed else "") + (f" {dropped} values for areas outside the country list were left out." if dropped else "")}
 
 
 def us_treasury(b):
@@ -152,9 +175,12 @@ def us_treasury(b):
     b.table("interest_rates", [("date", "text"), ("group_name", "text"), ("security", "text"), ("rate", "real")], sorted({(r["record_date"], r["security_type_desc"], r["security_desc"], n(r["avg_interest_rate_amt"])) for r in rates if n(r["avg_interest_rate_amt"]) is not None}), "average interest rate (%) the US pays on each kind of security, monthly")
     b.check("interest rates are plausible", b.one("select count(*) from interest_rates where rate<0 or rate>20") == 0, f"{b.one('select min(rate) from interest_rates')} to {b.one('select max(rate) from interest_rates')}")
     fx = pull("v1/accounting/od/rates_of_exchange")
-    b.table("exchange_rates", [("date", "text"), ("country", "text"), ("currency", "text"), ("units_per_dollar", "real"), ("effective_date", "text")], [(r["record_date"], r["country"], r["currency"], n(r["exchange_rate"]), r["effective_date"]) for r in fx], "official Treasury rate: units of the currency per US dollar, quarterly")
-    b.check("exchange rates are above zero", b.one("select count(*) from exchange_rates where units_per_dollar is null or units_per_dollar<=0") == 0)
-    return {"version": "up to " + b.one("select max(date) from national_debt")}
+    b.table("exchange_rates", [("date", "text"), ("country", "text"), ("currency", "text"), ("units_per_dollar", "real"), ("effective_date", "text")], [(r["record_date"], r["country"], r["currency"], n(r["exchange_rate"]) or None, r["effective_date"]) for r in fx], "official Treasury rate: units of the currency per US dollar, quarterly")
+    b.check("no exchange rate is below zero", b.one("select count(*) from exchange_rates where units_per_dollar<0") == 0)
+    zero = b.one("select count(*) from exchange_rates where units_per_dollar is null")      # published as 0.0 (Zimbabwe, 2019-09-30): not a rate
+    b.check("almost every exchange rate is filled in", zero <= 5, f"{zero} published as zero or empty")
+    b.between("euro zone, units per dollar at the latest date", b.one("select units_per_dollar from exchange_rates where country='Euro Zone' order by date desc limit 1"), 0.5, 1.5)
+    return {"version": "up to " + b.one("select max(date) from national_debt"), "notes": f"{zero} exchange rate published as zero is stored as empty."}
 
 
 def foods(b):
