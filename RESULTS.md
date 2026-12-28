@@ -1680,3 +1680,9 @@ finance-basics: 4,381 titles from six Wikipedia lists, 102 stored at 12:31, abou
 the library cloudpickle was not on the hand-written list, now the list comes from the libraries' own requirements. Second pass: 3,959 files read back,
 0 damaged; gramlab.exe started from the drive (8.13 million passages, 31 indexes, picker on) and answered 3 of 3 questions. Memory 8.5 GB.
 Found in that test: collectors were still on in the copy (the switch is in project.json, the code looked for state.json); fixed. Not tried on a second computer.
+
+## 2026-12-27 — the lab: marked on made-up patients with known truth
+
+`lab/`: a module contract, 11 scenes, a marking script, saved patterns, and a brief for an outside helper. Engine `relations`: 84.4 points of 100 (seeds
+7000-7007: 90% right, 8 wrong, 1 false alarm); a plain correlation with p < 0.05: 16.2 (seeds 1000-1003). Open: pairs that matter only together (no answer), links
+made by people who skip a question (wrong every time). Direction reviewer v0.5, on 20 new medical sentences: 15 of 20 reversals caught, the same as v0.4.
