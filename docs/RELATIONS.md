@@ -20,13 +20,20 @@ Which factors go together with an outcome, which of these links survive, and whi
 | may belong to something later | disappears when body and conditions are the same: works through them, or they are the real reason |
 | explained by others / by age and sex | the link belongs to the named factors |
 | result of the outcome | given or said because of the outcome, so it cannot be judged |
+| only with the assumption | appears only after the correction for treatment, not in the values as measured |
 | idea only | visible once, not confirmed |
 
 Evidence 0-10: seen again in other people 3, survives correction 3, hard to explain away 2, source of the information 1 (device, laboratory 1;
 doctor 0.4; patient 0: an assumption, `TRUST`), already described elsewhere 1.
 
+## People on treatment
+Pressure medicine hides the original pressure, and heavier and older people take it more often, so real factors look weaker than they are. For people on
+treatment the value is set back (+15 / +10 mmHg, total cholesterol / 0.8; `TREATED` in health.py). This is an assumption. The result as measured is always
+shown, and a link counts as found only if it is there too, with the same direction.
+
 ## Tests on made-up data with known truth (2026-12-27)
-Pure noise: 0 of 40 survey scans and 0 of 40 ordinary files gave a false link. A helpful drug given to the weakest patients: called harmful in 0 of 60 files.
+Pure noise: 0 of 20 survey scans and 0 of 40 ordinary files gave a false link; with the treatment correction switched on for an outcome that no medicine
+changes (its worst case) 1 of 20 did. A helpful drug given to the weakest patients: called harmful in 0 of 60 files.
 A U-shaped sleep effect planted at 7.3 hours: found at 7.29.
 
 ## Limits

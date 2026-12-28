@@ -27,7 +27,7 @@ PLACES = ["given at birth", "background", "habits", "body", "conditions", "treat
 class Table:
     """Columns as numbers, with what is known about them."""
     def __init__(self, cols, meta=None, w=None, strata=None, cluster=None, rounds=None, notes=()):
-        self.c = {k: np.asarray(v, float) for k, v in cols.items()}; self.n = len(next(iter(self.c.values()))); self.meta = {k: {"words": k.replace("_", " "), "unit": "", "told_by": "", "place": None, "because_of": "", "same_as": "", **{a: b for a, b in ((meta or {}).get(k) or {}).items() if b is not None}} for k in self.c}
+        self.c = {k: np.asarray(v, float) for k, v in cols.items()}; self.n = len(next(iter(self.c.values()))); self.meta = {k: {"words": k.replace("_", " "), "unit": "", "told_by": "", "place": None, "because_of": "", "same_as": "", "treated": "", **{a: b for a, b in ((meta or {}).get(k) or {}).items() if b is not None}} for k in self.c}
         self.w = np.ones(self.n) if w is None else np.nan_to_num(np.asarray(w, float)); self.weighted = w is not None
         self.cl = None
         if cluster is not None:
@@ -166,7 +166,10 @@ class Relations:
     def __init__(self, T, outcome, factors=None, known=None, say=lambda m: None):
         if outcome not in T.c:
             raise ValueError(f"no column called {outcome}")
-        self.T, self.y, self.known, self.say = T, outcome, known or (lambda x, y: None), say; z, m, s, self.log, _ = T.scale(outcome); self.Y = z if T.binary(outcome) else z * s; self.bin = T.binary(outcome); self.unit = "percentage points" if self.bin else "%" if self.log else (T.meta[outcome]["unit"] or "units"); self.mult = 100.0 if self.bin else 1.0
+        self.known, self.say, self.treated = known or (lambda x, y: None), say, None; how = re.fullmatch(r"(\w+) ([+/]) ([\d.]+)", str(T.meta[outcome]["treated"]))
+        if how and how[1] in T.c:                                 # the outcome as it would be without its medicine
+            A = Table.__new__(Table); A.__dict__.update(T.__dict__); A.c, A._z = dict(T.c), {k: v for k, v in T._z.items() if k != outcome}; on, k = T.c[how[1]] == 1, float(how[3]); A.c[outcome] = np.where(on, T.c[outcome] + k if how[2] == "+" else T.c[outcome] / k, T.c[outcome]); self.treated = (how[1], how[2], k); self.plainY = T.c[outcome]; T = A
+        self.T, self.y = T, outcome; z, m, s, self.log, _ = T.scale(outcome); self.Y = z if T.binary(outcome) else z * s; self.bin = T.binary(outcome); self.unit = "percentage points" if self.bin else "%" if self.log else (T.meta[outcome]["unit"] or "units"); self.mult = 100.0 if self.bin else 1.0
         self.because = {k for k in T.c if k != outcome and (T.meta[k]["because_of"] == "*" or outcome in str(T.meta[k]["because_of"]).split())}; of = T.meta[outcome].get("of", outcome)
         self.corr = {k: rank_corr(T, k, outcome) for k in T.c if k != outcome}; self.same = {k for k, r in self.corr.items() if abs(r) > 0.9 or T.meta[k].get("of", k) == of or outcome in str(T.meta[k]["same_as"]).split()}
         self.all = [k for k in T.c if k != outcome and k not in self.same]; self.factors = [k for k in (factors or self.all) if k in self.all]; self.ok = ~np.isnan(self.Y) & (T.w > 0); self._tw = {}
@@ -195,14 +198,14 @@ class Relations:
 
     def born(self, x): return [k for k in self.all if k != x and self.T.place(k) == 0 and k not in self.twins(x)]
 
-    def effect(self, x, names, rows=None, curve=False):
+    def effect(self, x, names, rows=None, curve=False, Y=None):
         T = self.T; z = T.scale(x)[0]; keep = self.ok & ~np.isnan(z)
         if rows is not None:
             keep = keep & rows
         if keep.sum() < 100 or (T.binary(x) and min((z[keep] == 1).sum(), (z[keep] == 0).sum()) < 25) or np.nanstd(z[keep]) < 1e-9:
             return None
         C = block(T, names, keep); q = z - (0 if T.binary(x) else np.average(z[keep], weights=T.w[keep])); X = np.column_stack([q ** 2, q, C]) if curve else np.column_stack([q, C])
-        b, se, df, part = fit(T, self.Y, np.nan_to_num(X), keep); return {"b": b, "se": se, "df": df, "p": pval(b, se, df), "part": part, "n": int(keep.sum())}
+        b, se, df, part = fit(T, self.Y if Y is None else Y, np.nan_to_num(X), keep); return {"b": b, "se": se, "df": df, "p": pval(b, se, df), "part": part, "n": int(keep.sum())}
 
     def halves(self):
         """People used to find a link, and other people used to test it."""
@@ -247,12 +250,17 @@ class Relations:
         k = len(parts); P2 = np.array(P2).reshape(k, -1); final = P2[0] if k == 1 else np.minimum(1, 2 * np.median(P2, 0)); ok = {a: bool(p < .05) for a, p in zip(ask, final)}; pf = {a: float(p) for a, p in zip(ask, final)}
         for x in todo:
             self.say(f"judging {T.words(x)}"); R[x] = self.judge(R[x], ok[(x, False)], ok.get((x, True), False), min(pf[(x, False)], pf.get((x, True), 1)))
-        order = {"holds": 0, "curve": 1, "turns around": 1, "redirected": 2, "explained": 2, "explained by age and sex": 2, "runs the other way": 3, "not confirmed": 4, "no link": 5, "too little data": 6}
+        order = {"holds": 0, "curve": 1, "turns around": 1, "redirected": 2, "needs the assumption": 3, "explained": 2, "explained by age and sex": 2, "runs the other way": 3, "not confirmed": 4, "no link": 5, "too little data": 6}
         for r in R.values():
             for k in ("raw", "base", "full", "early", "born"):
                 r.pop(k, None)
         L = sorted(R.values(), key=lambda r: (order.get(r["verdict"], 9), -r.get("score", 0), -r.get("explains", 0)))
-        return plain({"outcome": self.y, "words": T.words(self.y), "unit": self.unit, "people": int(self.ok.sum()), "tested": len(ask), "how": "found in one round, tested in the other" if T.rounds is not None else "15 random halves: found in one half, tested in the other", "relations": L, "same_thing": [T.words(k) for k in self.same], "notes": T.notes, "when": time.strftime("%Y-%m-%d %H:%M")})
+        return plain({"outcome": self.y, "words": T.words(self.y), "unit": self.unit, "people": int(self.ok.sum()), "tested": len(ask), "how": "found in one round, tested in the other" if T.rounds is not None else "15 random halves: found in one half, tested in the other", "relations": L, "same_thing": [T.words(k) for k in self.same], "assumption": self.assumption(), "treated_by": self.treated[0] if self.treated else None, "notes": T.notes, "when": time.strftime("%Y-%m-%d %H:%M")})
+
+    def assumption(self):
+        if not self.treated:
+            return ""
+        k, op, v = self.treated; T = self.T; share = 100 * np.average(np.nan_to_num(T.c[k])[self.ok], weights=T.w[self.ok]); return f"{share:.0f}% are {T.words(k)}, which hides the original value. For them {T.words(self.y)} was {'raised by ' + format(v, 'g') + ' ' + T.meta[self.y]['unit'] if op == '+' else 'divided by ' + format(v, 'g')}: an assumption, common in population studies. The last column shows the result without it."
 
     def judge(self, r, straight, curved, p):
         T, x = self.T, r["factor"]; raw, base, full = r["raw"], r["base"], r["full"]; m = T.meta[x]; per = "yes against no" if T.binary(x) else f"per {self._step(x)}"
@@ -261,6 +269,8 @@ class Relations:
              "people": full["n"], "explains": round(100 * full["part"], 2), "p_other_people": round(p, 5), "corrected_for": [T.words(k) for k in r["early"]], "explained_by": [], "why": ""}
         f2 = full["part"] / max(1 - full["part"], 1e-9); f = math.sqrt(f2); o["hidden_factor_needs"] = round(100 * .5 * (math.sqrt(f2 * f2 + 4 * f2) - f2), 1)
         dirn = "higher" if self.say_effect(full["b"]) > 0 else "lower"; yw = T.words(self.y)
+        if self.treated and not self.log and x != self.treated[0]:
+            e = self.effect(x, r["early"], Y=np.where(self.ok, self.plainY, 0.0)); o["as_measured"] = round(self.say_effect(e["b"]), 3); plain_p = e
         if x in self.because:
             o.update(verdict="runs the other way", why=f"{m['words']} is a result of {yw}, so this table cannot show whether it changes {yw}."); return o
         if curved:
@@ -271,6 +281,7 @@ class Relations:
             on = self.later(x) if straight else []; path = self.effect(x, r["early"] + on) if on else None
             if path:
                 o["with_later"] = round(self.say_effect(path["b"]), 3)
+            smaller = sig(full) and sig(base) and full["b"] * raw["b"] > 0
             if straight and not (sig(base) and lost(base, full) > SHRINK) and path and T.place(x) and (not sig(path) or lost(full, path) > SHRINK):
                 by = self.explainers(x, r["early"], full["b"], r["early"] + on); o.update(verdict="redirected", explained_by=by); o["why"] = f"a real pattern, but it disappears when people with the same {', '.join(w for w, _ in by) or 'body and conditions'} are compared. Either {m['words']} works through that, or that is the real reason; this table cannot tell which."
             elif straight and not (sig(base) and lost(base, full) > SHRINK):
@@ -278,7 +289,7 @@ class Relations:
             elif straight and sig(full) and ((sig(base) and base["b"] * full["b"] < 0) or (sig(raw) and raw["b"] * full["b"] < 0)):
                 a = base if base["b"] * full["b"] < 0 else raw; o.update(verdict="turns around", explained_by=self.explainers(x, r["born"] if a is base else [], a["b"], r["early"] if a is base else r["born"])); o["why"] = f"looks like {'more' if a['b'] > 0 else 'less'} {yw} at first, but among comparable people it is the opposite. The first impression comes from " + (", ".join(w for w, _ in o["explained_by"]) or "other factors") + "."
             elif sig(raw, .01) and (not sig(base) or lost(raw, base) > SHRINK):
-                o.update(verdict="explained by age and sex", explained_by=self.explainers(x, [], raw["b"], r["born"])); o["why"] = "it disappears when people of the same age and sex are compared."
+                o.update(verdict="explained by age and sex", explained_by=self.explainers(x, [], raw["b"], r["born"])); o["why"] = "it disappears when people of the same age and sex are compared." if not sig(base) else "most of it disappears when people of the same age and sex are compared; a small part stays, but it was not confirmed in both groups of people." if smaller else "it changes direction when people of the same age and sex are compared, but that was not confirmed in both groups of people."
             elif sig(base, .01) and (not sig(full) or lost(base, full) > SHRINK):
                 o.update(verdict="explained", explained_by=self.explainers(x, r["born"], base["b"], r["early"])); o["why"] = "most of it belongs to " + (", ".join(w for w, _ in o["explained_by"]) or "several other factors together") + "."
             elif sig(full):
@@ -288,6 +299,10 @@ class Relations:
         alike = [T.words(k) for k in self.twins(x) if m.get("of", x) != T.meta[k].get("of", k)]
         if alike and o["verdict"] in ("holds", "curve", "redirected", "turns around"):
             o["cannot_separate"] = alike; o["why"] += f" It cannot be told apart from {', '.join(alike[:3])}: they nearly always move together."
+        if "as_measured" in o and o["verdict"] in ("holds", "curve", "redirected", "turns around"):     # the assumption about the medicine must not create a link by itself
+            c = o["verdict"] == "curve"; a, z = (self.effect(x, r["early"], curve=True, Y=np.where(self.ok, self.plainY, 0.0)), self.effect(x, r["early"], curve=True)) if c else (plain_p, full)
+            if not a or a["p"] >= .005 or a["b"] * z["b"] < 0:
+                o.update(verdict="needs the assumption", why=f"visible only after the correction for {T.words(self.treated[0])}. In the values as measured it is not there, so it may come from who gets treated. Not counted as found."); o.pop("score", None)
         if T.place(x) == 5 and o["verdict"] in ("holds", "curve", "turns around", "not confirmed"):
             o["why"] += " Medicines go to people who are already ill, so only a trial can settle what this one does."
         if o["verdict"] in ("holds", "curve"):
@@ -354,7 +369,13 @@ class Relations:
             rows.append({"factor": k, "words": r["words"], "value": v, "unit": T.meta[k]["unit"], "usual": round(float(np.average(T.c[k][around], weights=wa)) if T.binary(k) else float(tv), 2), "shift": round(self.say_effect(part), 2), "score": r.get("score"), "applies": abs(part) > .1 * spread and not note, "note": note or ("" if abs(part) > .1 * spread else "close to usual: explains little here")})
         rows.sort(key=lambda r: -abs(r["shift"])); back = lambda v: math.exp(v + 0) if self.log else v * self.mult + (0 if self.bin else 0); mid = T.scale(self.y)[1]; off = 0.0 if self.bin else mid
         out = {"outcome": T.words(self.y), "unit": "%" if self.bin else T.meta[self.y]["unit"], "similar_people": int(around.sum()), "similar_by": [T.words(k) for k in B], "usual_value": round(back(typical + off), 1), "expected_here": round(back(typical + total + off), 1), "spread": round(100 * (math.exp(spread) - 1) if self.log else spread * self.mult, 1), "factors": rows, "not_used": skipped, "because": [T.words(k) for k in self.because if values.get(k)]}
+        if self.treated and values.get(self.treated[0]) and not self.log:
+            _, op, v = self.treated; down = (lambda a: round(a - v, 1)) if op == "+" else (lambda a: round(a * v, 1)); out["usual_value"], out["expected_here"], out["on_treatment"] = down(out["usual_value"]), down(out["expected_here"]), T.words(self.treated[0])
         seen = values.get(self.y)
+        if seen is not None and out.get("on_treatment"):
+            seen_as = seen; seen = seen + v if op == "+" else seen / v
+        else:
+            seen_as = seen
         if seen is not None and not self.bin:
-            v = math.log(max(seen, 1e-9)) if self.log else float(seen); left = v - off - typical - total; out.update(seen=seen, unexplained=round(self.say_effect(left), 1), unexplained_in_spreads=round(left / spread, 1))
+            v = math.log(max(seen, 1e-9)) if self.log else float(seen); left = v - off - typical - total; out.update(seen=seen_as, unexplained=round(self.say_effect(left), 1), unexplained_in_spreads=round(left / spread, 1))
         return plain(out)

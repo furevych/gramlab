@@ -46,6 +46,8 @@ def get(url, tries=4, limit=400_000_000, timeout=120):
             err = e
             if getattr(e, "code", None) in (400, 401, 403, 404):
                 break                             # refused or gone: do not insist
+            if getattr(e, "code", None) == 429:            # the publisher asks for a pause: respect it
+                wait = str((e.headers or {}).get("Retry-After") or ""); time.sleep(min(900, max(65, int(wait) if wait.isdigit() else 0)))
             time.sleep(3 * (k + 1))
     raise RuntimeError(f"download failed: {url[:110]} ({err})")
 

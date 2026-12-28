@@ -88,6 +88,9 @@ PEOPLE = [
 # said or given BECAUSE of a measurement: such a column cannot be a reason for it, and is never used to correct for others
 BECAUSE = {"told_hypertension": "systolic diastolic", "bp_medicine": "systolic diastolic", "diabetes": "hba1c", "cholesterol_medicine": "cholesterol hdl", "medicines": "*"}
 SAME = {"systolic": "diastolic", "diastolic": "systolic"}                         # one measurement written as two numbers
+# ASSUMPTION: what the measurement would be without the medicine (+15/+10 mmHg and total cholesterol / 0.8 are the usual values in population
+# studies; leaving treatment out hides real factors: Tobin et al. 2005, doi 10.1002/sim.2165). The result as measured is always shown beside it.
+TREATED = {"systolic": "bp_medicine + 15", "diastolic": "bp_medicine + 10", "cholesterol": "cholesterol_medicine / 0.8"}
 NEEDED = {"DEMO", "BPXO", "BMX", "BPQ", "DIQ", "RXQ_RX"}                          # without these the dataset is not built
 
 
@@ -141,7 +144,7 @@ def nhanes(b, get=None):
     b.table("people", [("person", "integer"), ("round", "text")] + [(c[0], "real") for c in PEOPLE] + [("weight_exam", "real"), ("weight_blood", "real"), ("stratum", "integer"), ("cluster", "integer")], people, "one adult (20+) per row; empty means not measured or not answered", key=["person"])
     b.table("medicines", [("person", "integer"), ("medicine", "text"), ("days_taken", "real"), ("reason_icd10", "text")], meds, "medicines by name, only in the 2017-2020 round (CDC did not publish names for 2021-2023)")
     lab = lambda f, src: "; ".join(f"{r}: {c} = {L[f'{f}.{c}']}" for r, L in seen.items() for c in src if f"{f}.{c}" in L)
-    b.table("columns", [("name", "text"), ("words", "text"), ("unit", "text"), ("told_by", "text"), ("place", "integer"), ("because_of", "text"), ("same_as", "text"), ("source", "text")], [(c[0], c[1], c[2], c[3], c[4], BECAUSE.get(c[0]), SAME.get(c[0]), lab(c[5], c[6])) for c in PEOPLE], "what every column means, who says it, and its place in the order of events (0 birth … 6 measured today)", key=["name"])
+    b.table("columns", [("name", "text"), ("words", "text"), ("unit", "text"), ("told_by", "text"), ("place", "integer"), ("because_of", "text"), ("same_as", "text"), ("treated", "text"), ("source", "text")], [(c[0], c[1], c[2], c[3], c[4], BECAUSE.get(c[0]), SAME.get(c[0]), TREATED.get(c[0]), lab(c[5], c[6])) for c in PEOPLE], "what every column means, who says it, and its place in the order of events (0 birth … 6 measured today)", key=["name"])
     b.links("medicines", "person", "people", "person")
     n = {r: b.one("select count(*) from people where round=?", r) for r in ROUNDS}
     b.between("adults in 2017-2020", n["2017-2020"], 8500, 10000); b.between("adults in 2021-2023", n["2021-2023"], 7000, 9500)
@@ -248,7 +251,7 @@ def known(b, get=None):
         b.say(f"reading: {rel}")
         q = f'SELECT ?a ?al ?b ?bl WHERE {{ {extra} ?a wdt:{p} ?b . ?a rdfs:label ?al . FILTER(LANG(?al)="en") ?b rdfs:label ?bl . FILTER(LANG(?bl)="en") }}'
         got = [(r["a"]["value"].rsplit("/", 1)[-1], r["al"]["value"], rel, r["b"]["value"].rsplit("/", 1)[-1], r["bl"]["value"]) for r in json.loads(get(SPARQL + urllib.parse.quote(q), tries=3))["results"]["bindings"]]
-        rows |= {g for g in got if g[0] != g[3]}; count[rel] = len(got); time.sleep(3)
+        rows |= {g for g in got if g[0] != g[3]}; count[rel] = len(got); time.sleep(65)
     b.table("relations", [("subject_id", "text"), ("subject", "text"), ("relation", "text"), ("object_id", "text"), ("object", "text")], sorted(rows), "one stated relation per row: subject - relation - object", key=["subject_id", "relation", "object_id"])
     for rel, lo in (("treats", 3000), ("has symptom", 1500), ("has risk factor", 200), ("has cause", 300), ("interacts with", 500)):
         b.between(f"relations '{rel}'", count[rel], lo, 200000)
