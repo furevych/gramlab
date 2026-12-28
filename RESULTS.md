@@ -1673,3 +1673,10 @@ Crash: an index rebuild overwrote passages.jsonl while the chat still read it by
 Whole-article reading: 160 training questions, 31 → 34 right, 0 lost (too few to be sure). Held-out 400: right 28.0% → 28.5%, confidently
 wrong 20.0% → 20.5%, crash 0, finance 19.2% → 17.9% (one question of 78). The rise from 26.0% to 28.0% before that came from world-basics articles.
 finance-basics: 4,381 titles from six Wikipedia lists, 102 stored at 12:31, about 7 a minute.
+
+## 2026-12-27 — portable copy on a USB drive
+
+6.2 GB, 3,996 files on D:\gramlab-portable, 1st copy about 30 minutes (drive writes 9 MB/s, small files about 6 a second). First test start failed:
+the library cloudpickle was not on the hand-written list, now the list comes from the libraries' own requirements. Second pass: 3,959 files read back,
+0 damaged; gramlab.exe started from the drive (8.13 million passages, 31 indexes, picker on) and answered 3 of 3 questions. Memory 8.5 GB.
+Found in that test: collectors were still on in the copy (the switch is in project.json, the code looked for state.json); fixed. Not tried on a second computer.

@@ -157,7 +157,7 @@ def tidy(t):
             if m:
                 rec["path"] = f"{m.group(1)}/{m.group(2)}"
         reg.write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
-    for f in list((data / "projects").glob("*/state.json")) + [data / "user" / "gym" / "state.json"]:
+    for f in list((data / "projects").glob("*/project.json*")) + [data / "user" / "gym" / "state.json"]:
         if f.exists():
             s = json.loads(f.read_text(encoding="utf-8"))
             for k in ("enabled", "on"):
@@ -252,7 +252,7 @@ def run(d, target, pause, rev=""):
     for f in walk(t / "data"):
         if f not in want and f.relative_to(t / "data").parts[0].startswith("bm25"):
             f.unlink()
-    g = memory(); ram = f"about {g:.0f} GB of free memory (the first computer uses {g} GB)" if g else "8 GB of free memory"
+    g = memory(); ram = f"{int(g) + 1} GB of free memory (a computer with 16 GB or more)" if g else "9 GB of free memory (a computer with 16 GB or more)"
     (t / "READ ME FIRST.txt").write_text(README.format(ram=ram, when=time.strftime("%Y-%m-%d %H:%M"), rev=rev), encoding="utf-8", newline="\r\n"); (t / "start gramlab.bat").write_text(BAT, encoding="ascii", newline=""); put(EXE, t / "gramlab.exe")
     if os.name == "nt":
         isolate(t)
