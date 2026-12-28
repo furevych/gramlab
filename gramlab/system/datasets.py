@@ -292,12 +292,14 @@ RECIPES = {
                      ("New exploited holes per year", "SELECT substr(added,1,4) AS year, COUNT(*) AS holes FROM exploited_vulnerabilities GROUP BY year ORDER BY year"),
                      ("Support ending soon", "SELECT name, release, supported_until FROM releases JOIN products USING(product) WHERE supported_until BETWEEN date('now') AND date('now','+90 days') ORDER BY supported_until")]},
 }
+from . import health  # noqa: E402
+RECIPES.update(health.RECIPES)
 LOCAL = {"human-metabolism": {"title": "Human metabolism", "topic": "medicine", "about": "Metabolites, reactions, enzymes and the genes behind them, and 1,131 pathways.",
     "licence": "CC BY 4.0 (Human-GEM, credit required), CC0 (WikiPathways)", "licence_url": "https://github.com/SysBioChalmers/Human-GEM/blob/main/LICENSE.md", "source": "Human-GEM and WikiPathways", "source_url": "https://github.com/SysBioChalmers/Human-GEM",
     "version": "Human-GEM 2.2.0", "collected": "2026-12-27 00:20", "notes": "A research model, not medical advice.", "checks": [], "table_notes": {},
     "examples": [{"title": "Most connected metabolites", "sql": "SELECT m.name, COUNT(*) AS reactions FROM reaction_metabolites r JOIN metabolites m ON m.metabolite_id=r.metabolite_id GROUP BY m.name ORDER BY 2 DESC LIMIT 15"},
                  {"title": "Largest pathways", "sql": "SELECT p.name, COUNT(*) AS genes FROM pathway_genes g JOIN pathways p ON p.pathway_id=g.pathway_id GROUP BY p.pathway_id ORDER BY genes DESC LIMIT 15"}]}}
-ORDER = ["world-economy", "us-treasury", "foods", "diseases", "software", "human-metabolism"]
+ORDER = ["health-survey", "medicines", "medical-relations", "diseases", "foods", "human-metabolism", "world-economy", "us-treasury", "software"]
 
 
 def _tables(c):

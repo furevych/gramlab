@@ -238,6 +238,27 @@ class Handler(BaseHTTPRequestHandler):
                 if act == "collect":
                     ds.start(d, [name] if name else list(ds.RECIPES))
                 return self._send(200, {"datasets": ds.listing(d), "folder": str(ds.root(d))})
+            if self.path == "/api/relate":
+                from . import relroom as rr
+                act, d, name, y = body.get("action", "list"), data_dir(), str(body.get("table") or rr.SURVEY), str(body.get("outcome", ""))
+                try:
+                    if act == "columns":
+                        return self._send(200, rr.columns(d, name))
+                    if act == "result":
+                        return self._send(200, rr.result(d, name, y) or {"none": True})
+                    if act == "scan":
+                        rr.scan(d, name, [y] if y else [k for k in rr.OUTCOMES]); return self._send(200, dict(rr.JOB))
+                    if act == "idea":
+                        return self._send(200, rr.idea(d, name, str(body.get("factor", "")), y, str(body.get("way", "any")), body.get("note", "")))
+                    if act == "case":
+                        return self._send(200, rr.case(d, name, y, body.get("values") or {}, str(body.get("medicines", ""))))
+                    if act == "upload":
+                        return self._send(200, rr.save_table(d, body.get("name", "table"), str(body.get("text", ""))))
+                    if act == "places":
+                        rr.set_places(d, name, body.get("places") or {}); return self._send(200, rr.columns(d, name))
+                    return self._send(200, rr.overview(d))
+                except ValueError as e:
+                    return self._send(200, {"error": str(e)})
             if self.path == "/api/scan":
                 from .scan import run as scan_run, fmt as scan_fmt, QUERIES, run_finance, fmt_finance
                 chat, _ = ensure_loaded(None)
@@ -638,7 +659,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  </details>
 </aside>
 <main>
- <nav><button class="on" data-t="chat">Chat</button><button data-t="data">Data</button><button data-t="library">Library</button><button data-t="analyze">Summarize</button><button data-t="projects">Collect</button><button data-t="gym">Training</button></nav>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="data">Data</button><button data-t="relate">Relations</button><button data-t="library">Library</button><button data-t="analyze">Summarize</button><button data-t="projects">Collect</button><button data-t="gym">Training</button></nav>
  <section id="chat" class="on">
   <div id="log"></div>
   <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
@@ -651,6 +672,21 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
   <p class="mut">One per line: question | correct answer. They are asked first.</p>
   <textarea id="gy_txt" rows="5" style="width:100%" placeholder="what is the normal resting heart rate for adults | 60 to 100"></textarea>
   <div><button id="gy_add">Add</button> <span id="gy_at" class="mut"></span></div>
+ </section>
+ <style>#relate>*{flex:none}#relate select{width:auto;max-width:340px}#relate .row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}#relate .row>span{padding-bottom:9px}#relate input[type=number]{background:#0b0c10;color:inherit;border:1px solid #2a2d38;border-radius:6px;padding:8px;font:inherit}#relate input[type=text]{width:360px;max-width:100%}#relate #rl_cf label{display:block;min-width:150px}#relate tr[data-i]:hover td{background:#171a22}</style>
+ <section id="relate">
+  <p class="mut">Finds which factors go together with an outcome, tests each link on other people, and says which links are really explained by something else. Links are not proof of cause, and nothing here is medical advice.</p>
+  <div class="row"><label>Table <select id="rl_t"></select></label> <label>Outcome <select id="rl_y"></select></label> <button id="rl_go">Find relations</button> <button id="rl_all">All main outcomes</button> <label class="mut">Own table (CSV) <input type="file" id="rl_f" accept=".csv,.tsv,.txt"></label></div>
+  <div id="rl_s" class="mut" style="margin:6px 0" role="status"></div>
+  <div id="rl_out" style="overflow:auto"></div>
+  <details id="rl_ideas" open style="margin-top:20px"><summary><b>Test my hypothesis</b></summary>
+   <div class="row" style="margin-top:8px"><select id="rl_x" aria-label="factor"></select> <span>goes with</span> <select id="rl_w" aria-label="direction"><option value="higher">higher</option><option value="lower">lower</option><option value="any">a different</option></select> <span id="rl_yw"></span> <button id="rl_i">Test</button></div>
+   <div id="rl_il" style="margin-top:8px"></div></details>
+  <details id="rl_case" style="margin-top:20px"><summary><b>One case: which relations can apply here</b></summary>
+   <p class="mut">Fill in what is known, leave the rest empty. Search the outcome first.</p><div id="rl_cf" class="row" style="flex-wrap:wrap"></div>
+   <div class="row" style="margin-top:6px"><input type="text" id="rl_m" size="44" placeholder="medicines, comma-separated: prednisone, ibuprofen" aria-label="medicines"> <button id="rl_c">Explain this case</button></div><div id="rl_co" style="margin-top:8px"></div></details>
+  <details id="rl_pl" style="margin-top:20px"><summary><b>Order of events</b></summary>
+   <p class="mut">A link is corrected only for things that come before it. Check the guess for your own table: it is an assumption that changes the results.</p><div id="rl_pt" style="overflow:auto"></div></details>
  </section>
  <section id="data">
   <p class="mut">Tables for your own analysis, kept apart from the articles the chat reads. Each one comes from its publisher, with the licence checked. An update replaces the old data only if every check passes.</p>
@@ -916,6 +952,28 @@ $('#ds_csv').onclick=async()=>{if(!$('#ds_sql').value.trim())return;$('#ds_qt').
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+r.csv],{type:'text/csv'}));a.download=DSN+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);$('#ds_qt').textContent=`${r.rows.toLocaleString()} rows saved${r.more?' (cut at one million)':''}`};
 $('#ds_all').onclick=async()=>dsList(await post('/api/datasets',{action:'collect'}));
 document.querySelector('nav button[data-t=data]').addEventListener('click',()=>dsList());
+let RLW=0,RLC=[],RLR=null;const rl=(a,o)=>post('/api/relate',{action:a,table:$('#rl_t').value||'health-survey',outcome:$('#rl_y').value,...o});
+const RLN={holds:'holds',curve:'too little and too much','turns around':'opposite of first impression',redirected:'may belong to something later',explained:'explained by others','explained by age and sex':'explained by age and sex','runs the other way':'result of the outcome','not confirmed':'idea only','no link':'no link','too little data':'too little data'};
+async function rlInit(){const r=await post('/api/relate');if(r.error){$('#rl_s').textContent=r.error;return}const t=$('#rl_t'),old=t.value;t.innerHTML=(r.tables||[]).map(x=>`<option value="${esc(x)}">${x==='health-survey'?'US health survey':esc(x)}</option>`).join('');if(old&&r.tables.includes(old))t.value=old;
+ if(!r.tables.length){$('#rl_s').textContent='First collect "US health survey" in the Data tab, or choose your own table.';return}rlIdeas(r.ideas);rlJob(r.job);await rlCols()}
+async function rlCols(){$('#rl_all').style.display=$('#rl_t').value==='health-survey'?'':'none';const r=await rl('columns');if(r.error){$('#rl_s').textContent=r.error;return}RLC=r.columns;$('#rl_co').innerHTML='';const y=$('#rl_y').value,o=RLC.map(c=>`<option value="${esc(c.name)}">${esc(c.words)}</option>`).join('');$('#rl_y').innerHTML=o;$('#rl_x').innerHTML=o;$('#rl_y').value=RLC.some(c=>c.name===y)?y:RLC.some(c=>c.name==='systolic')?'systolic':RLC[RLC.length-1].name;
+ $('#rl_pt').innerHTML='<table><tr><th>Column</th><th>Filled</th><th>Place in the order</th></tr>'+[...new Map(RLC.map(c=>[c.of,c])).values()].map(c=>`<tr><td>${esc(c.of===c.name?c.words:c.of)}</td><td>${c.filled}%</td><td><select data-of="${esc(c.of)}"><option value="">order unknown</option>${r.places.map((p,i)=>`<option value="${i}" ${c.place===i?'selected':''}>${p}</option>`).join('')}</select></td></tr>`).join('')+'</table>'+((r.notes||[]).length?`<p class="mut">${r.notes.map(esc).join('<br>')}</p>`:'');
+ $('#rl_pt').querySelectorAll('select').forEach(s=>s.onchange=async()=>{const p={};$('#rl_pt').querySelectorAll('select').forEach(q=>p[q.dataset.of]=q.value===''?null:+q.value);await rl('places',{places:p});$('#rl_s').textContent='Order saved. Search again to use it.'});rlShow()}
+async function rlShow(){const y=$('#rl_y').value,c=RLC.find(c=>c.name===y);$('#rl_yw').textContent=c?c.words:'';const r=await rl('result');RLR=r.none?null:r;if(r.none){$('#rl_out').innerHTML='<p class="mut">Not searched yet.</p>';$('#rl_cf').innerHTML='';return}
+ const n=v=>v==null?'':(+v).toLocaleString(undefined,{maximumFractionDigits:2}),sg=v=>v==null?'':(v>0?'+':'')+n(v);
+ $('#rl_out').innerHTML=`<p><b>${esc(r.words)}</b>: ${r.people.toLocaleString()} people, ${r.tested} questions, ${esc(r.how)}. Changes are in ${esc(r.unit)}.</p><table><tr><th>Factor</th><th>Verdict</th><th>At first</th><th>Same age and sex</th><th>Fair comparison</th><th>95% range</th><th>Evidence (0-10)</th></tr>`+r.relations.map((x,i)=>`<tr data-i="${i}" style="cursor:pointer"><td>${esc(x.words||x.factor)}<br><small class="mut">${esc(x.per||'')}</small></td><td>${RLN[x.verdict]||x.verdict}</td><td>${sg(x.seen)}</td><td>${sg(x.after_age_sex)}</td><td>${x.verdict==='curve'?'turns at '+n(x.turns_at):sg(x.after_all)}</td><td>${x.range&&x.verdict!=='curve'?sg(x.range[0])+' to '+sg(x.range[1]):''}</td><td>${x.score==null?'':n(x.score)}</td></tr><tr id="rl_d${i}" style="display:none"><td colspan="7">${rlWhy(x,r)}</td></tr>`).join('')+'</table><p class="mut">Click a row to see why.</p>';
+ $('#rl_out').querySelectorAll('tr[data-i]').forEach(t=>t.onclick=()=>{const d=$('#rl_d'+t.dataset.i);d.style.display=d.style.display==='none'?'':'none'});
+ const F=[...new Set(['age','female',...r.relations.filter(x=>['holds','curve','turns around'].includes(x.verdict)).map(x=>x.factor)])].filter(k=>RLC.some(c=>c.name===k)).concat(y);$('#rl_cf').innerHTML=F.map(k=>{const c=RLC.find(c=>c.name===k);return `<label style="margin:4px 10px 4px 0">${esc(c.words)}<br>${c.yesno?`<select data-k="${esc(k)}"><option value=""></option><option value="1">yes</option><option value="0">no</option></select>`:`<input type="number" step="any" data-k="${esc(k)}" style="width:90px"> <small class="mut">${esc(c.unit)}</small>`}</label>`}).join('')}
+function rlWhy(x,r){let h=esc((x.why||'').replace(/^./,c=>c.toUpperCase()));if(x.explained_by&&x.explained_by.length)h+='<br>Taken over by: '+x.explained_by.map(e=>`${esc(e[0])} (${Math.min(100,Math.round(e[1]*100))}%)`).join(', ');if(x.with_later!=null)h+=`<br>After comparing people with the same body and conditions too: ${x.with_later} ${esc(r.unit)}`;(x.groups||[]).forEach(g=>{const k=Object.keys(g).filter(k=>k!=='by'&&k!=='opposite');h+=`<br>Different by ${esc(g.by)}: ${k.map(a=>`${esc(a)} ${g[a]}`).join(', ')}${g.opposite?' (opposite directions)':''}`});
+ if(x.without_treated)h+=`<br>Among people not ${esc(x.without_treated.treatment)}: ${x.without_treated.effect}${x.without_treated.clear?'':' (not clear)'}`;if(x.score!=null)h+=`<br>A hidden factor would have to explain ${x.hidden_factor_needs}% of what is left in both to erase it. ${x.known?'Already described: '+esc(x.known)+'.':'Not in the list of known relations.'}<br><small class="mut">Score: ${Object.entries(x.score_parts).map(([a,b])=>esc(a)+' '+b).join(', ')}</small>`;if(x.told_by)h+=`<br><small class="mut">Told by: ${esc(x.told_by)}. Place: ${esc(x.place)}. People: ${(x.people||0).toLocaleString()}. Corrected for: ${(x.corrected_for||[]).map(esc).join(', ')||'nothing'}</small>`;return h}
+function rlJob(j){clearTimeout(RLW);if(!j)return;$('#rl_s').textContent=j.state==='idle'?'':j.state==='running'?'Searching: '+j.message:j.state==='failed'?'Failed: '+j.message:j.message;if(j.state==='running')RLW=setTimeout(async()=>{const r=await post('/api/relate');rlJob(r.job);if(r.job.state!=='running')rlShow()},2000)}
+function rlIdeas(L){$('#rl_il').innerHTML=(L||[]).slice().reverse().map(i=>`<div style="margin:6px 0"><b>${esc(i.answer)}</b>: ${esc(i.x)} goes with ${i.way==='any'?'a different':i.way} ${esc(i.y)} <small class="mut">${esc(i.when)}</small><br><small>${esc(i.relation.why||'')} ${i.relation.after_all!=null?`Fair comparison: ${i.relation.after_all} ${esc(i.unit)} ${esc(i.relation.per)}.`:''}</small></div>`).join('')||'<span class="mut">No hypotheses yet.</span>'}
+$('#rl_t').onchange=rlCols;$('#rl_y').onchange=rlShow;$('#rl_go').onclick=async()=>{const r=await rl('scan');r.error?$('#rl_s').textContent=r.error:rlJob(r)};$('#rl_all').onclick=async()=>{const r=await rl('scan',{outcome:''});r.error?$('#rl_s').textContent=r.error:rlJob(r)};
+$('#rl_i').onclick=async()=>{$('#rl_i').disabled=true;const r=await rl('idea',{factor:$('#rl_x').value,way:$('#rl_w').value});$('#rl_i').disabled=false;if(r.error){$('#rl_s').textContent=r.error;return}rlIdeas((await post('/api/relate')).ideas)};
+$('#rl_c').onclick=async()=>{const v={};$('#rl_cf').querySelectorAll('[data-k]').forEach(e=>{if(e.value!=='')v[e.dataset.k]=+e.value});const r=await rl('case',{values:v,medicines:$('#rl_m').value});if(r.error){$('#rl_co').textContent=r.error;return}const u=esc(r.unit||'');
+ $('#rl_co').innerHTML=`<p>${r.similar_people.toLocaleString()} similar people${r.similar_by.length?' (same '+r.similar_by.map(esc).join(', ')+')':''} usually have <b>${r.usual_value} ${u}</b>. With these factors about <b>${r.expected_here} ${u}</b> is expected; people differ from that by about ±${r.spread}.${r.seen!=null?` Measured: <b>${r.seen}</b>, so ${r.unexplained} ${u} stays unexplained${Math.abs(r.unexplained_in_spreads)<2?', which is within ordinary differences':', which is unusual: look for something not in this table'}.`:''}</p>`+(r.factors.length?`<table><tr><th>Factor</th><th>Here</th><th>Usual</th><th>Shift</th><th>Applies?</th></tr>${r.factors.map(f=>`<tr><td>${esc(f.words)}</td><td>${f.value} ${esc(f.unit)}</td><td>${f.usual}</td><td>${f.shift>0?'+':''}${f.shift}</td><td>${f.applies?'yes':'no: '+esc(f.note)}</td></tr>`).join('')}</table>`:'')+((r.medicines||[]).length?'<p><b>Medicines</b><br>'+r.medicines.map(m=>!m.found?`${esc(m.medicine)}: not in the medicine tables`:m.effects.length?m.effects.map(e=>`${esc(m.medicine)}: the label names a possible change ${e.direction} <small class="mut">“${esc(e.sentence)}”</small>`).join('<br>'):`${esc(m.medicine)}: the label's side effects do not name this sign`).join('<br>')+'</p>':'')+(r.because.length?`<p class="mut">${r.because.map(esc).join(', ')}: a result of this outcome, so not counted as a reason.</p>`:'')+'<p class="mut">Statistics of groups, not a diagnosis of a person.</p>'};
+$('#rl_f').onchange=async e=>{const f=e.target.files[0];if(!f)return;$('#rl_s').textContent='Reading '+f.name;const r=await rl('upload',{name:f.name,text:await f.text()});if(r.error){$('#rl_s').textContent=r.error;return}await rlInit();$('#rl_t').value=r.name;await rlCols();$('#rl_s').textContent=`${r.rows.toLocaleString()} rows, ${r.columns} usable columns. Check "Order of events", choose the outcome, then search.`;$('#rl_pl').open=true};
+document.querySelector('nav button[data-t=relate]').addEventListener('click',rlInit);
 status();
 </script></body></html>"""
 

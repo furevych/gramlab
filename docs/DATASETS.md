@@ -10,6 +10,7 @@ Code: `gramlab/system/datasets.py`; API: `POST /api/datasets` `{action: list | c
 | foods | USDA SR Legacy (April 2018, final) | CC0 |
 | diseases | Human Disease Ontology (SNOMED codes left out: separate licence) | CC0 |
 | software | endoflife.date (descriptions left out: CC BY-SA) + CISA KEV | MIT, CC0 |
+| health-survey, medicines, medical-relations | see RELATIONS.md | public domain, CC0 |
 | human-metabolism | Human-GEM + WikiPathways, `scripts/build_metabolism_db.py` | CC BY 4.0, CC0 |
 
 A collector builds a new file, runs its checks (complete download, unique keys, no broken links, plausible ranges, known

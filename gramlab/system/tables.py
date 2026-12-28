@@ -186,6 +186,10 @@ class Tables:
         self.subject = ""
         q = re.sub(r"\s+", " ", question.lower().replace("’", "'").replace("?", " ").replace("!", " ")).strip(" .,")
         q = re.sub(r"(\w)'s\b", r"\1", q); q = re.sub(r"(?<=\w)[,;:](?=\s)", " ", q); q = re.sub(r"\s+", " ", q)
+        from . import relroom
+        got = relroom.answer(self.root.parent, q) if len(q.split()) <= 16 else None
+        if got:
+            self.subject = got[1]; return got
         if len(q.split()) > 16 or re.search(r"\b(?:why|cause|caused|causes|explain|predict|forecast|will|should|affect|effect|impact)\b", q):
             return None
         for name, f in (("us-treasury", self.treasury), ("software", self.software), ("diseases", self.diseases), ("foods", self.foods), ("world-economy", self.world)):
