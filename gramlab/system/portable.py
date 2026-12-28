@@ -17,7 +17,8 @@ from pathlib import Path
 
 NAME = "gramlab-portable"
 SKIP_DATA = {"_dom", "_dense", "_core", "_wiki", "backups"}
-LIBS = ["numpy", "numpy.libs", "scipy", "scipy.libs", "sklearn", "joblib", "threadpoolctl.py", "six.py", "onnxruntime", "tokenizers", "flatbuffers", "google", "packaging", "typing_extensions.py", "narwhals"]
+ROOTS = ("numpy", "scipy", "scikit-learn", "joblib", "onnxruntime", "tokenizers")      # what gramlab imports; their own needs are looked up
+NOT_NEEDED = {"huggingface-hub"}                                                   # tokenizers: only for downloading models
 SKIP_PY = {"__pycache__", "test", "tests", "idlelib", "turtledemo", "tkinter", "ensurepip", "site-packages", "lib2to3", "Doc", "Tools", "include", "libs", "tcl", "Scripts", "share", "etc"}
 EXE = Path(__file__).parent / "data" / "gramlab.exe"                            # built from scripts/launcher.c
 JOB = {"state": "idle", "message": "", "done": 0, "total": 0, "copied": 0, "files": 0, "target": ""}
@@ -73,19 +74,32 @@ def mirror(pairs, keep_root=None):
         put(a, b); JOB["files"] += 1
 
 
+def libraries(site):
+    """Every file of the needed libraries, their own requirements and licences included."""
+    from importlib import metadata as md
+    key = lambda n: re.sub(r"[-_.]+", "-", n).lower()
+    dists = {key(x.metadata["Name"]): x for x in md.distributions(path=[str(site)]) if x.metadata["Name"]}; todo, seen, out = [key(r) for r in ROOTS], set(), set()
+    while todo:
+        n = todo.pop()
+        if n in seen or n in NOT_NEEDED or n not in dists:
+            continue
+        seen.add(n)
+        for r in dists[n].requires or []:
+            if "extra ==" not in r.replace("extra==", "extra =="):
+                todo.append(key(re.match(r"[A-Za-z0-9._-]+", r).group(0)))
+        for f in dists[n].files or []:
+            q = Path(os.path.normpath(site / f)); parts = Path(f).parts
+            if ".." not in parts and "__pycache__" not in parts and not ({"tests", "test"} & set(parts)) and q.is_file():
+                out.add(q)
+    return sorted(out)
+
+
 def plan(d, target):
     """What goes where. `live` files change while the app runs and are copied with the collectors paused."""
     d, t = Path(d), Path(target); repo = Path(__file__).resolve().parents[2]; base = Path(sys.base_prefix); site = next((Path(p) for p in sys.path if p.endswith("site-packages") and Path(p).is_dir()), None)
     py = [(f, t / "python" / f.relative_to(base)) for f in walk(base, SKIP_PY) if f.parent == base and f.suffix.lower() in (".exe", ".dll", ".txt") or base / "Lib" in f.parents or base / "DLLs" in f.parents]
-    for l in LIBS:
-        p = site / l if site else None
-        if p is not None and p.is_dir():
-            py += [(f, t / "python" / "Lib" / "site-packages" / f.relative_to(site)) for f in walk(p, {"tests", "test"})]
-        elif p is not None and p.is_file():
-            py.append((p, t / "python" / "Lib" / "site-packages" / l))
-    for i in (site.glob("*.dist-info") if site else ()):                          # licences travel with the libraries
-        if re.match(r"(?:numpy|scipy|scikit_learn|joblib|threadpoolctl|six|onnxruntime|tokenizers|flatbuffers|protobuf|packaging|typing_extensions|narwhals)-", i.name):
-            py += [(f, t / "python" / "Lib" / "site-packages" / f.relative_to(site)) for f in walk(i)]
+    if site:
+        py += [(f, t / "python" / "Lib" / "site-packages" / f.relative_to(site)) for f in libraries(site)]
     sysdir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"      # runtime DLLs a fresh Windows may lack (allowed next to the program)
     for n in ("msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "vcruntime140.dll", "vcruntime140_1.dll", "concrt140.dll", "vcomp140.dll"):
         if (sysdir / n).exists():
