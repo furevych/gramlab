@@ -178,10 +178,10 @@ def answer(d, q):
     sign = {"blood pressure": r"blood pressure", "pulse": r"pulse|heart rate", "weight": r"(?:body )?weight", "blood sugar": r"blood sugar|glucose", "potassium": r"potassium", "sodium": r"sodium"}; any_s = "|".join(f"(?P<{k.replace(' ', '_')}>{p})" for k, p in sign.items())
     m = re.fullmatch(rf"(?:what|which) (?:medicines?|medications?|drugs?) (?:can |could |may )?(?:(?P<up>{UP})|(?P<down>{DOWN})) (?:the )?(?:{any_s})", q)
     if m:
-        s = next(k for k in sign if m.group(k.replace(" ", "_"))); way = "up" if m.group("up") else "down"; got = rows(d, "medicines", "select e.medicine, coalesce(m.class,'') from effects e join medicines m using(medicine) where indicator=? and direction=? order by e.section='warnings' desc, e.medicine", s, way)
+        s = next(k for k in sign if m.group(k.replace(" ", "_"))); way = "up" if m.group("up") else "down"; got = rows(d, "medicines", "select e.medicine, coalesce(m.class,'') from effects e join medicines m using(medicine) where indicator=? and direction=? order by e.section='side effects and warnings' desc, e.medicine", s, way)
         if not got:
             return None
-        return f"The labels of {len(got)} medicine{'s' if len(got) > 1 else ''} in my table name {'higher' if way == 'up' else 'lower'} {s} as a possible side effect, for example: " + ", ".join(a for a, _ in got[:25]) + ("…" if len(got) > 25 else "") + ".\n\nA listed side effect is possible, not certain. Do not change a medicine without your doctor.\nSource: US drug labels (openFDA). The full list with sentences is in the Data tab.", s, "medicine labels", "medicines"
+        return f"The labels of {len(got)} medicine{'s' if len(got) > 1 else ''} in my table name {'higher' if way == 'up' else 'lower'} {s} as a possible side effect, often a rare one. Those that also warn about it come first: " + ", ".join(a for a, _ in got[:25]) + ("…" if len(got) > 25 else "") + ".\n\nA listed side effect is possible, not certain. Do not change a medicine without your doctor.\nSource: US drug labels (openFDA). The full list with sentences is in the Data tab.", s, "medicine labels", "medicines"
     m = re.fullmatch(rf"(?:can|does|could|may|do) (?P<med>[a-z][a-z0-9 -]{{2,40}}?) (?:affect|change|(?P<up>raise|increase|elevate)|(?P<down>lower|reduce|decrease)) (?:the |my )?(?:{any_s})", q)
     if m:
         s = next(k for k in sign if m.group(k.replace(" ", "_"))); r = label_effects(d, [m.group("med").strip()], s)[0]
