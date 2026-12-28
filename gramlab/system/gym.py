@@ -18,7 +18,7 @@ from collections import Counter
 from pathlib import Path
 
 SETS = Path(__file__).resolve().parent / "data" / "gym"
-ASK = {"mode": "passage", "learned": False, "enrich": False, "evidence": False, "writer": False, "remember": False}
+ASK = {"mode": "passage", "learned": False, "enrich": False, "evidence": False, "writer": False, "remember": False, "live": False}
 
 
 def norm(s):
@@ -73,11 +73,11 @@ class Gym(threading.Thread):
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     # ---- one question
-    def grade(self, chat, item, diagnose=True):
+    def grade(self, chat, item, diagnose=True, live=False):
         q, ans = item["question"], item["answer"]
         t0 = time.time()
         try:
-            a = chat.ask(q, **ASK)
+            a = chat.ask(q, **{**ASK, "live": live})
         except Exception as e:
             return {"grade": "crash", "note": f"{type(e).__name__}: {e}"[:160], "title": "", "text": "", "sec": round(time.time() - t0, 2)}
         row = {"title": str(a.title), "text": a.text[:240], "why": str(a.why)[:160], "sec": round(time.time() - t0, 2)}
@@ -110,11 +110,12 @@ class Gym(threading.Thread):
             time.sleep(1)                                    # you are chatting: the gym steps aside
         return self.state["on"]
 
-    def measure(self):
-        self.state["phase"] = "measure"
+    def measure(self, live=False):
+        """live=True: the same exam while whole Wikipedia articles may be read (a separate line in the scores)."""
+        self.state["phase"] = "measure online" if live else "measure"
         chat = self.get_chat(); talk_bad, c, unsure_wrong = [], Counter(), 0
         by = {}
-        for it in self.talk:
+        for it in self.talk if not live else []:
             if not self.wait_turn():
                 return
             with self.ask_lock:
@@ -131,7 +132,7 @@ class Gym(threading.Thread):
             if not self.wait_turn():
                 return
             with self.ask_lock:
-                r = self.grade(chat, it, diagnose=False)
+                r = self.grade(chat, it, diagnose=False, live=live)
             if r["grade"] == "crash":
                 self.state["error"] = f"{time.strftime('%H:%M:%S')} test question “{it['question'][:60]}”: {r.get('note', '')}"[:200]
             c[r["grade"]] += 1; by.setdefault(it["topic"], Counter())[r["grade"]] += 1
@@ -139,12 +140,18 @@ class Gym(threading.Thread):
             self.state["measured"] = i + 1
             time.sleep(0.05)
         n = max(1, len(self.hold)); wrong = n - c["right"]
-        row = {"when": time.strftime("%Y-%m-%d %H:%M"), "rev": self.rev, "n": n, "right": round(c["right"] / n, 3), "crash": c["crash"],
+        row = {"when": time.strftime("%Y-%m-%d %H:%M"), "rev": self.rev, "mode": "online" if live else "offline", "n": n, "right": round(c["right"] / n, 3), "crash": c["crash"],
                "admits_unsure_when_wrong": round(unsure_wrong / max(1, wrong), 3), "confidently_wrong": round((wrong - unsure_wrong) / n, 3),
                "topics": {t: round(k["right"] / max(1, sum(k.values())), 3) for t, k in by.items()},
                "dialogue": round(1 - len(talk_bad) / max(1, len(self.talk)), 3), "dialogue_misses": talk_bad[:12]}
+        lv = getattr(chat, "live", None)
+        if live and lv is not None and lv.status()["waiting"]:
+            row["note"] = "Wikipedia did not answer for a part of the exam"
         self.append("scores.jsonl", row)
-        self.state["measured_rev"] = self.rev; self.state["since"] = 0; self.save()
+        if live or lv is None:
+            self.state["measured_rev"] = self.rev; self.state["since"] = 0; self.save()
+        else:
+            self.measure(live=True)
 
     def next_item(self):
         extra = read(self.dir / "extra.jsonl"); k = self.state.get("extra_cursor", 0)

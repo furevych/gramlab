@@ -74,6 +74,12 @@ def ensure_loaded(writer=None):
             from .tables import Tables
             STATE["chat"].tables = Tables(data_dir())
             STATE["chat"].picker = rerank.load(data_dir()); print(f"article picker: {'on' if STATE['chat'].picker else 'not installed'}", flush=True)
+            from . import live, reader
+            STATE["chat"].span_reader = reader.load(data_dir()); print(f"answer reader: {'on' if STATE['chat'].span_reader else 'not installed'}", flush=True)
+            try:
+                STATE["chat"].live = live.Live(data_dir())
+            except Exception as e:
+                STATE["chat"].live = None; print(f"[live] off: {e}", flush=True)
             bm = getattr(STATE["chat"], "bm25", None)
             if bm is not None and hasattr(bm, "warm"):
                 print("warming the title index (about a minute for full Wikipedia)...", flush=True)
@@ -99,7 +105,7 @@ def status_payload():
                           "benchmark": c.benchmark_name, "value": c.benchmark_value, "date": c.benchmark_date})
     return {"data_dir": str(d), "models": system is not None, "index": chat.index is not None,
             "index_size": len(chat.index) if chat.index else 0, "retriever": type(chat.index).__name__ if chat.index else None, "wordnet": chat.wn is not None, "picker": getattr(chat, "picker", None) is not None,
-            "writer": STATE["writer_name"], "torch": _has("torch"), "components": comps, "opts": chat.opts}
+            "writer": STATE["writer_name"], "torch": _has("torch"), "span_reader": getattr(chat, "span_reader", None) is not None, "live": (lambda l: l.status() if l else None)(getattr(chat, "live", None)), "components": comps, "opts": chat.opts}
 
 
 def analyze_payload(text, only, upto):
@@ -642,6 +648,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <div id="sys" class="mut" style="font-size:12px"></div>
  <h2>Chat functions</h2>
  <label class="row"><input type="checkbox" id="o_synth"> synthesize across articles <small>records counted over many articles</small></label>
+ <label class="row"><input type="checkbox" id="o_live" checked> read Wikipedia online <small>whole articles; sends the question's words to Wikipedia, never questions about yourself</small></label>
  <label class="row"><input type="checkbox" id="o_exact" checked> exact solvers <small>math · units · dates · WordNet</small></label>
  <label class="row"><input type="checkbox" id="o_evid" checked> evidence + direction <small>records · reversal</small></label>
  <details id="adv"><summary class="mut" style="cursor:pointer;margin:8px 0 4px">Advanced</summary>
@@ -754,7 +761,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
 const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 let COMPS=[];
 function opts(){const comps=COMPS.filter(c=>$('#c_'+c.name).checked).map(c=>c.name);
- return {mode:$('#o_synth').checked?'synthesize':'passage',exact:$('#o_exact').checked,title_first:$('#o_title').checked,shape_check:$('#o_shape').checked,evidence:$('#o_evid').checked,writer:$('#o_writer').checked,
+ return {mode:$('#o_synth').checked?'synthesize':'passage',live:$('#o_live').checked,exact:$('#o_exact').checked,title_first:$('#o_title').checked,shape_check:$('#o_shape').checked,evidence:$('#o_evid').checked,writer:$('#o_writer').checked,
   candidates:+$('#o_cand').value,max_words:+$('#o_words').value,components:comps.length===COMPS.length?null:comps}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on')});
 $('#sm_file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{$('#sm_txt').value=rd.result;$('#sm_t').textContent=f.name+' · '+rd.result.split(/\s+/).length+' words'};rd.readAsText(f);};
@@ -869,7 +876,7 @@ $('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#li
 async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
  const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
  if(r.error){w.innerHTML=`<span class="dir-reversed">${esc(r.error)}</span>`;return}
- let h=`<div class="tag"><b>${esc(r.kind)}</b> · ${esc(r.qtype)}${r.title?' · read: <b>'+esc(r.title)+'</b> · '+esc(r.why):''} · ${r.seconds}s</div>${esc(r.text)}`;
+ let h=`<div class="tag"><b>${esc(r.kind)}</b> · ${esc(r.qtype)}${r.title?' · read: <b>'+(/read online/.test(r.why)?`<a href="https://en.wikipedia.org/wiki/${encodeURIComponent(r.title.replace(/ /g,'_'))}" target="_blank" rel="noopener">${esc(r.title)}</a>`:esc(r.title))+'</b> · '+esc(r.why):''} · ${r.seconds}s</div>${esc(r.text)}`;
  if(r.direction)h+=`<div class="ev">direction: <span class="dir-${r.direction}">${r.direction}</span></div>`;
  if(r.path&&r.path.spine&&(r.path.spine.length>1||(r.path.branches||[]).length))h+=`<div class="ev path">path: <b>${r.path.spine.map(esc).join(' → ')}</b> <button class="pd" data-from="${esc(r.path.spine[0])}" data-to="${esc(r.path.spine[1]||'')}" title="this chain is wrong — hide it and log">👎</button>${(r.path.branches||[]).length?'<br>related: '+r.path.branches.map(b=>b[2]==='hidden'?`<span class="pill off" style="text-decoration:line-through" title="you hid this link">${esc(b[1])}</span><button class="pu" data-from="${esc(b[0])}" data-to="${esc(b[1])}" title="restore this link">↺</button>`:`<span class="pill on" data-q="${esc(b[2]==='concept'?(b[1].toLowerCase()+' of '+b[0]):b[1])}" title="${esc(b[2]==='concept'?b[1]+' of '+b[0]:'about '+b[1])}">${esc(b[1])}${b[2]==='concept'?' <small>of '+esc(b[0])+'</small>':''}</span><button class="pd" data-from="${esc(b[0])}" data-to="${esc(b[1])}" title="irrelevant link — hide it and log">×</button>`).join(' '):''}</div>`;
  if(r.actions&&r.actions.length)h+=`<div class="ev acts">go deeper: ${r.actions.map((a,i)=>`<button data-i="${i}">${esc(a.label)}</button>`).join(' ')}</div>`;
@@ -913,7 +920,7 @@ $('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
 const GN={right:'right',right_article:'right article, wrong sentence',wrong_article:'wrong article (answer is in the index)',no_data:'answer not found in the index',crash:'crash'};
 async function gym(act){const s=await post('/api/gym',{action:act||'status'});if(s.error&&!s.total){$('#gy_t').textContent=s.error;return}
  $('#gy_t').textContent=`${s.on?(s.phase==='measure'?`measuring ${s.measured}/${s.holdout_size}`:s.phase==='export'?`preparing training data ${s.export.cursor.toLocaleString()}/10,400`:'running'):'stopped'} · question ${s.cursor.toLocaleString()} of ${s.total.toLocaleString()} · ${s.sec_per_question}s each · ${s.pairs.toLocaleString()} training pairs saved`+(s.error?' · '+s.error:'');
- let h='';if(s.scores.length)h+='<h3>Held-out score per version</h3><table><tr><th>when</th><th>version</th><th>right</th><th>confidently wrong</th><th>conversation</th><th>by topic</th></tr>'+s.scores.slice().reverse().map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.rev)}</td><td>${(100*x.right).toFixed(1)}%</td><td>${(100*x.confidently_wrong).toFixed(1)}%</td><td>${(100*x.dialogue).toFixed(0)}%</td><td>${esc(Object.entries(x.topics).map(([k,v])=>k+' '+(100*v).toFixed(0)+'%').join(', '))}</td></tr>`).join('')+'</table>';
+ let h='';if(s.scores.length)h+='<h3>Held-out score per version</h3><table><tr><th>when</th><th>version</th><th>right</th><th>confidently wrong</th><th>conversation</th><th>by topic</th></tr>'+s.scores.slice().reverse().map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.rev)}${x.mode==='online'?' · online':''}</td><td>${(100*x.right).toFixed(1)}%</td><td>${(100*x.confidently_wrong).toFixed(1)}%</td><td>${(100*x.dialogue).toFixed(0)}%</td><td>${esc(Object.entries(x.topics).map(([k,v])=>k+' '+(100*v).toFixed(0)+'%').join(', '))}</td></tr>`).join('')+'</table>';
  h+=`<h3>This version so far: ${s.asked.toLocaleString()} questions</h3><table>`+Object.keys(GN).filter(k=>s.grades[k]).map(k=>`<tr><td>${GN[k]}</td><td>${s.grades[k]}</td><td>${(100*s.share[k]).toFixed(1)}%</td></tr>`).join('')+'</table>';
  for(const k in s.examples)if(s.examples[k].length)h+=`<details><summary>${GN[k]||esc(k)} — latest examples</summary>`+s.examples[k].map(e=>`<div style="margin:6px 0"><b>${esc(e.question)}</b> <span class="mut">expected ${esc((e.answer||[]).join(' / '))}</span><br>read “${esc(e.title)}”${e.good_title?`, should be “${esc(e.good_title)}”`:''}${e.note?' · '+esc(e.note):''}</div>`).join('')+'</details>';
  $('#gy_out').innerHTML=h}

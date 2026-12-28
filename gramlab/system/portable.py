@@ -231,7 +231,7 @@ def selftest():
     from .local import data_dir, load
     from . import rerank
     from .tables import Tables
-    chat, _ = load(); chat.tables = Tables(data_dir()); chat.picker = rerank.load(data_dir()); out = {"loaded_s": round(time.time() - t0), "python": sys.executable, "module": __file__, "data": str(data_dir()), "passages": len(chat.index), "shards": len(chat.index.shards), "picker": chat.picker is not None, "answers": []}
+    chat, _ = load(); chat.tables = Tables(data_dir()); chat.picker = rerank.load(data_dir()); chat.span_reader = __import__("gramlab.system.reader", fromlist=["load"]).load(data_dir()); out = {"loaded_s": round(time.time() - t0), "python": sys.executable, "module": __file__, "data": str(data_dir()), "passages": len(chat.index), "shards": len(chat.index.shards), "picker": chat.picker is not None, "answers": []}
     for q in ("who wrote the old man and the sea", "inflation in ukraine in 2022", "what is a bond in finance"):
         a = chat.ask(q); out["answers"].append([q, a.title, a.text[:120]])
     print(json.dumps(out), flush=True)

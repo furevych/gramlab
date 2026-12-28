@@ -61,11 +61,16 @@ class Answer:
         return f"{tag}\n{self.text}"
 
 
+def PRIVATE(q):
+    from .live import PERSONAL
+    return bool(PERSONAL.search(q))
+
+
 class Chat:
     DEFAULTS = {"learned": True, "exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
                 "candidates": 6, "max_words": 90, "components": None,      # components: None = all
                 "mode": "passage", "articles": 16,                         # mode: passage | synthesize
-                "senses": True, "enrich": True, "reader": True, "picker": True, "deep": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
+                "senses": True, "enrich": True, "reader": True, "picker": True, "deep": True, "live": True, "spans": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
 
     def __init__(self, index=None, system=None, generate=None, wordnet=None, max_words=90, candidates=6):
         self.index, self.system, self.generate, self.wn = index, system, generate, wordnet
@@ -1173,6 +1178,12 @@ class Chat:
                 if self._title.get(t) is not None:
                     for x in self.article_passages(str(self.index.titles[self._title[t]]), limit=4):
                         add(x)
+        live = getattr(self, "live", None) if self.opts.get("live", True) else None
+        if live is not None:                                                       # Wikipedia's own search, whole articles
+            for t in live.search(q):
+                arts = live.read(t)
+                for _, _, x in (pick.best(q, arts, self._idf[1], top=8) if len(arts) > 8 else [(0, "", y) for y in arts]):
+                    add(x)
         if not pool:
             return None
         s = self.picker.scores(q, [(x["title"], x["text"]) for x in pool])
@@ -1186,10 +1197,21 @@ class Chat:
                     break
             for t in best:
                 arts = [dict(x, title=clean_title(str(x.get("title", "")))) for x in self.article_passages(t, limit=400)]
+                if live is not None and len(arts) < 8 and not PRIVATE(q):              # only the beginning is stored: read the rest
+                    arts = live.read(t) or arts
                 for _, _, x in (pick.best(q, arts, self._idf[1], top=8) if len(arts) > 8 else [(0, "", y) for y in arts]):
                     add(x)
             if len(pool) > n0:
                 s = list(s) + self.picker.scores(q, [(x["title"], x["text"]) for x in pool[n0:]])
+        rd = getattr(self, "span_reader", None) if self.opts.get("spans", True) else None
+        if rd is not None:                                                         # the trained reader marks the answer itself
+            top = sorted(range(len(pool)), key=lambda i: -s[i])[:20]; got = rd.answer(q, [(pool[i]["title"], pool[i]["text"]) for i in top], [s[i] for i in top])
+            if got and got["words"] and len(got["sentence"].split()) >= 3:
+                src, sent, words = pool[top[got["index"]]], got["sentence"], got["words"]; short = words.lower() not in src["title"].lower() or len(sent.split()) > 12
+                ans = Answer(f"{words[0].upper() + words[1:]}\n\n{sent}" if short and len(words) < .7 * len(sent) else sent, "passage", u.type, src["title"], f"answer reader: marked in the best of {len(pool)} passages (score {got['score']:.1f})" + (", read online in Wikipedia" if src.get("online") else ""))
+                if not got["sure"]:
+                    lost = missing_words(q, f"{ans.title} {sent}"); ans.why = "weak fit; " + ans.why; ans.text = "I'm not sure about this one." + (f" It says nothing about {', '.join(f'“{w}”' for w in lost[:3])}." if lost else "") + f" The closest I found:\n\n{sent}"
+                return ans
         order = sorted(range(len(pool)), key=lambda i: -s[i])[:3]
         want = pick.wants(q); qw = {w.strip("'’.") for w in re.findall(r"[a-z0-9'’.-]+", q.lower())}; lines = []
         for i in order:
@@ -1200,7 +1222,7 @@ class Chat:
         # a question about now is not answered by what somebody once believed ("Kelvin estimated in 1864 …")
         old = [3.0 if re.match(r"^(?:how|what|which|where) .*\b(?:is|are|does|do)\b", q.lower()) and re.search(r"\b1[0-8]\d\d\b", y) and re.search(r"\b(?:estimat|believ|thought|suppos|calculat|assum|propos|claim)", y) else 0.0 for _, y, _ in lines]
         j = max(range(len(lines)), key=lambda i: z[i] + 2 * fit[i] - old[i] + 0.5 * (lines[i][2] - s[order[0]])); src, sent, _ = lines[j]
-        ans = Answer(sent, "passage", u.type, src["title"], f"article picker: best sentence of {len(pool)} passages (score {z[j]:.1f}, looking for: {want or 'a statement'})")
+        ans = Answer(sent, "passage", u.type, src["title"], f"article picker: best sentence of {len(pool)} passages (score {z[j]:.1f}, looking for: {want or 'a statement'}){', read online in Wikipedia' if src.get('online') else ''}")
         lost = missing_words(q, f"{ans.title} {sent}")
         if z[j] < self.SURE or (want and fit[j] < 0.5) or (z[j] < self.SURE + 1.5 and len(lost) >= 0.34 * max(1, len(content(q)))):
             ans.why = "weak fit; " + ans.why
