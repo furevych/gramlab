@@ -273,6 +273,8 @@ class Relations:
             e = self.effect(x, r["early"], Y=np.where(self.ok, self.plainY, 0.0)); o["as_measured"] = round(self.say_effect(e["b"]), 3); plain_p = e
         if x in self.because:
             o.update(verdict="runs the other way", why=f"{m['words']} is a result of {yw}, so this table cannot show whether it changes {yw}."); return o
+        if x in self.late and sig(full):
+            o.update(verdict="runs the other way", why=f"{m['words']} comes later than {yw} in the order of events ({o['place']}), so it may be a result of it, or a sign of it, rather than a reason."); return o
         if curved:
             v, inside = self.turning(x, r["early"]); e = self.effect(x, r["early"], curve=True)
             if inside and e:
