@@ -1686,3 +1686,11 @@ Found in that test: collectors were still on in the copy (the switch is in proje
 `lab/`: a module contract, 11 scenes, a marking script, saved patterns, and a brief for an outside helper. Engine `relations`: 84.4 points of 100 (seeds
 7000-7007: 90% right, 8 wrong, 1 false alarm); a plain correlation with p < 0.05: 16.2 (seeds 1000-1003). Open: pairs that matter only together (no answer), links
 made by people who skip a question (wrong every time). Direction reviewer v0.5, on 20 new medical sentences: 15 of 20 reversals caught, the same as v0.4.
+
+## 2026-12-28 — relations on the real survey
+
+Upper blood pressure, 13,511 US adults, two rounds. Body weight was "not confirmed" until the 25% on pressure medicine were considered (+15 mmHg): BMI +1.9 mmHg
+per 7.3 kg/m2 (+0.7 as measured, same direction). Holds: age, sex, waist or BMI, education, income, alcohol, a past stroke, HDL. No link here: sleep hours, sitting, asthma.
+Explained by age (and sex): total cholesterol, depression score, having smoked, heart failure. 18 outcomes searched. Found by reading the lists: for "diabetes" its
+own results (HbA1c) were listed as factors; now marked as coming later. Labels: 3 of 20 random "raises blood pressure" entries were wrong (medicines studied IN
+hypertensive patients); rule fixed, to be re-read from the stored text.

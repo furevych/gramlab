@@ -178,6 +178,10 @@ NOT = re.compile(r"\b(?:no|not|without|nor|neither|history of|pre-?existing|pati
 OTHER = re.compile(r"\b(?:intracranial|cranial|pulmonary|portal|ocular|intra-?ocular|venous|renovascular|signs of|symptoms of|risk of|neonatal|maternal)(?: arterial)?\s+$", re.I)      # intracranial hypertension is not blood pressure
 
 
+STUDIED = re.compile(r"^\w*\s*(?:\w+\s+)?(?:patients?|population|subjects?|adults?|volunteers|trials?|stud(?:y|ies))\b", re.I)     # "evaluated in 1243 hypertensive patients" is not a side effect
+TESTED = re.compile(r"\b(?:evaluated|studied|tested|clinical trials?|clinical stud\w+|experience|exposed)\b", re.I)
+
+
 def base_name(n):
     n = SALT.sub(" ", str(n).lower().replace(" and ", "; ")); return "; ".join(sorted(" ".join(p.split()) for p in re.split(r"[;,/]", n) if p.strip()))
 
@@ -190,7 +194,7 @@ def side_effects(text):
             for way, pat in (("up", up), ("down", down)):
                 if not pat or (ind, way) in seen:
                     continue
-                m = next((m for m in re.finditer(rf"\b(?:{pat})", s, re.I) if not NOT.search(s[:m.start()]) and not OTHER.search(s[:m.start()])), None)
+                m = next((m for m in re.finditer(rf"\b(?:{pat})", s, re.I) if not NOT.search(s[:m.start()]) and not OTHER.search(s[:m.start()]) and not STUDIED.search(s[m.end():]) and not (m.group(0).lower().startswith("hypertens") and re.search(r"\b(?:adult|pediatric|essential|treated|for|in)\s+$", s[:m.start()], re.I) and TESTED.search(s[m.end():m.end() + 160] + " " + s[max(0, m.start() - 160):m.start()]))), None)
                 if m:
                     seen.add((ind, way)); a, z = max(0, m.start() - 90), min(len(s), m.end() + 90); a = s.find(" ", a) + 1 if a else 0; z = s.rfind(" ", m.end(), z) if z < len(s) else z; out.append((ind, way, ("… " if a else "") + s[a:z if z > 0 else None].strip() + (" …" if 0 < z < len(s) else "")))
     return out
@@ -198,7 +202,16 @@ def side_effects(text):
 
 def medicines(b, get=None, want=450):
     from .datasets import get as fetch
-    get = get or fetch; b.say("reading the list of prescription medicines")
+    get = get or fetch
+    old = stored(b)
+    if old:                                                                    # labels read in the last 30 days: read the stored text again, no download
+        rows, text = old; eff = []; T = {}
+        for m, sec_, x in text:
+            T.setdefault(m, {})[sec_] = x
+        for m, s in T.items():
+            eff += listed(m, s.get("side effects", ""), s.get("warnings", ""))
+        return finish(b, rows, eff, text, want)
+    b.say("reading the list of prescription medicines")
     q = lambda **k: json.loads(get(FDA + urllib.parse.urlencode(k), tries=3))
     names = [r["term"] for r in q(search='openfda.product_type:"HUMAN PRESCRIPTION DRUG"', count="openfda.generic_name.exact", limit=1000)["results"]]
     first = {}
@@ -225,17 +238,41 @@ def medicines(b, get=None, want=450):
         for name, s in (("used for", sec("indications_and_usage")), ("boxed warning", sec("boxed_warning")), ("interactions", sec("drug_interactions")), ("must not be used", sec("contraindications")), ("side effects", sec("adverse_reactions")), ("warnings", sec("warnings_and_cautions", "warnings"))):
             if s:
                 text.append((k, name, s[:60000]))
-        found = {}
-        for where, s in (("side effects", sec("adverse_reactions")), ("warnings", sec("warnings_and_cautions", "warnings"))):
-            for ind, way, sent in side_effects(s):
-                old = found.get((ind, way)); found[(ind, way)] = (k, ind, way, "side effects and warnings" if old else where, (old or (0, 0, 0, 0, sent))[4][:400])
-        eff += found.values()
+        eff += listed(k, sec("adverse_reactions"), sec("warnings_and_cautions", "warnings"))
+    return finish(b, rows, eff, text, want)
+
+
+def listed(k, side, warn):
+    found = {}
+    for where, s in (("side effects", side), ("warnings", warn)):
+        for ind, way, sent in side_effects(s):
+            old = found.get((ind, way)); found[(ind, way)] = (k, ind, way, "side effects and warnings" if old else where, (old or (0, 0, 0, 0, sent))[4][:400])
+    return list(found.values())
+
+
+def stored(b, days=30):
+    """The labels already on this computer, when they are recent and complete."""
+    import sqlite3
+    from pathlib import Path
+    f = Path(b.path).with_name("medicines.sqlite")
+    if not f.exists() or time.time() - f.stat().st_mtime > days * 86400:
+        return None
+    c = sqlite3.connect(f"file:{f.as_posix()}?mode=ro", uri=True)
+    try:
+        text = c.execute("select medicine, section, text from label_text").fetchall(); return (c.execute("select * from medicines").fetchall(), text) if sum(t[1] == "side effects" for t in text) > 300 else None
+    except sqlite3.DatabaseError:
+        return None
+    finally:
+        c.close()
+
+
+def finish(b, rows, eff, text, want):
     b.table("medicines", [("medicine", "text"), ("label_name", "text"), ("class", "text"), ("mechanism", "text"), ("route", "text"), ("brands", "text"), ("label_date", "text"), ("boxed_warning", "integer"), ("label_id", "text")], rows, "one medicine per row, from one US prescription label", key=["medicine"])
     b.table("effects", [("medicine", "text"), ("indicator", "text"), ("direction", "text"), ("section", "text"), ("sentence", "text")], eff, "side effects that the label names, with the sentence. A listed side effect is possible, not certain, and labels do not say how often here")
     b.table("label_text", [("medicine", "text"), ("section", "text"), ("text", "text")], text, "the label's own words: what it is used for, boxed warning, interactions, when it must not be used, side effects, warnings")
     b.links("effects", "medicine", "medicines", "medicine"); b.links("label_text", "medicine", "medicines", "medicine")
-    b.between("number of medicines", len(rows), 0.7 * want, 1.01 * want); have = {r[0] for r in rows}
-    b.check("common medicines are present", {"lisinopril", "metformin", "atorvastatin", "amlodipine", "sertraline"} <= have, ", ".join(sorted({"lisinopril", "metformin", "atorvastatin", "amlodipine", "sertraline"} - have)))
+    b.between("number of medicines", len(rows), 0.7 * want, 1.01 * want); have = {r[0] for r in rows}; wrong = b.one("select count(*) from effects e join medicines m using(medicine) where indicator='blood pressure' and direction='up' and section='side effects' and (class like '%Angiotensin%' or class like '%Calcium Channel%') ")
+    b.say(f"{wrong} pressure medicines still name higher pressure"); b.check("common medicines are present", {"lisinopril", "metformin", "atorvastatin", "amlodipine", "sertraline"} <= have, ", ".join(sorted({"lisinopril", "metformin", "atorvastatin", "amlodipine", "sertraline"} - have)))
     b.check("lisinopril's label names low blood pressure", b.one("select count(*) from effects where medicine='lisinopril' and indicator='blood pressure' and direction='down'") == 1)
     b.check("metformin has a boxed warning", b.one("select boxed_warning from medicines where medicine='metformin'") == 1)
     b.between("medicines with a class, %", 100 * b.one("select count(class) from medicines") / len(rows), 40, 100)
