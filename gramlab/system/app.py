@@ -325,7 +325,7 @@ class Handler(BaseHTTPRequestHandler):
                 from .scan import _rev
                 if body.get("action") == "start":
                     try:
-                        pt.start(data_dir(), str(body.get("to", "")), STATE["runner"].lock if STATE.get("runner") else STATE["lock"], _rev())
+                        pt.start(data_dir(), str(body.get("to", "")), STATE["runner"].lock if STATE.get("runner") else STATE["lock"], _rev(), verify=bool(body.get("verify")))
                     except ValueError as e:
                         return self._send(200, {"error": str(e)})
                 return self._send(200, dict(pt.JOB))

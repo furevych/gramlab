@@ -41,7 +41,12 @@ def put(src, dst, check=True):
     if dst.exists():
         d = dst.stat()
         if d.st_size == s.st_size and abs(d.st_mtime - s.st_mtime) < 3:            # FAT keeps times in steps of 2 s
-            return 0
+            if not JOB.get("verify"):
+                return 0
+            JOB["checked"] = JOB.get("checked", 0) + 1; JOB["checked_bytes"] = JOB.get("checked_bytes", 0) + s.st_size
+            if _crc(src) == _crc(dst):
+                return 0
+            JOB["damaged"] = JOB.get("damaged", 0) + 1
     dst.parent.mkdir(parents=True, exist_ok=True); tmp = dst.with_name(dst.name + ".part"); c = 0; n = 0
     with open(src, "rb") as a, open(tmp, "wb") as b:
         while x := a.read(8 << 20):
@@ -241,7 +246,8 @@ def run(d, target, pause, rev=""):
     JOB.update(state="done", message="the copy starts and answers", when=time.strftime("%Y-%m-%d %H:%M"))
 
 
-def start(d, target, pause, rev=""):
+def start(d, target, pause, rev="", verify=False):
+    """verify: also read every file already on the drive and copy damaged ones again (after a power cut)."""
     if JOB["state"] == "running":
         return JOB
     to = Path(str(target).strip().strip('"') or "."); to = to if to.name.lower() == NAME else to / NAME
@@ -249,7 +255,7 @@ def start(d, target, pause, rev=""):
         raise ValueError(f"{to.anchor or target} is not there: is the drive plugged in?")
     if Path(d).resolve() in to.resolve().parents or to.resolve() in Path(d).resolve().parents:
         raise ValueError("choose a folder outside gramlab's own data")
-    JOB.update(state="running", message="starting", target=str(to))
+    JOB.update(state="running", message="starting", target=str(to), verify=bool(verify), checked=0, checked_bytes=0, damaged=0)
 
     def work():
         try:
