@@ -70,3 +70,8 @@ whose title says nothing but whose opening carries two topic phrases are queued 
 ignores place and common words (United States, national, city), so a seed like "monetary policy of the United States"
 no longer admits every "United States …" title. The queue is pruned of zero-prior off-topic leftovers on each tick;
 the prune is logged. Candidates that come from a search are always kept.
+
+## Pace on Wikipedia (measured 2026-12-29)
+One article every 5 seconds brought a refusal (HTTP 429) after about 10 requests and a pause of 2 to 3 minutes: 2.4 articles a minute in all, and the pause
+always fell on the same lists. With `delay` 7 there were no refusals in ten minutes and 4.7 a minute, spread evenly. Topic collectors with an empty queue keep
+searching and use up requests: switch them off when they are done.
