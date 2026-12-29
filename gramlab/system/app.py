@@ -244,6 +244,15 @@ class Handler(BaseHTTPRequestHandler):
                 if act == "collect":
                     ds.start(d, [name] if name else list(ds.RECIPES))
                 return self._send(200, {"datasets": ds.listing(d), "folder": str(ds.root(d))})
+            if self.path == "/api/market":
+                # an announcement -> what similar ones did (impact.py): {action: verdict | mark, kind, value, previous, target, day, days}
+                from . import impact
+                m = impact.load(data_dir()); k = max(1, min(20, int(body.get("days") or 1))); kind = str(body.get("kind") or "")
+                if body.get("action") == "mark":
+                    return self._send(200, {x: m.mark(kind, x, k) for x in (body.get("series") or ["y2", "y10", "dollar", "wti"]) if x in m.days})
+                day = str(body.get("day") or time.strftime("%Y-%m-%d")); num = lambda v: None if v in (None, "") else float(v)
+                e = {"day": day, "kind": kind, "about": day[:7], "value": num(body.get("value")), "previous": num(body.get("previous")), "target": num(body.get("target"))}; e["surprise"] = m.surprise(e)
+                return self._send(200, {"event": e, "before": m.sheet(day), "markets": [m.verdict(e, x, k) for x in m.days]})
             if self.path == "/api/relate":
                 from . import relroom as rr
                 act, d, name, y = body.get("action", "list"), data_dir(), str(body.get("table") or rr.SURVEY), str(body.get("outcome", ""))
