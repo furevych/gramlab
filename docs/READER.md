@@ -11,3 +11,6 @@ passage, or says there is no answer. It writes nothing. Trained on Kaggle's free
 
 Why: of 10,000 practice questions 27% were right, 20% had the right article but the wrong sentence, 11% the wrong article, and for 42% the stored text had no
 answer, often because only the beginning of the right article is stored. 4,700 more articles in a day had not moved the exam score (28.0-29.0%).
+
+**Round 2** (`notebooks/gramlab-answer-reader-2.ipynb`): whole Natural Questions pages (the marked passage against the most similar ones of the same page) and a
+larger teacher (BERT large, CC BY 4.0) whose scores the small model learns from. It is compared with round 1, and installed only if it is clearly better.
