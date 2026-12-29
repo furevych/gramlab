@@ -49,6 +49,8 @@ def test_tools():
 def pages():
     """small copies of the publishers' pages for 2000 to today"""
     g = np.random.default_rng(5); today = dt.date.today(); n = lambda d: d.weekday() < 5; days = [dt.date(2000, 1, 3) + dt.timedelta(i) for i in range((today - dt.date(2000, 1, 3)).days)]; days = [d for d in days if n(d)]
+    def wed(y, m, d):
+        x = dt.date(y, int(m), d); return f"{x + dt.timedelta((2 - x.weekday()) % 7):%Y%m%d}"          # meetings end on a Wednesday
     def get(u, tries=1, **k):
         if "daily-treasury-rates" in u:
             y = int(u.split(".csv/")[1][:4]); return ("Date,\"1 Mo\",\"3 Mo\",\"2 Yr\",\"5 Yr\",\"10 Yr\",\"30 Yr\"\n" + "\n".join(f"{d:%m/%d/%Y},1.0,1.10,1.20,1.30,{'0.52' if d == dt.date(2020, 8, 4) else '1.40'},1.60" for d in reversed(days) if d.year == y)).encode()
@@ -58,8 +60,8 @@ def pages():
             w = [d for d in days if d.weekday() == 0]; return ("<table>" + "".join(f"<tr><td class='B6'>&nbsp;&nbsp;{d.year} {d:%b}-{d.day:2d} to {d + dt.timedelta(4):%b}-{(d + dt.timedelta(4)).day:2d}</td>" + "".join(f"<td class='B3'>{x}</td>" for x in ("61.10", "61.20", "", "-36.98", "60.00")) + "</tr>" for d in w) + "</table>").encode()
         if "openmarket_archive" in u: return b"<h4>2001</h4><table><tr><th>Date</th><th>Increase</th><th>Decrease</th><th>Level (%)</th></tr><tr><td>December 11</td><td>...</td><td>25</td><td>1.75</td></tr></table>"
         if "openmarket.htm" in u: return "<h4>2022</h4><table><tr><th>June 16</th><td>75</td><td>0</td><td>1.50-1.75</td></tr></table><h4>2020</h4><table><tr><td>March 16</td><td>0</td><td>100</td><td>0-0.25</td></tr></table>".encode()
-        if "fomccalendars" in u: return "".join(f"<a href='/newsevents/pressreleases/monetary{y}{m}15a.htm'>HTML</a>" for y in range(today.year - 5, today.year) for m in ("01", "03", "05", "06", "07", "09", "11", "12")).encode()
-        if "fomchistorical" in u: y = int(re.search(r"historical(\d{4})", u)[1]); return "".join(f"<a href='/newsevents/pressreleases/monetary{y}{m}20a.htm'>Statement</a>" for m in ("01", "03", "05", "06", "08", "09", "10", "12")).encode()
+        if "fomccalendars" in u: return "".join(f"<a href='/newsevents/pressreleases/monetary{wed(y, m, 15) if (y, m) != (2022, '06') else '20220615'}a.htm'>HTML</a>" for y in range(today.year - 5, today.year) for m in ("01", "03", "05", "06", "07", "09", "11", "12")).encode()
+        if "fomchistorical" in u: y = int(re.search(r"historical(\d{4})", u)[1]); return "".join(f"<a href='/newsevents/pressreleases/monetary{wed(y, m, 20)}a.htm'>Statement</a>" for m in ("01", "03", "05", "06", "08", "09", "10", "12")).encode()
         if "bls.gov" in u:
             c = u.rsplit("/", 1)[1][:-4]; out = []
             for y in range(2000, today.year + 1):
