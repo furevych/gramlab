@@ -1714,3 +1714,15 @@ right sentence 54.9% → 59.7% (+5.9 points on the resampled mean, 95% +2.0 to +
 
 These questions all have the answer among the passages, so they are easier than the exam. The reader's effect on
 gramlab's own exam is **not measured yet**: that needs `reader.zip` on the laptop and both exams again.
+
+## Answer reader installed, 2026-12-28 (rev db884a5 on the laptop, the same 400 held-out questions)
+
+| exam | right | wrong without a warning | medicine | general | finance | IT |
+|---|---|---|---|---|---|---|
+| offline, before | 28.0% | 20.0% | 31.2% | 28.1% | 15.4% | 44.2% |
+| offline, with the reader | **33.0%** | **10.0%** | 43.8% | 30.7% | 24.4% | 39.5% |
+| online, before | 30.7% | 20.7% | 35.0% | 31.7% | 16.7% | 44.2% |
+| online, with the reader | **37.5%** | **13.5%** | 45.0% | 37.7% | 26.9% | 41.9% |
+
+One run of each. Wikipedia did not answer for a part of the "online, before" exam, so that row is a little low. IT fell offline by about two
+questions of 43. Medical relations collected: 30,552 rows, 8 checks passed. Relations search: 18 outcomes done with the later-than-outcome rule.
