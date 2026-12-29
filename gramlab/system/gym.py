@@ -55,7 +55,7 @@ class Gym(threading.Thread):
             self.state.update(json.loads((self.dir / "state.json").read_text(encoding="utf-8")))
         except (OSError, ValueError):
             pass
-        self.train = read(SETS / "train.jsonl"); self.hold = read(SETS / "holdout.jsonl"); self.talk = read(SETS / "dialogue.jsonl")
+        self.train = read(SETS / "train.jsonl"); self.hold = read(SETS / "holdout.jsonl"); self.talk = read(SETS / "dialogue.jsonl"); self.science = read(SETS / "science.jsonl")
         self.error = ""; self.deepen = deepen
 
     # ---- files
@@ -110,12 +110,13 @@ class Gym(threading.Thread):
             time.sleep(1)                                    # you are chatting: the gym steps aside
         return self.state["on"]
 
-    def measure(self, live=False):
+    def measure(self, live=False, science=False):
         """live=True: the same exam while whole Wikipedia articles may be read (a separate line in the scores)."""
-        self.state["phase"] = "measure online" if live else "measure"
+        items = self.science if science else self.hold              # science: 100 other questions, offline, a line of their own
+        self.state["phase"] = "measure science" if science else "measure online" if live else "measure"
         chat = self.get_chat(); talk_bad, c, unsure_wrong = [], Counter(), 0
         by = {}
-        for it in self.talk if not live else []:
+        for it in self.talk if not live and not science else []:
             if not self.wait_turn():
                 return
             with self.ask_lock:
@@ -128,7 +129,7 @@ class Gym(threading.Thread):
                     chat.turn = turn
             if got != it["expect"]:
                 talk_bad.append([it["question"], got, it["expect"]])
-        for i, it in enumerate(self.hold):
+        for i, it in enumerate(items):
             if not self.wait_turn():
                 return
             with self.ask_lock:
@@ -139,8 +140,8 @@ class Gym(threading.Thread):
             unsure_wrong += r["grade"] != "right" and bool(r.get("unsure"))
             self.state["measured"] = i + 1
             time.sleep(0.05)
-        n = max(1, len(self.hold)); wrong = n - c["right"]
-        row = {"when": time.strftime("%Y-%m-%d %H:%M"), "rev": self.rev, "mode": "online" if live else "offline", "n": n, "right": round(c["right"] / n, 3), "crash": c["crash"],
+        n = max(1, len(items)); wrong = n - c["right"]
+        row = {"when": time.strftime("%Y-%m-%d %H:%M"), "rev": self.rev, "mode": "science" if science else "online" if live else "offline", "n": n, "right": round(c["right"] / n, 3), "crash": c["crash"],
                "admits_unsure_when_wrong": round(unsure_wrong / max(1, wrong), 3), "confidently_wrong": round((wrong - unsure_wrong) / n, 3),
                "topics": {t: round(k["right"] / max(1, sum(k.values())), 3) for t, k in by.items()},
                "dialogue": round(1 - len(talk_bad) / max(1, len(self.talk)), 3), "dialogue_misses": talk_bad[:12]}
@@ -148,7 +149,9 @@ class Gym(threading.Thread):
         if live and lv is not None and lv.status()["waiting"]:
             row["note"] = "Wikipedia did not answer for a part of the exam"
         self.append("scores.jsonl", row)
-        if live or lv is None:
+        if not science and (live or lv is None) and self.science:
+            self.measure(science=True)
+        elif science or live or lv is None:
             self.state["measured_rev"] = self.rev; self.state["since"] = 0; self.save()
         else:
             self.measure(live=True)

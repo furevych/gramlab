@@ -444,6 +444,11 @@ _UNITS = {  # to SI base per dimension
     "time": {"s": 1, "sec": 1, "second": 1, "seconds": 1, "min": 60, "minute": 60, "minutes": 60, "h": 3600, "hr": 3600, "hour": 3600, "hours": 3600, "day": 86400, "days": 86400,
              "week": 604800, "weeks": 604800, "year": 31557600, "years": 31557600},
     "speed": {"m/s": 1, "km/h": 1 / 3.6, "kph": 1 / 3.6, "mph": 0.44704, "knots": 0.514444, "knot": 0.514444},
+    "pressure": {"pa": 1, "pascal": 1, "pascals": 1, "hpa": 100, "kpa": 1000, "mpa": 1e6, "bar": 1e5, "bars": 1e5, "mbar": 100, "atm": 101325, "atmosphere": 101325, "atmospheres": 101325, "psi": 6894.757293168, "mmhg": 133.322387415, "torr": 101325 / 760},
+    "energy": {"j": 1, "joule": 1, "joules": 1, "kj": 1000, "kilojoule": 1000, "kilojoules": 1000, "cal": 4.184, "calorie": 4.184, "calories": 4.184, "kcal": 4184, "kilocalorie": 4184, "kilocalories": 4184, "wh": 3600, "kwh": 3.6e6, "btu": 1055.05585262, "ev": 1.602176634e-19},
+    "power": {"w": 1, "watt": 1, "watts": 1, "kw": 1000, "kilowatt": 1000, "kilowatts": 1000, "mw": 1e6, "megawatt": 1e6, "megawatts": 1e6, "hp": 745.69987158227, "horsepower": 745.69987158227},
+    "force": {"n": 1, "newton": 1, "newtons": 1, "kn": 1000, "lbf": 4.4482216152605},
+    "data": {"bit": 1, "bits": 1, "byte": 8, "bytes": 8, "kb": 8e3, "kilobyte": 8e3, "kilobytes": 8e3, "mb": 8e6, "megabyte": 8e6, "megabytes": 8e6, "gb": 8e9, "gigabyte": 8e9, "gigabytes": 8e9, "tb": 8e12, "terabyte": 8e12, "terabytes": 8e12, "kib": 8192, "mib": 8 * 2**20, "gib": 8 * 2**30},
 }
 
 

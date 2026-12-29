@@ -192,7 +192,8 @@ class Tables:
             self.subject = got[1]; return got
         if len(q.split()) > 16 or re.search(r"\b(?:why|cause|caused|causes|explain|predict|forecast|will|should|affect|effect|impact)\b", q):
             return None
-        for name, f in (("us-treasury", self.treasury), ("software", self.software), ("diseases", self.diseases), ("foods", self.foods), ("world-economy", self.world)):
+        from . import science
+        for name, f in (("science-facts", lambda x: science.answer(self, x)), ("us-treasury", self.treasury), ("software", self.software), ("diseases", self.diseases), ("foods", self.foods), ("world-economy", self.world)):
             if self.file(name):
                 got = f(q)
                 if got:

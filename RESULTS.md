@@ -1726,3 +1726,17 @@ gramlab's own exam is **not measured yet**: that needs `reader.zip` on the lapto
 
 One run of each. Wikipedia did not answer for a part of the "online, before" exam, so that row is a little low. IT fell offline by about two
 questions of 43. Medical relations collected: 30,552 rows, 8 checks passed. Relations search: 18 outcomes done with the later-than-outcome rule.
+
+## Answer reader, round 2, 2026-12-29 (`gramlab-answer-reader-2`, Kaggle T4 x2, 3 h 4 min): NOT installed
+
+Trained on 145,420 examples, 16,000 of them whole Wikipedia pages, with a large teacher (BERT large). Share of right sentences on unseen questions:
+
+| questions | round 1 (installed) | round 2 | teacher (too large for the laptop) |
+|---|---|---|---|
+| gramlab's own search, 375 | **61.1%** | 60.3% | 65.3% |
+| exam subset, 169 | **68.1%** | 65.1% | 66.3% |
+| whole pages, 300 | 61.3% | **76.3%** | 79.3% |
+
+On gramlab's own search: -1.5 points (95% -4.4 to +1.3), so no gain there. On whole pages: +15 points (+10 to +20). The rule set beforehand asked for a gain in all
+together and no loss on gramlab's own search; the second part failed, so round 1 stays. Round 2 may still be the better reader for articles that are read
+whole at question time (live Wikipedia); that has not been measured in gramlab.

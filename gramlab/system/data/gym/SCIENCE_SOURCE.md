@@ -1,0 +1,1 @@
+science.jsonl: 100 questions from OpenTriviaQA (https://github.com/uberspot/OpenTriviaQA), written by its contributors, CC BY-SA 4.0; chosen by rule, unchanged. Only for testing: never used for training.
