@@ -192,6 +192,11 @@ def unit(u):
     return re.sub(r"\^(-?\d+)", lambda m: m[1].translate(SUP), u).replace(" ", "·")
 
 
+def shells(v):
+    """'[Ar] 3d6 4s' -> '[Ar] 3d⁶ 4s¹'"""
+    return re.sub(r"([spdf])(\d+)", lambda m: m[1] + m[2].translate(SUP), re.sub(r"([spdf])(?=\s|$)", r"\g<1>1", v))
+
+
 def degrees(k):
     c = k - 273.15; r = lambda x: "0" if abs(x) < .05 else f"{x:,.0f}" if abs(x) >= 1000 else f"{x:,.1f}".rstrip("0").rstrip(".") if "." in f"{x:,.1f}" else f"{x:,.1f}"; return f"{r(c)} °C ({r(c * 9 / 5 + 32)} °F, {r(k)} K)"
 
@@ -214,7 +219,7 @@ def answer(T, q):
         if c == "melting_k" and e[16] and not (v and e[13]) : return f"{n}{al} does not melt at normal pressure: it turns straight into gas at {degrees(e[15])}." if e[15] else None
         if v is None: return None
         return {"number": lambda: f"The atomic number of {n.lower()} is {v}: every atom has {v} proton{'s' * (v != 1)}.", "weight": lambda: f"The atomic mass of {n.lower()} is {v:g} u ({v:g} grams per mole).", "symbol": lambda: f"The symbol of {n.lower()} is {v}.", "density": lambda: f"The density of {n.lower()}{al} is {sci(v, 4)} g/cm³" + (" (as a gas)." if v < .02 else "."),
-                "electronegativity": lambda: f"The electronegativity of {n.lower()} is {v:g} (Pauling scale).", "configuration": lambda: f"The electron configuration of {n.lower()} is {re.sub(r'([spdf])(\d+)', lambda m: m[1] + m[2].translate(SUP), re.sub(r'([spdf])(?=\s|$)', r'\g<1>1', v))}.", "group_no": lambda: f"{n} is in group {v}.", "period": lambda: f"{n} is in period {v}.",
+                "electronegativity": lambda: f"The electronegativity of {n.lower()} is {v:g} (Pauling scale).", "configuration": lambda: f"The electron configuration of {n.lower()} is {shells(v)}.", "group_no": lambda: f"{n} is in group {v}.", "period": lambda: f"{n} is in period {v}.",
                 "melting_k": lambda: f"{n}{al} melts at {degrees(v)}.", "boiling_k": lambda: f"{n}{al} " + ("turns straight into gas" if e[16] else "boils") + f" at {degrees(v)}."}[c]()
 
     def say_pl(p, c):
