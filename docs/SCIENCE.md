@@ -26,7 +26,7 @@ Order with docs/LANGUAGES.md: English science first; Russian opens when a list i
 Elements (118), constants (328, CODATA 2022) and planets (NASA) are part of the app and work without internet. Languages, programming languages and formulas
 come from Wikidata when the table is collected in the Data tab (about 5 minutes, 65 seconds between requests); until then those questions go to the articles.
 Unit conversion now also knows pressure, energy, power, force and data sizes.
-**Checks** (`python tests/test_science.py`): 43 questions answered from the tables, 31 similar-looking ones passed on, 1 of 10,500 other questions taken (rightly).
+**Checks** (`python tests/test_science.py`): 46 questions answered from the tables, 30 similar-looking ones passed on, 1 of 10,500 other questions taken (rightly).
 The Wikidata part was tested on made-up answers in Wikidata's form; the first real collection happens on the laptop.
 **Science exam:** `data/gym/science.jsonl`, 100 questions written by the contributors of OpenTriviaQA (CC BY-SA 4.0), chosen by rule. It runs after the two usual
 exams and has its own line. The questions are trivia of mixed quality, so only the change between versions counts, not the level.
