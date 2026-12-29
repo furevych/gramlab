@@ -1694,3 +1694,23 @@ per 7.3 kg/m2 (+0.7 as measured, same direction). Holds: age, sex, waist or BMI,
 Explained by age (and sex): total cholesterol, depression score, having smoked, heart failure. 18 outcomes searched. Found by reading the lists: for "diabetes" its
 own results (HbA1c) were listed as factors; now marked as coming later. Labels: 3 of 20 random "raises blood pressure" entries were wrong (medicines studied IN
 hypertensive patients); rule fixed, to be re-read from the stored text.
+
+## Answer reader and live Wikipedia, 2026-12-28 (`gramlab-answer-reader` Version 1, Kaggle, 51 min; rev c125fdc on the laptop)
+
+**Live Wikipedia at question time** (400 held-out questions, same build, answer reader not installed):
+
+| exam | right | wrong without a warning | medicine | general | finance | IT |
+|---|---|---|---|---|---|---|
+| offline | 28.0% (112) | 20.0% | 31.2% | 28.1% | 15.4% | 44.2% |
+| online | 30.7% (123) | 20.7% | 35.0% | 31.7% | 16.7% | 44.2% |
+
+About 11 more questions right. This is one run of each, the answers were not kept question by question, and Wikipedia
+did not answer for a part of the online exam, so read it as a small gain that is not yet proven.
+
+**Answer reader, on unseen questions in the notebook** (375 questions; the trained reader against the picker it starts from):
+right sentence 54.9% → 59.7% (+5.9 points on the resampled mean, 95% +2.0 to +9.6), right words 45.3% → 49.9%
+(+5.7, +1.8 to +9.7). It states an answer without a warning for 38% of the questions and is right in 73% of those.
+8-bit file 34 MB, 337 ms for 10 passages.
+
+These questions all have the answer among the passages, so they are easier than the exam. The reader's effect on
+gramlab's own exam is **not measured yet**: that needs `reader.zip` on the laptop and both exams again.
