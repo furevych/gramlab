@@ -99,7 +99,9 @@ def tex_of(v):
 
 # ------------------------------------------------------------------ the collector
 Q = {
-    "languages": 'SELECT ?l ?ll ?famL ?sysL ?n ?when ?partL WHERE { ?l wdt:P218 ?code ; rdfs:label ?ll . FILTER(LANG(?ll)="en") OPTIONAL { ?l wdt:P279 ?fam . ?fam rdfs:label ?famL . FILTER(LANG(?famL)="en") } OPTIONAL { ?l wdt:P282 ?sys . ?sys rdfs:label ?sysL . FILTER(LANG(?sysL)="en") } OPTIONAL { ?l p:P1098 ?s . ?s ps:P1098 ?n ; wikibase:rank ?r . FILTER(?r != wikibase:DeprecatedRank) OPTIONAL { ?s pq:P585 ?when } OPTIONAL { ?s pq:P518 ?part . ?part rdfs:label ?partL . FILTER(LANG(?partL)="en") } } }',
+    "languages": 'SELECT ?l ?ll ?famL WHERE { ?l wdt:P218 ?code ; rdfs:label ?ll . FILTER(LANG(?ll)="en") OPTIONAL { ?l wdt:P279 ?fam . ?fam rdfs:label ?famL . FILTER(LANG(?famL)="en") } }',
+    "scripts": 'SELECT ?l ?sysL WHERE { ?l wdt:P218 ?code ; wdt:P282 ?sys . ?sys rdfs:label ?sysL . FILTER(LANG(?sysL)="en") }',
+    "speakers": 'SELECT ?l ?n ?when ?partL WHERE { ?l wdt:P218 ?code ; p:P1098 ?s . ?s ps:P1098 ?n ; wikibase:rank ?r . FILTER(?r != wikibase:DeprecatedRank) OPTIONAL { ?s pq:P585 ?when } OPTIONAL { ?s pq:P518 ?part . ?part rdfs:label ?partL . FILTER(LANG(?partL)="en") } }',
     "programs": 'SELECT ?p ?pl ?when ?whoL WHERE { ?p wdt:P31/wdt:P279* wd:Q9143 ; wikibase:sitelinks ?k ; rdfs:label ?pl . FILTER(?k > 4) FILTER(LANG(?pl)="en") OPTIONAL { ?p wdt:P571 ?when } OPTIONAL { ?p wdt:P287|wdt:P178 ?who . ?who rdfs:label ?whoL . FILTER(LANG(?whoL)="en") } }',
     "formulas": 'SELECT ?f ?fl ?tex ?k WHERE { ?f wdt:P2534 ?tex ; wikibase:sitelinks ?k ; rdfs:label ?fl . FILTER(?k > 7) FILTER(LANG(?fl)="en") }',
     "symbols": 'SELECT ?f ?sym ?mL WHERE { ?f wdt:P2534 ?x ; wikibase:sitelinks ?k ; p:P7235 ?s . FILTER(?k > 7) ?s ps:P7235 ?sym ; pq:P9758 ?m . ?m rdfs:label ?mL . FILTER(LANG(?mL)="en") }'}
@@ -117,17 +119,19 @@ def collect_science(b, get=None, pause=65):
     def ask(name):
         b.say("reading: " + name)
         try:
-            return [{k: v["value"] for k, v in r.items()} for r in json.loads(get(SPARQL + urllib.parse.quote(Q[name]), tries=3))["results"]["bindings"]]
+            return [{k: v["value"] for k, v in r.items()} for r in json.loads(get(SPARQL + urllib.parse.quote(Q[name]), tries=2))["results"]["bindings"]]
         except Exception as e:
-            missing.append(f"{name} ({str(e)[:60]})"); return []
+            m = re.search(r"\(([^()]*(?:\([^()]*\))?[^()]*)\)\s*$", str(e)); missing.append(f"{name} ({(m[1] if m else str(e))[:70]})"); return []
         finally:
             time.sleep(pause)
     L = {}
     for r in ask("languages"):
         x = L.setdefault(r["l"], {"name": r["ll"], "family": set(), "script": set(), "speakers": set()})
         if r.get("famL"): x["family"].add(r["famL"])
-        if r.get("sysL"): x["script"].add(r["sysL"])
-        if r.get("n"): x["speakers"].add((float(r["n"]), (r.get("when") or "")[:4], r.get("partL") or ""))
+    for r in ask("scripts") if L else []:
+        if r["l"] in L: L[r["l"]]["script"].add(r["sysL"])
+    for r in ask("speakers") if L else []:
+        if r["l"] in L: L[r["l"]]["speakers"].add((float(r["n"]), (r.get("when") or "")[:4], r.get("partL") or ""))
     names = {}
     for u, x in L.items():
         names.setdefault(x["name"], x)                          # two items with one name (rare): the first is kept

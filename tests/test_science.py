@@ -13,7 +13,9 @@ TEX = {r"E=mc^2": "E = mc²", r"F = G \frac{m_1 m_2}{r^2}": "F = G (m₁ m₂)/r
 
 def fake(u, tries=1):
     q = urllib.parse.unquote(u.split("query=")[1]); ml = lambda t: f'<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">{{\\displaystyle {t.replace("&", "&amp;").replace("<", "&lt;")}}}</annotation></semantics></math>'
-    if "P218" in q: R = [dict(l=f"Q{i}", ll=f"Lang{i}") for i in range(130)] + [dict(l="U", ll="Ukrainian", famL="East Slavic", sysL="Cyrillic script", n="35000000", when="2019-01-01T00:00:00Z", partL="first language"), dict(l="U", ll="Ukrainian", famL="East Slavic", sysL="Ukrainian alphabet", n="30000000", when="2007-01-01T00:00:00Z")]
+    if "P282" in q: R = [dict(l="U", sysL="Cyrillic script"), dict(l="U", sysL="Ukrainian alphabet")]
+    elif "P1098" in q: R = [dict(l="U", n="35000000", when="2019-01-01T00:00:00Z", partL="first language"), dict(l="U", n="30000000", when="2007-01-01T00:00:00Z")]
+    elif "P218" in q: R = [dict(l=f"Q{i}", ll=f"Lang{i}") for i in range(130)] + [dict(l="U", ll="Ukrainian", famL="East Slavic")]
     elif "Q9143" in q: R = [dict(p=f"P{i}", pl=f"Prog{i}", when="1990-01-01T00:00:00Z") for i in range(160)] + [dict(p="Py", pl="Python", when="1991-02-20T00:00:00Z", whoL="Guido van Rossum"), dict(p="Go", pl="Go", when="2009-11-10T00:00:00Z", whoL="Rob Pike"), dict(p="Go", pl="Go", when="2009-11-10T00:00:00Z", whoL="Ken Thompson")]
     elif "P7235" in q: R = [dict(f="K", sym=ml("m"), mL="mass"), dict(f="K", sym=ml("v"), mL="speed"), dict(f="K", sym=ml(r"E_{\mathrm{k}}"), mL="kinetic energy")]
     else: R = [dict(f=f"F{i}", fl=f"law {i}", tex=ml(f"a=b^{{{i}}}"), k="9") for i in range(160)] + [dict(f="K", fl="kinetic energy", tex=ml(r"E_{\mathrm{k}}=\tfrac{1}{2}mv^2"), k="99"), dict(f="B", fl="odd matrix", tex=ml(r"\begin{pmatrix}a\end{pmatrix}=1"), k="9")]

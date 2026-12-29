@@ -173,6 +173,8 @@ def collect_markets(b, get=None, post=None, first=2000, pause=1.0):
     for d in sorted(days):
         if d in level:
             now = level[d][1]
+        if d not in level and d.weekday() not in (1, 2, 3):
+            continue                                       # a statement without a rate change on a Monday or Friday is not a meeting (August 2025: the new framework)
         if d.year >= first and d <= dt.date.today():
             ev.append((d.isoformat(), "fed", d.strftime("%Y-%m"), level.get(d, (0.0, None))[0], None, now, "as announced"))
     ids = {"cpi": "CUUR0000SA0", "jobs": "CES0000000001", "unemployment": "LNS14000000"}

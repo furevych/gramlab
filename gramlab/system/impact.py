@@ -7,6 +7,7 @@ before the event; an estimate with too few similar events is not given.
 import bisect, math, sqlite3
 import numpy as np
 
+NOON = {"eur", "gbp", "jpy", "cny", "dollar"}      # the Fed's exchange rates are taken at noon in New York, its decisions come at 2 p.m.: the move is noon to noon of the next day
 LEAST = 12                       # similar past events needed for an estimate
 FEATURES = ["surprise", "value", "slope", "vol", "trend", "target_gap"]
 
@@ -26,6 +27,11 @@ class Market:
         """position of the first market day on or after the event (a Sunday announcement counts on Monday)"""
         i = bisect.bisect_left(self.days[s], day)
         return i if i < len(self.days[s]) else None
+
+    def spot(self, e, s):
+        """position of the first value that can hold the event"""
+        i = self.at(s, e["day"])
+        return i if i is None or e["kind"] != "fed" or s not in NOON or self.days[s][i] != e["day"] else i + 1
 
     def move(self, s, i, k=1):
         """move from the last value before day i to the end of its k-th day; None at the edges or over a hole in the data"""
@@ -106,7 +112,7 @@ class Market:
             if p["day"] >= e["day"]:
                 break
             if p["kind"] == e["kind"]:
-                i = self.at(s, p["day"]); m = self.move(s, i, k)
+                i = self.spot(p, s); m = self.move(s, i, k)
                 if m is not None and i + k - 1 < i0:
                     out.append((p, m))
         return out
@@ -160,7 +166,7 @@ class Market:
         inside: share of moves inside the range (should be near .8); direction: right side when the middle is at least a fifth of a usual move."""
         E = [e for e in self.events if e["kind"] == kind and e["day"] >= since]; est = {m: (lambda e, m=m: self.estimate(e, s, k, m)) for m in methods}; est.update(own or {}); R = {m: [] for m in est}
         for e in E:
-            y = self.move(s, self.at(s, e["day"]), k); a = {m: f(e) for m, f in est.items()} if y is not None else {}
+            y = self.move(s, self.spot(e, s), k); a = {m: f(e) for m, f in est.items()} if y is not None else {}
             if a and all(a.values()):
                 q = np.median(np.abs(self.quiet(s, e["day"], k)))
                 for m, (c, lo, hi) in a.items():
