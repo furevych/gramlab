@@ -1740,3 +1740,25 @@ Trained on 145,420 examples, 16,000 of them whole Wikipedia pages, with a large 
 On gramlab's own search: -1.5 points (95% -4.4 to +1.3), so no gain there. On whole pages: +15 points (+10 to +20). The rule set beforehand asked for a gain in all
 together and no loss on gramlab's own search; the second part failed, so round 1 stays. Round 2 may still be the better reader for articles that are read
 whole at question time (live Wikipedia); that has not been measured in gramlab.
+
+## First real market data and three exams, 2026-12-29 (rev 4c6013a on the laptop)
+
+| exam | right | wrong without a warning |
+|---|---|---|
+| offline, 400 | 34.0% (33.0% the day before) | 10.2% (10.0%) |
+| online, 400 | 36.7% (37.5%) | 13.0% (13.5%) |
+| science, 100 (first value) | 37.0% | 7.0% |
+
+Within the noise of the day before. **Markets collected**: 65,064 daily values since 2000 (yields, euro, pound, yen, yuan, dollar index) and 230 Fed statements, 11 checks passed.
+Not available: oil and gas (EIA) and the BLS page of release days, which refused or did not answer the app; the BLS days until December 2026 are now part of the app.
+
+**Usual methods on Fed decisions since 2012** (each answers from the past alone; loss of the 80% range, smaller is better; gain over "nothing happens" with 95% range):
+
+| next move of | nothing happens | average | similar events | regression |
+|---|---|---|---|---|
+| 2-year yield (123) | **4.88** | 4.92 (-0.29 to +0.24) | 5.05 (-0.42 to +0.09) | 4.98 (-0.50 to +0.31) |
+| 10-year yield (123) | 4.75 | 4.76 (-0.19 to +0.18) | 4.66 (-0.17 to +0.34) | **4.49** (-0.03 to +0.55) |
+| dollar index (122) | 0.455 | **0.421** (+0.01 to +0.06) | 0.432 (0.00 to +0.05) | 0.428 (0.00 to +0.06) |
+
+Only the size of the dollar's move is estimated a little better; no direction is (45% to 61% right). Since 2000 the 2-year yield rose after 23 of 42 increases and fell
+after 18; after 34 cuts it rose 15 times and fell 19 times. What was already expected matters more than the decision itself.

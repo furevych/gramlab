@@ -37,3 +37,18 @@ where nothing was planted, the same answer when all later data are removed.
 
 **Share prices: to be chosen by Taras.** (a) A provider with a free personal key, such as Alpha Vantage; he creates the key himself and it stays on his laptop;
 (b) a data set on Kaggle whose licence allows it, used inside Kaggle; (c) no share prices for now: yields, dollar and oil only.
+
+## Ideas for a method of its own (for discussion, nothing built)
+Example: 15 June 2022, the Fed raises by 75 points, the largest step since 1994. The 2-year yield **fell** 25 points, the 10-year 16, the dollar 0.8%. In the four market
+days before, the 2-year yield had risen 67 points. The usual methods said +1 to +2 points.
+
+1. **The gap.** First ask what the market already believes (how far the 3-month and 2-year yields have moved, how fast), then let only the difference act, with its sign.
+   June 2022: 75 was already in the price and more was feared, so relief: yields down.
+2. **A map with attention.** Nodes: inflation, Fed path, growth, fear, dollar, oil. The news lights one node; at each step the strongest two or three pass it on over weighted links and
+   the rest fades; it stops when little is left. The path is the explanation. June 2022: hike -> Fed path -> growth fear -> long yields down.
+3. **Memory with a comparison.** Recall the five nearest cases, then name what is different today and correct for it, instead of taking their average.
+   June 2022: nearest is 4 May 2022 (+50, 2-year -12); difference: a much larger rise beforehand, so a stronger fall.
+4. **A table of judges.** An inflation judge, a growth judge, a trend judge and a sceptic ("nothing happens") each give a range; the weight of each follows its record in similar
+   weeks, and disagreement widens the range.
+
+Suggestion: 1 as the first step, 4 to weigh, 2 to explain. The stories above were told knowing the outcome; only the test on later events decides, against the table in RESULTS.md.
