@@ -5,6 +5,9 @@ jobs. An announcement is stored with the day the public learned it, not the mont
 out and named in the notes; yields and Fed decisions must be there.
 """
 import datetime as dt, html, json, re, time, urllib.request
+from pathlib import Path
+
+RELEASES = Path(__file__).resolve().parent / "data" / "bls_releases.json"
 
 MON = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 LONG = {m: i + 1 for i, m in enumerate("january february march april may june july august september october november december".split())}
@@ -148,7 +151,7 @@ def collect_markets(b, get=None, post=None, first=2000, pause=1.0):
                 raise ValueError("the page has another form than expected")
             return r
         except Exception as e:
-            missing.append(f"{name} ({str(e)[:70]})"); return None
+            m = re.search(r"\(([^()]*(?:\([^()]*\))?[^()]*)\)\s*$", str(e)); missing.append(f"{name} ({(m[1] if m else str(e))[:70]})"); return None
         finally:
             time.sleep(pause)
     for y in range(first, year + 1):
@@ -175,7 +178,8 @@ def collect_markets(b, get=None, post=None, first=2000, pause=1.0):
     ids = {"cpi": "CUUR0000SA0", "jobs": "CES0000000001", "unemployment": "LNS14000000"}
     vals = part("BLS values", lambda: bls(ids.values(), first - 1, year, post)) or {}
     for code, kinds in (("cpi", ["cpi"]), ("empsit", ["jobs", "unemployment"])):
-        rel = part(f"BLS release days ({code})", lambda: releases(get(f"https://www.bls.gov/bls/news-release/{code}.htm", tries=2), code)) or {}
+        known = {tuple(map(int, k.split("-"))): dt.date.fromisoformat(d) for k, d in json.loads(RELEASES.read_text(encoding="utf-8"))[code].items()}      # days until December 2026 are in the app
+        rel = {**(part(f"BLS release days after December 2026 ({code})", lambda: releases(get(f"https://www.bls.gov/bls/news-release/{code}.htm", tries=1), code)) or {}), **known}
         for k in kinds:
             v = vals.get(ids[k], {}); back = lambda ym, n: (ym[0] + (ym[1] - 1 - n) // 12, (ym[1] - 1 - n) % 12 + 1)
             f = {"cpi": lambda q: round(100 * (v[q] / v[back(q, 12)] - 1), 1), "jobs": lambda q: round(v[q] - v[back(q, 1)], 0), "unemployment": lambda q: v[q]}[k]
