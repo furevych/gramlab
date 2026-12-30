@@ -57,3 +57,16 @@ one **55 keep the meaning and 1 has wrong numbers** (gate: 95 and 0). Usual mist
 "holst, butter"), who did what turned round. Translating back does not catch these: average likeness 0.563 for all.
 The second model (MADLAD-400-3B) did not fit into memory. Round 2: one copy on each GPU, small batches.
 Nothing from round 1 goes into gramlab.
+
+## Pilot, round 2 (Dec 29, 2026): better, not passed
+MADLAD-400-3B on both GPUs, 61 minutes in all; 94.8% of 13,980 sentences kept. Of 100 kept sentences read one by one **81 keep the meaning, 0 wrong
+numbers** (OPUS-MT: 55 and 1, on its own sample). What is still wrong: rare words ("осел в местности" -> "donkeys settled", "конокрад" -> "co-robber",
+"берёста" -> "brest", "штампы" -> "stamps"), names ("Пюхяранта" -> Pyhäjärvi, another town; "Белобережская пустынь" -> "Belokrasnaya Desert"; "Р-29Р" -> "P-29R"),
+and now and then who did what.
+
+Round 3, planned:
+1. Names and terms from Wikipedia itself: a linked word in a Russian article often has an English page, so its English name is known. A sentence whose
+   translation does not hold that name is repaired or dropped.
+2. The larger model of the same family (MADLAD-400-10B, both GPUs together) on 2,000 sentences first.
+3. A sentence is kept only when both models say much the same.
+The gate stays: 95 of 100, 0 wrong numbers. Nothing goes into gramlab before that.

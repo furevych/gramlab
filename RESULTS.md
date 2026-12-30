@@ -1783,3 +1783,10 @@ within chance (0.014, -0.002 to 0.030), and it is the best of many comparisons. 
 
 October 2025 prices were not collected (government shutdown), so there is no 12-month inflation for October 2025 and October 2026. EIA (oil, gas) and BLS web pages refuse the
 app (403): respected, no other route tried.
+
+## Exams on rev f3a9a64, 2026-12-29 21:29-21:47
+Offline 33.3% right, 10.7% wrong but sure; online 36.7% and 13.3%; science 39.0% and 8.0%. The same as on 4c6013a within chance (34.0/10.7, 37.2/13.3, 39.0/7.0): this
+version changed data, not answers.
+
+## Russian into English, 2026-12-29
+OPUS-MT 55 of 100 sentences right, MADLAD-400-3B 81 of 100; gate 95. Details in docs/LANGUAGES.md. Nothing installed.
