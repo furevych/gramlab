@@ -208,7 +208,7 @@ def collect_markets(b, get=None, post=None, first=2000, pause=1.0):
         if b.one("select count(*) from events where kind='cpi'"):
             b.between("inflation published on 2022-07-13 for June", b.one("select value from events where kind='cpi' and about='2022-06'"), 9.0, 9.1)
     b.check("yields stay in a sensible range", b.one("select count(*) from prices where series like 'y%' and (value<-1 or value>20)") == 0)
-    return {"version": "up to " + b.one("select max(day) from prices"), "notes": ("Not available this time: " + "; ".join(missing) + ". " if missing else "") + "Jobs figures are today's revised ones, not what was first published. No market forecasts are included: they are sold, not free."}
+    return {"version": "up to " + b.one("select max(day) from prices"), "notes": ("Not available this time: " + "; ".join(missing) + ". " if missing else "") + "Jobs figures are today's revised ones, not what was first published. Inflation for October 2025 and October 2026 has no 12-month figure: prices were not collected in October 2025 (government shutdown). No market forecasts are included: they are sold, not free."}
 
 
 RECIPES = {"markets": {"title": "Markets and announcements", "topic": "finance", "run": collect_markets, "about": "Daily US yields, exchange rates, oil and gas since 2000, and the days of Federal Reserve decisions, inflation and jobs releases.",

@@ -1762,3 +1762,24 @@ Not available: oil and gas (EIA) and the BLS page of release days, which refused
 
 Only the size of the dollar's move is estimated a little better; no direction is (45% to 61% right). Since 2000 the 2-year yield rose after 23 of 42 increases and fell
 after 18; after 34 cuts it rose 15 times and fell 19 times. What was already expected matters more than the decision itself.
+
+## Usual methods on inflation and jobs releases, 2026-12-29 (rev f3a9a64, second collection: 1,188 announcements, 65,069 values, 16 checks passed)
+Next-day move, each release judged from its past alone, releases since 2012 (175-178 of each kind). "Surprise" = change from the month before.
+Gain = smaller range loss than "nothing happens", with its 95% range; direction = right side, when a side was named.
+
+| release | series | average | similar | regression | direction (similar / regression) |
+|---|---|---|---|---|---|
+| inflation | 2-year yield | -0.34 (-0.50 to -0.18) | -0.25 (-0.47 to -0.05) | -0.50 (-0.69 to -0.31) | 50% / 57% |
+| inflation | 10-year yield | -0.06 (-0.21 to 0.09) | -0.10 (-0.33 to 0.13) | -0.11 (-0.30 to 0.09) | 55% / 58% |
+| inflation | dollar | 0.000 (-0.006 to 0.006) | 0.000 (-0.014 to 0.014) | 0.000 (-0.014 to 0.014) | 67% / 55% |
+| jobs | 2-year yield | -0.12 (-0.36 to 0.13) | 0.14 (-0.16 to 0.47) | -0.17 (-0.46 to 0.16) | 59% / 53% |
+| jobs | 10-year yield | 0.17 (-0.08 to 0.43) | 0.20 (-0.11 to 0.52) | 0.22 (-0.05 to 0.51) | 54% / 54% |
+| jobs | dollar | 0.001 (-0.006 to 0.009) | -0.009 (-0.021 to 0.004) | -0.004 (-0.013 to 0.005) | 52% / 55% |
+| unemployment | 10-year yield | 0.17 (-0.08 to 0.43) | 0.01 (-0.28 to 0.30) | 0.25 (-0.02 to 0.53) | 51% / 60% |
+
+No method is reliably better than "nothing happens"; for the 2-year yield after inflation all three are reliably worse. One lead: "similar" names the side of the
+broad dollar after inflation in 67% of 144 cases (73% before 2019, 62% after). Not confirmed: the euro (53%) and the yen (47%) do not show it, the gain in error is
+within chance (0.014, -0.002 to 0.030), and it is the best of many comparisons. To be watched on new releases, not used.
+
+October 2025 prices were not collected (government shutdown), so there is no 12-month inflation for October 2025 and October 2026. EIA (oil, gas) and BLS web pages refuse the
+app (403): respected, no other route tried.
