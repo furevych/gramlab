@@ -31,12 +31,20 @@ def _name(n):
     return n
 
 
-def get(url, tries=4, limit=400_000_000, timeout=120):
+def get(url, tries=4, limit=400_000_000, timeout=120, whole=1800):
+    """timeout: seconds of silence; whole: seconds for the whole file, so a very slow answer cannot hold the collection for ever"""
     err = None
     for k in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
-                b = r.read(limit + 1)
+                b, end = bytearray(), time.time() + whole
+                while len(b) <= limit and (part := r.read1(1 << 20)):
+                    b += part
+                    if time.time() > end:
+                        raise TimeoutError(f"not finished after {whole // 60} minutes")
+                b = bytes(b)
+                if r.length:                      # closed before the end
+                    raise ConnectionError("the answer was cut off")
             if len(b) > limit:
                 raise CheckFailed(f"{url} is larger than expected")
             return b

@@ -11,6 +11,14 @@ TEX = {r"E=mc^2": "E = mc²", r"F = G \frac{m_1 m_2}{r^2}": "F = G (m₁ m₂)/r
        r"A=\pi r^{2}": "A = π r²", r"PV=nRT": "PV = nRT", r"\nabla \cdot \vec{E} = \frac{\rho}{\varepsilon_0}": "∇ · E⃗ = ρ/ε₀", r"E_{\mathrm{k}}=\tfrac{1}{2}mv^2": "Eₖ = ½mv²", r"\begin{pmatrix}a\\b\end{pmatrix}": None, r"\frac{a}{": None, r"a \unknown b": None, r"e^{i\pi}+1=0": "e^(iπ)+1 = 0", r"\lambda = \frac{h}{p}": "λ = h/p", r"\sqrt[3]{x}": "³√x", r"T=2\pi\sqrt{\frac{L}{g}}": "T = 2π√(L/g)", r"s = ut + \frac{a}{5} t^2": "s = ut + (a/5) t²", r"\frac{\frac{a}{b}}{c}=d": "(a/b)/c = d", r"v_{\text{avg}} = \frac{\Delta x}{\Delta t}": "v_(avg) = (Δ x)/(Δ t)"}
 
 
+# as Wikidata sent it on 2026-12-29: MathML without the TeX
+R_ = lambda x: f"<mrow>{x}</mrow>"; I = lambda *x: "".join(f"<mi>{k}</mi>" for k in x); O = lambda x: f"<mo stretchy=\"false\">{x}</mo>"; N = lambda x: f"<mn>{x}</mn>"; FR = lambda a, b: f"<mrow><mfrac>{R_(a)}{R_(b)}</mfrac></mrow>"; UP = lambda a, b: f"<msup>{a}{R_(b)}</msup>"; LO = lambda a, b: f"<msub>{a}{R_(b)}</msub>"
+ML = {LO(I("F"), I("D")) + O("=") + N(6) + I("&#x03C0;", "&#x03B7;", "r", "v"): "F_D = 6πηrv", I("S") + O("=") + I("k", "ln") + "<mo>&#x2061;</mo>" + I("W"): "S = k ln W", I("T") + O("=") + FR(N(1), N(2)) + I("m") + UP(I("v"), N(2)): "T = ½mv²",
+      I("V") + O("=") + I("R") + O("&#x22C5;") + I("I"): "V = R·I", LO(I("v"), I("e")) + O("=") + "<msqrt>" + R_(FR(N(2) + I("G", "M"), I("r"))) + "</msqrt>": "vₑ = √((2GM)/r)", R_(I("𝒑")) + O("=") + I("m", "𝒗"): "p = mv",
+      "<mover>" + I("x") + O("&#x203E;") + "</mover>" + O("=") + FR(N(1), I("n")) + "<munderover>" + O("&#x2211;") + R_(I("i") + O("=") + N(1)) + R_(I("n")) + "</munderover>" + LO(I("x"), I("i")): "x\u0304 = (1/n)∑ᵢ₌₁ⁿxᵢ",
+      O("(") + '<mfrac linethickness="0">' + R_(I("n")) + R_(I("k")) + "</mfrac>" + O(")") + O("=") + N(1): None, "<mtable><mtr><mtd>" + I("a") + "</mtd></mtr></mtable>" + O("=") + N(1): None, "<mstack/>": None, "<mi>a": None}
+
+
 def fake(u, tries=1):
     q = urllib.parse.unquote(u.split("query=")[1]); ml = lambda t: f'<math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>x</mi><annotation encoding="application/x-tex">{{\\displaystyle {t.replace("&", "&amp;").replace("<", "&lt;")}}}</annotation></semantics></math>'
     if "P282" in q: R = [dict(l="U", sysL="Cyrillic script"), dict(l="U", sysL="Ukrainian alphabet")]
@@ -36,6 +44,9 @@ def main():
     for t, want in TEX.items():
         got = S.readable(S.tex_of(t)); ok = got == want; bad += not ok
         if not ok: print("TEX", t, "->", got, "| want", want)
+    for t, want in ML.items():
+        got = S.readable(S.tex_of(f'<math class="mwe" xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mstyle displaystyle="true">{t}</mstyle></mrow></math>')); ok = got == want; bad += not ok
+        if not ok: print("MATHML", t[:80], "->", got, "| want", want)
     d = tempfile.mkdtemp(); rec = dict(D.RECIPES["science-facts"])
     def run(get):
         D.RECIPES["science-facts"] = {**rec, "run": lambda b: S.collect_science(b, get, 0)}

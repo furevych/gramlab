@@ -61,7 +61,8 @@ def readable(tex):
         nonlocal i; out = ""
         while i < len(s) and s[i] != end:
             c = s[i]
-            if c == "\\": out += command()
+            if c == "\\":
+                x = command(); out += (" " if re.match(r"[a-z]{2,}", x) and x.strip() in WORDS and re.search(r"[\w)]$", out) else "") + x      # k ln W, not kln W
             elif c in "^_":
                 i += 1; x = group().strip(); t = SUP if c == "^" else SUB
                 if x in ("′", "∘", "°"): out += "°" if x != "′" else x
@@ -89,11 +90,54 @@ def readable(tex):
     r = re.sub(r"\s*(=|≈|≤|≥|≠|≡|∝|→)\s*", r" \1 ", r); return re.sub(r"\s+", " ", r).strip() if r and "\\" not in r else None
 
 
+ACCENT = {"→": "vec", "⃗": "vec", "^": "hat", "ˆ": "hat", "¯": "bar", "‾": "bar", "ˉ": "bar", "˙": "dot", "¨": "ddot", "~": "tilde", "˜": "tilde"}
+SILENT = "\u2061\u2062\u2063\u2064\u200b\ufe00"                     # signs that are not shown: 'function of', 'times' left out
+
+
+def tex_of_mathml(v):
+    """The same formula as TeX. '' when it holds something that does not fit on one line (tables) or is not known."""
+    import unicodedata, xml.etree.ElementTree as ET
+    if "<!" in v: return ""
+    class No(Exception): pass
+    tag = lambda e: e.tag.rsplit("}", 1)[-1]
+    plain = lambda e: re.sub("[\U0001d400-\U0001d7ff]", lambda m: unicodedata.normalize("NFKC", m[0]), "".join(e.itertext())).translate({ord(c): None for c in SILENT}).strip()     # bold and slanted letters become plain ones
+    def many(E): return "".join(conv(e) for e in E)
+    def conv(e):
+        t, K = tag(e), list(e)
+        if t in ("math", "mrow", "mstyle", "mpadded"): return many(K)
+        if t == "mspace": return " "
+        if t in ("mi", "mn", "mo", "mtext"):
+            x = plain(e)
+            if not x: return " " if t == "mtext" else ""
+            if re.search(r"[\\_&~^#$]", x): raise No
+            x = re.sub(r"([{}%])", r"\\\1", x)
+            if t == "mtext": return "\\text{" + re.sub(r"\s+", " ", x) + "} "
+            if t == "mo" and re.fullmatch(r"[A-Za-z ]+", x) or t == "mi" and len(x) > 1 and x.isascii() and x.isalpha():
+                return "\\" + x + " " if x in WORDS else "\\mathrm{" + x + "} "
+            return "·" if x == "⋅" else x
+        if t == "msqrt": return "\\sqrt{" + many(K) + "}"
+        if t == "mroot" and len(K) == 2 and re.fullmatch(r"[\dn]+", plain(K[1])): return "\\sqrt[" + plain(K[1]) + "]{" + conv(K[0]) + "}"
+        if t == "mfrac" and len(K) == 2:
+            if e.get("linethickness") in ("0", "0px", "0.0"): raise No          # a binomial, not a fraction
+            return "\\frac{" + conv(K[0]) + "}{" + conv(K[1]) + "}"
+        if t == "mover" and len(K) == 2 and plain(K[1]) in ACCENT: return "\\" + ACCENT[plain(K[1])] + "{" + conv(K[0]) + "}"
+        if t in ("msub", "msup", "msubsup", "munder", "munderover"):
+            if t.startswith("mund") and plain(K[0]) not in ("∑", "∏", "∫", "∬", "∮", "lim", "max", "min", "sup", "inf", "⋃", "⋂"): raise No
+            base = conv(K[0]); marks = {"msub": "_", "munder": "_", "msup": "^"}.get(t, "_^")
+            if len(K) != len(marks) + 1: raise No
+            return base + "".join(m + "{" + conv(k) + "}" for m, k in zip(marks, K[1:]) if plain(k))
+        raise No
+    try:
+        return conv(ET.fromstring(v)).strip()
+    except (No, ET.ParseError, IndexError, RecursionError):
+        return ""
+
+
 def tex_of(v):
-    """Wikidata sends a formula as MathML with the TeX inside, or as TeX"""
+    """Wikidata sends a formula as MathML, with or without the TeX inside, or as TeX"""
     import html
     m = re.search(r"<annotation[^>]*x-tex[^>]*>(.*?)</annotation>", v, re.S)
-    t = html.unescape(m[1]) if m else "" if v.lstrip().startswith("<") else v
+    t = html.unescape(m[1]) if m else tex_of_mathml(v.strip()) if v.lstrip().startswith("<") else v
     t = t.strip(); m = re.fullmatch(r"\{\\(?:displaystyle|textstyle)\s*(.*)\}", t, re.S); return (m[1] if m else t).strip()
 
 
@@ -109,7 +153,7 @@ Q = {
 
 def collect_science(b, get=None, pause=65):
     from .datasets import get as fetch
-    get = get or fetch; F = json.loads(FACTS.read_text(encoding="utf-8")); missing = []
+    slow = {} if get else {"tries": 2, "whole": 300}; get = get or fetch; F = json.loads(FACTS.read_text(encoding="utf-8")); missing = []
     b.table("elements", [("number", "integer"), ("symbol", "text"), ("name", "text"), ("weight", "real"), ("period", "integer"), ("group_no", "integer"), ("series", "text"), ("density", "real"), ("electronegativity", "real"), ("configuration", "text"), ("discovery_year", "integer"), ("discoverers", "text"),
         ("radioactive", "integer"), ("form", "text"), ("melting_k", "real"), ("boiling_k", "real"), ("sublimes", "integer")], F["elements"], "density in g/cm3; temperatures in kelvin; 'form' is the variety the temperatures are for", key=["symbol"])
     b.table("constants", [("name", "text"), ("value", "real"), ("unit", "text"), ("uncertainty", "real")], F["constants"], "CODATA 2022; an uncertainty of 0 means exact, or rounded from exact values", key=["name"])
@@ -119,7 +163,7 @@ def collect_science(b, get=None, pause=65):
     def ask(name):
         b.say("reading: " + name)
         try:
-            return [{k: v["value"] for k, v in r.items()} for r in json.loads(get(SPARQL + urllib.parse.quote(Q[name]), tries=2))["results"]["bindings"]]
+            return [{k: v["value"] for k, v in r.items()} for r in json.loads(get(SPARQL + urllib.parse.quote(Q[name]), **slow))["results"]["bindings"]]
         except Exception as e:
             m = re.search(r"\(([^()]*(?:\([^()]*\))?[^()]*)\)\s*$", str(e)); missing.append(f"{name} ({(m[1] if m else str(e))[:70]})"); return []
         finally:
