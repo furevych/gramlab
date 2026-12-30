@@ -151,7 +151,7 @@ Q = {
     "symbols": 'SELECT ?f ?sym ?mL WHERE { ?f wdt:P2534 ?x ; wikibase:sitelinks ?k ; p:P7235 ?s . FILTER(?k > 7) ?s ps:P7235 ?sym ; pq:P9758 ?m . ?m rdfs:label ?mL . FILTER(LANG(?mL)="en") }'}
 
 
-def collect_science(b, get=None, pause=65):
+def collect_science(b, get=None, pause=95):
     from .datasets import get as fetch
     slow = {} if get else {"tries": 2, "whole": 300}; get = get or fetch; F = json.loads(FACTS.read_text(encoding="utf-8")); missing = []
     b.table("elements", [("number", "integer"), ("symbol", "text"), ("name", "text"), ("weight", "real"), ("period", "integer"), ("group_no", "integer"), ("series", "text"), ("density", "real"), ("electronegativity", "real"), ("configuration", "text"), ("discovery_year", "integer"), ("discoverers", "text"),
