@@ -49,3 +49,11 @@ length is far off; text repeats; or translating it back gives something differen
 3. Exam: 100 new questions answered only by these articles, and the usual 400. Gate: the 400 must not fall.
 4. Russian in full (featured, good, then solid).
 5. Spanish and French, the same pilot of 100 each.
+
+## Pilot, round 1 (Dec 29, 2026): not passed
+100 articles, 13,980 sentences, 278,523 words. OPUS-MT kept 91.4% after the checks, but of 100 kept sentences read one by
+one **55 keep the meaning and 1 has wrong numbers** (gate: 95 and 0). Usual mistakes: names translated or replaced
+("Женька" → "the reaper", "Серебрякова" → "Silver"), special words invented ("фонем" → "frames", "холст, масло" →
+"holst, butter"), who did what turned round. Translating back does not catch these: average likeness 0.563 for all.
+The second model (MADLAD-400-3B) did not fit into memory. Round 2: one copy on each GPU, small batches.
+Nothing from round 1 goes into gramlab.
