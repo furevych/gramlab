@@ -740,10 +740,10 @@ class Chat:
         if titles is None or not hasattr(self.bm25, "title_matches"):
             return []
         from ..retrieval import section_base
-        tl = title.lower()
+        tl = section_base(title).lower()
         same = lambda t: section_base(str(t)).lower() == tl          # "X — History" belongs to X's run
         runs, covered = [], set()
-        for i in self.bm25.title_matches(title):
+        for i in self.bm25.title_matches(clean_title(title)):             # the lookup knows titles without '(2019 film)'; `same` then keeps the right one
             if i in covered or not same(titles[i]):
                 continue
             a = b = i
@@ -1155,10 +1155,11 @@ class Chat:
     def read_picked(self, q, u, p):
         """The trained picker (rerank.py) chooses: first the three best of the ~20 passages found, then the sentence."""
         from . import pick
+        from ..retrieval import section_base
         from .dialogue import missing_words, content
         pool, seen = [], set()
         def add(x):
-            text = re.sub(r"\s+", " ", x.get("text", "")).strip()[:700]; title = clean_title(str(x.get("title", ""))); key = (title, text[:120])
+            text = re.sub(r"\s+", " ", x.get("text", "")).strip()[:700]; title = section_base(str(x.get("title", ""))); key = (title, text[:120])       # with "(2019 film)", as the picker was trained
             if text and key not in seen:
                 seen.add(key); pool.append(dict(x, title=title, text=text))
         for sc, j in self.index.search(q, k=40):
@@ -1196,7 +1197,7 @@ class Chat:
                 if len(best) == 2:
                     break
             for t in best:
-                arts = [dict(x, title=clean_title(str(x.get("title", "")))) for x in self.article_passages(t, limit=400)]
+                arts = [dict(x, title=section_base(str(x.get("title", "")))) for x in self.article_passages(t, limit=400)]
                 if live is not None and len(arts) < 8 and not PRIVATE(q):              # only the beginning is stored: read the rest
                     arts = live.read(t) or arts
                 for _, _, x in (pick.best(q, arts, self._idf[1], top=8) if len(arts) > 8 else [(0, "", y) for y in arts]):

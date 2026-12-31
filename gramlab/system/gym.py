@@ -98,9 +98,8 @@ class Gym(threading.Thread):
 
     @staticmethod
     def texts(chat, title):
-        from ..retrieval import clean_title
         try:
-            return [p["text"] if isinstance(p, dict) else str(p) for p in chat.article_passages(clean_title(title))]
+            return [p["text"] if isinstance(p, dict) else str(p) for p in chat.article_passages(title)]
         except Exception:
             return []
 
@@ -244,6 +243,15 @@ class Gym(threading.Thread):
                     if self.wait_turn():
                         self.export_step(); time.sleep(0.02)
                     continue
+                if (self.state.get("pools") or {}).get("on"):     # wide pools for the comparison of pickers and readers (pools.py)
+                    self.state["phase"] = "pools"
+                    if self.wait_turn():
+                        from . import pools
+                        st = self.state["pools"]
+                        if not pools.step(self, st):
+                            st["on"] = False; self.save(); st["said"] = pools.upload(self); self.save()
+                        elif st["cursor"] % 10 == 0: self.save()
+                    continue
                 if self.state.get("measured_rev") != f"{self.rev} {self.library}".strip():
                     self.measure(); continue
                 if self.wait_turn():
@@ -278,7 +286,7 @@ class Gym(threading.Thread):
         by = {}
         for r in rows:
             by.setdefault(r["topic"], Counter())[r["grade"]] += 1
-        return {"on": self.state["on"], "phase": self.state["phase"], "export": self.state.get("export"), "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
+        return {"on": self.state["on"], "phase": self.state["phase"], "export": self.state.get("export"), "pools": self.state.get("pools"), "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
                 "asked": len(rows), "grades": dict(c), "share": {k: round(v / n, 3) for k, v in c.items()}, "topics": {t: dict(k) for t, k in by.items()},
                 "sec_per_question": round(sum(r.get("sec", 0) for r in rows) / n, 2), "pairs": len(read(self.dir / "pairs.jsonl")), "extra": len(read(self.dir / "extra.jsonl")),
                 "scores": [{k: v for k, v in r.items() if k != "marks"} for r in read(self.dir / "scores.jsonl")[-12:]], "examples": ex, "error": self.error}

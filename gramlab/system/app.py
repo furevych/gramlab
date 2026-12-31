@@ -234,6 +234,8 @@ class Handler(BaseHTTPRequestHandler):
                     g.switch(act == "start")
                 if act == "export":
                     g.start_export(); g.switch(True)
+                if act == "pools":
+                    g.state["pools"] = {"on": True, "cursor": 0, "n": max(5, min(5000, int(body.get("n", 1000))))}; g._pool = None; g.switch(True)
                 if act == "import":
                     return self._send(200, {"added": g.add((body.get("items") or [])[:5000])})
                 if act == "pairs":
