@@ -160,6 +160,24 @@ class Market:
         return {"series": s, "say": say, "n": n, "share_up": round(up, 2), "middle": round(float(np.median(m)), 2), "range": [round(float(x), 2) for x in np.percentile(m, [10, 90])], "size_against_quiet_days": None if size is None else round(size, 1),
                 "nearest": [{"day": p["day"], "about": p.get("about"), "value": p["value"], "surprise": p["surprise"], "move": round(x, 2)} for p, x, _ in S[:5]]}
 
+    # ---- how large the next move will be: this can be told in advance, its direction hardly (RESULTS.md, 2026-12-31)
+    def _sizes(self, s):
+        """for every day: how much the market moved lately (1, 5, 22, 63 days: Corsi's HAR, 2009), what is announced on the next day, and how large that day's move was"""
+        d, v = self.days[s], self.val[s]; r = np.full(len(v), np.nan)
+        with np.errstate(all="ignore"): r[1:] = np.diff(v) * 100 if self.moves[s] == "bp" else 100 * np.diff(np.log(np.where(v > 0, v, np.nan)))
+        a = np.abs(r); ok = np.isfinite(a); c, k = np.cumsum(np.where(ok, a, 0)), np.cumsum(ok); floor = .05 * np.nanmedian(a); on = {q: {e["day"] for e in self.events if e["kind"] == q} for q in ("fed", "cpi", "jobs")}
+        def lately(n): b = np.r_[np.zeros(n), c[:-n]]; m = np.r_[np.zeros(n), k[:-n]]; return np.log((c - b) / np.maximum(k - m, 1) + floor)
+        X = np.column_stack([np.ones(len(v))] + [lately(n) for n in (1, 5, 22, 63)]); return X, a, on
+
+    def size(self, s, day, kinds=(), often=.8):
+        """the size the move of this day will stay under in `often` of the cases; kinds: what is announced that day. Only days before it are used."""
+        if not hasattr(self, "_kept"): self._kept = {}
+        X, a, on = self._kept[s] if s in self._kept else self._kept.setdefault(s, self._sizes(s)); d = self.days[s]; i = bisect.bisect_left(d, day) - 1
+        if i < 500: return None
+        t = np.arange(130, i); flag = lambda q: np.array([float(d[j + 1] in on[q]) for j in t]); C = np.column_stack([X[t]] + [flag(q) for q in ("fed", "cpi", "jobs")] + [np.array([float(d[j] in on["fed"]) for j in t])]); y = a[t + 1]; ok = np.isfinite(y); C, y = C[ok], y[ok]
+        lift = .1 * np.median(y); Y = np.log(y + lift); w = np.linalg.solve(C.T @ C + 1e-6 * np.eye(C.shape[1]), C.T @ Y); rest = Y - C @ w; x = np.r_[X[i], [float(q in kinds) for q in ("fed", "cpi", "jobs")], float(d[i] in on["fed"])]
+        f = lambda p: max(0.0, float(np.exp(x @ w + np.quantile(rest, p)) - lift)); usual = float(np.quantile(y[-250:], often)); return {"series": s, "under": round(f(often), 2), "half_under": round(f(.5), 2), "usual_day": round(usual, 2), "against_usual": round(f(often) / usual, 2) if usual else None, "last_price_day": d[i]}
+
     # ---- marking: later events only
     def mark(self, kind, s, k=1, since="2012-01-01", methods=("none", "average", "similar", "regression"), own=None):
         """Every method answers the same events, each from its past alone. error: mean miss of the middle; loss: the 80% range (pinball; smaller is better);

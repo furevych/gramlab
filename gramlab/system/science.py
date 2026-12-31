@@ -160,10 +160,17 @@ def collect_science(b, get=None, pause=95):
     b.table("planets", [("name", "text")] + [(x, "real") for x in F["planet_columns"]], [[k, *v] for k, v in F["planets"].items()], "NASA; also the Moon and Pluto; a negative rotation runs backwards", key=["name"])
     b.check("118 elements", b.one("select count(*) from elements") == 118); b.between("iron melts at, kelvin", b.one("select melting_k from elements where symbol='Fe'"), 1805, 1815)
     b.check("speed of light", b.one("select value from constants where name='speed of light in vacuum'") == 299792458)
+    kept = None if fetch is not get else Path(b.path).parent / "answers"                 # Wikidata allows about one request a minute: what has come is kept, so the next try asks only for the rest
     def ask(name):
+        f = kept and kept / f"{name}.json"
+        if f and f.exists() and time.time() - f.stat().st_mtime < 60 * 86400:
+            return json.loads(f.read_text(encoding="utf-8"))
         b.say("reading: " + name)
         try:
-            return [{k: v["value"] for k, v in r.items()} for r in json.loads(get(SPARQL + urllib.parse.quote(Q[name]), **slow))["results"]["bindings"]]
+            R = [{k: v["value"] for k, v in r.items()} for r in json.loads(get(SPARQL + urllib.parse.quote(Q[name]), **slow))["results"]["bindings"]]
+            if f and R:
+                kept.mkdir(exist_ok=True); f.write_text(json.dumps(R, ensure_ascii=False), encoding="utf-8")
+            return R
         except Exception as e:
             m = re.search(r"\(([^()]*(?:\([^()]*\))?[^()]*)\)\s*$", str(e)); missing.append(f"{name} ({(m[1] if m else str(e))[:70]})"); return []
         finally:
