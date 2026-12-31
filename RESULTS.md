@@ -1809,3 +1809,6 @@ inflation -0.40 (-0.58 to -0.20), jobs -0.16 (-0.49 to 0.19); 10-year -0.18, -0.
 | Nodes | 6.4% | 4.3% | 8.2% | 6.9% | 5.0% | 16.4% |
 
 All gains of the chosen one are clear of zero (lowest bound 3.9%). Built in: the same + calendar. Checked again on 350 random days each: 79%, 78% and 83% inside a promised 80%; on inflation days 75-78%.
+
+First real run on the laptop (3.0 minutes, CPU): who has diabetes in the health survey, 17,041 adults, without the blood sugar test, medicines and survey numbers. Ranking (AUC): Nodes 0.848,
+gradient boosting 0.843, linear 0.827, random trees 0.813, mix 0.850; 27% less error than guessing (25% to 28%). What it calls 31% happened in 31%, 56% in 56%. Survey weights not used; not a medical test.
