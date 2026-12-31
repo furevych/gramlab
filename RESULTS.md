@@ -1812,3 +1812,29 @@ All gains of the chosen one are clear of zero (lowest bound 3.9%). Built in: the
 
 First real run on the laptop (3.0 minutes, CPU): who has diabetes in the health survey, 17,041 adults, without the blood sugar test, medicines and survey numbers. Ranking (AUC): Nodes 0.848,
 gradient boosting 0.843, linear 0.827, random trees 0.813, mix 0.850; 27% less error than guessing (25% to 28%). What it calls 31% happened in 31%, 56% in 56%. Survey weights not used; not a medical test.
+
+## The deep library and the first full circle of tools, 2026-12-31 (rev 2d5f6d2): NOT kept
+`gramlab-deep` version 3 (Kaggle, CPU): 45,000 most read articles whole (text, lists, tables), fact boxes of 300,000, and the asked-for articles: 293,382 articles, 2,945,052 passages.
+Version 1 counted every article twice; version 2 stopped on articles that stand twice inside one file.
+
+1,500 practice questions whose answer was nowhere: evidence among the first 40 / first 5 passages, alone in the test library.
+
+| Library | Passages | first 40 | first 5 |
+|---|---|---|---|
+| 45,000 whole, text only | 2.1M | 13.1% | 6.1% |
+| 45,000 whole + lists + tables + 300,000 fact boxes (chosen) | 2.9M | 17.1% | 8.5% |
+| 90,000 whole + lists + tables + 600,000 fact boxes | 4.9M | 19.6% | 9.3% |
+
+Exam of 400, same code, without and with the library:
+
+| | without | with | won / lost | sure but wrong |
+|---|---|---|---|---|
+| offline | 138 | 138 | 19 / 19 | 11.0% -> 11.5% |
+| online | 149 | 144 | 10 / 15 | 13.3% -> 14.0% |
+
+The gatekeeper switched it off by its rule (at least 4 more right offline). More text brings answers and wrong neighbours in equal number.
+
+Collector: 1,897 of 2,369 articles stored by search did not fit their question; set aside, and a searched article is now stored only when one passage of it fits.
+Practice questions asked again after an article came: 201 of 1,510 right (13%).
+Practice questions, newest result each (10,000): right 32%, answer nowhere 35%, right article but wrong sentence 22%, wrong article 11%. For a third of all questions the answer is stored and not chosen:
+the choosing, not the amount of text, is the next thing to work on. The answer being the article's own title explains only 37 of the 10,000.

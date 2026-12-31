@@ -24,3 +24,6 @@
 Looks at Kaggle with the Kaggle program and sign-in of this computer, downloads a finished library, checks it, mounts it, and asks for the exam. Kept when at least 4 more of the 400 exam
 questions are right offline and sure mistakes do not grow by more than 3 points; otherwise a file `OFF` in its folder switches it off and the old one comes back. By hand: Training tab, "Look now".
 `tests/test_gate.py`
+
+## First result (2026-12-31)
+The first deep library (293,382 articles, 2.9M passages) changed nothing: 138 -> 138 of 400 offline, 149 -> 144 online. The gatekeeper switched it off. See RESULTS.md. No more automation until the choosing of the answer is better.
