@@ -24,7 +24,7 @@ def main():
     ok("your question without an answer", W.from_chat(b, "who designed the vessel hudson yards", A("none"), True)); ok("... not about yourself", not W.from_chat(b, "when is my flight to london", A("none"), True)); ok("... not when reading Wikipedia is off", not W.from_chat(b, "who built the vessel", A("none"), False)); ok("... not when it was answered", not W.from_chat(b, "who built the vessel", A(), True)); ok("yours first", b.take(("read", "find"))[0]["by"] == "you")
     with b._c() as c: c.execute("update tasks set state='open' where by_tool='you'")
     # the collector, with a made-up Wikipedia
-    pr = P.Project(d, "asked-for"); pr.state.update(mode="list", board=True, enabled=True); pages = {"Little House on the Prairie": "Kevin Hagen played the doctor, Hiram Baker. " * 40, "Vessel (structure)": "The Vessel was designed by Thomas Heatherwick. " * 40}; calls = []
+    pr = P.Project(d, "asked-for"); pr.state.update(mode="list", board=True, enabled=True); pages = {"Little House on the Prairie": "Kevin Hagen played the doctor, Hiram Baker. " * 40, "Vessel (structure)": "The Vessel at Hudson Yards was designed by Thomas Heatherwick. " * 40}; calls = []
     def fetch(u):
         import urllib.parse
         t = urllib.parse.unquote(u.rsplit("/", 1)[1]).replace("_", " "); calls.append(t)
@@ -37,6 +37,11 @@ def main():
     with b._c() as c: c.execute("update tasks set result='already in the library' where subject in ('Planned Article','Old War')"); c.execute("insert into tasks(kind, subject, detail, state, weight, created, result) values('read','Only Planned','[]','done',1,0,'already in the library')")
     ok("wrongly closed tasks open again", W.repair(b, pr) == 1 and b.status()["tasks"]["read"].get("open") == 1); pages["Only Planned"] = "x " * 50; pr.step_list(); ok("a new library: the questions about its articles are asked again", W.ask_about(b, {"old war"}) == 1)
     b.post("read", "Nowhere", "examiner"); [pr.step_list() for _ in range(4)]; ok("three tries, then given up", b.status()["tasks"]["read"].get("gave up") == 1)
+    text = "The film Kill Bill was made in 2003. " * 20; Q = "when was the first two dollar bill made"; ok("an article about something else does not fit", not W.fits("Kill Bill: Volume 2", text, Q, [{"question": Q, "answer": ["1862"]}])); ok("the right one fits", W.fits("United States two-dollar bill", "The first two dollar bill was made in 1862.", Q, [{"question": Q, "answer": ["1862"]}])); ok("your own question has no known answer", W.fits("Vessel", "Thomas Heatherwick designed the Vessel at Hudson Yards.", "who designed the vessel hudson yards"))
+    pages["Kill Bill: Volume 2"] = text; api = pr._api; pr._api = lambda q: {"query": {"search": [{"title": "Kill Bill: Volume 2"}]}}; b.post("find", Q, "examiner", [{"question": Q, "answer": ["1862"]}]); r = pr.step_list(); pr._api = api; ok("and is not stored", r["stored"] == 0 and any("not stored" in (x["result"] or "") for x in b.status()["last"]), r)
+    pr.record("Kill Bill: Volume 2", text, "https://en.wikipedia.org/wiki/Kill_Bill:_Volume_2"); n = len(pr.records())
+    with b._c() as c: c.execute("update tasks set result='stored: Kill Bill: Volume 2' where subject=?", (Q,))
+    ok("an old misfit is set aside, the rest stays", W.tidy(b, pr) == 1 and len(pr.records()) == n - 1 and "Kill Bill" in (pr.mod_dir / "set-aside.jsonl.txt").read_text(encoding="utf-8")); ok("only once", W.tidy(b, pr) == 0)
     def cool(u): raise P.Project.Cooling("wikipedia cooling")
     b.post("read", "Later", "examiner"); pr.fetch = cool; pr.step_list(); ok("Wikipedia asks for a pause: the task waits", b.status()["tasks"]["read"].get("open") == 1)
     # the examiner asks again, and never writes exam questions

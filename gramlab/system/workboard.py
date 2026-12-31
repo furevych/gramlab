@@ -123,18 +123,20 @@ def collect(board, project, n=6):
     deep, since = gate.titles(project.d)
     for k, t in enumerate(T):
         try:
-            titles = [t["subject"]] if t["kind"] == "read" else search(project, t["subject"]); stored = []
-            for title in titles[:1 if t["kind"] == "read" else 2]:
+            titles = [t["subject"]] if t["kind"] == "read" else search(project, t["subject"]); stored = []; no = []
+            for title in titles[:1 if t["kind"] == "read" else 3]:
+                if stored: break
                 if title.lower() in deep:                         # it came whole with the big library
                     if t["created"] < since: stored.append(title)
                     continue
                 if title.lower() in have: continue
                 real, text, src = project.fetch("https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")))
+                if real.lower() in set(project.state.get("list_done", [])): have |= {title.lower(), real.lower()}; continue
+                if t["kind"] == "find" and not fits(real, text, t["subject"], t["detail"]): no.append(real); continue
                 have |= {title.lower(), real.lower()}
-                if real.lower() in set(project.state.get("list_done", [])): continue
                 project.record(real, text, src); project.state["accepted"] += 1; project.state["fetched"] += 1; got += 1; stored.append(real); project.state["list_done"] = sorted(set(project.state.get("list_done", [])) | {title.lower(), real.lower()})
                 project.add_titles([real], why=f"asked for: {t['by']}")
-            board.finish(t, "stored: " + ", ".join(stored) if stored else "already in the library: the answer is not in this article" if titles else "Wikipedia has nothing for these words")
+            board.finish(t, "stored: " + ", ".join(stored) if stored else "looked at, no answer there, not stored: " + ", ".join(no) if no else "already in the library: the answer is not in this article" if titles else "Wikipedia has nothing for these words")
             if stored:
                 for x in t["detail"]:
                     if x.get("answer"): board.post("ask again", x["question"], "collector", [{**x, "article": stored[0]}])
@@ -149,6 +151,35 @@ def collect(board, project, n=6):
                 break
             board.give_back(t, m[:200], again=False)
     return got, len(T)
+
+
+def fits(title, text, question, detail=()):
+    """Is a searched article worth storing? One passage of it has to speak about the question and, for a practice question, hold its answer."""
+    from .dialogue import content, missing_words
+    from .gym import has_answer
+    Q = [(x.get("question") or question, x.get("answer")) for x in detail or ()] or [(question, None)]; w = (text or "").split()
+    for i in range(0, max(1, len(w)), 80):
+        p = f"{title} " + " ".join(w[i:i + 160])
+        if any((not a or has_answer(p, a)) and len(missing_words(q, p)) <= len(content(q)) * .4 for q, a in Q): return True
+    return False
+
+
+def tidy(board, project):
+    """Articles an older search stored although they do not fit are set aside (set-aside.jsonl.txt beside the list; nothing is thrown away)."""
+    R = project.records(); by = {x["title"]: x for x in R}; good, bad = set(), {}
+    with board._c() as c: T = c.execute("select kind, subject, detail, result from tasks where result like 'stored: %'").fetchall()
+    for k, s, x, res in T:
+        for title in [t for t in by if t in res]:
+            if k == "read" or fits(title, by[title]["text"], s, json.loads(x)): good.add(title)
+            else: bad[title] = 1
+    bad = set(bad) - good
+    if bad:
+        f = project.mod_dir / f"{project.name}.jsonl"; new = f.with_suffix(".new"); line = lambda x: json.dumps(x, ensure_ascii=False) + "\n"
+        with open(f.parent / "set-aside.jsonl.txt", "a", encoding="utf-8") as h: h.writelines(line(x) for x in R if x["title"] in bad)
+        with open(new, "w", encoding="utf-8") as h: h.writelines(line(x) for x in R if x["title"] not in bad)
+        new.replace(f); low = {t.lower() for t in bad}; project.state["list_done"] = [t for t in project.state.get("list_done", []) if t not in low]
+        project.state["built_at"] = project.state["accepted"] - 60; project.save(); board.log("collector", f"set aside {len(bad)} articles that do not fit their question; {len(R) - len(bad)} stay")
+    return len(bad)
 
 
 def stored_titles(project):

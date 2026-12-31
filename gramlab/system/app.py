@@ -1084,11 +1084,11 @@ def main(argv=None):
     def _built():
         remount_modules()
         if STATE.get("gym"): STATE["gym"].ready = max(STATE["gym"].ready, prj.Project(data_dir(), "asked-for").state.get("built_when", 0))
-    STATE["runner"] = prj.Runner(data_dir(), on_built=_built, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
-    STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
     from . import workboard as wb
     board = STATE["board"] = wb.Board(data_dir()); asked = prj.Project(data_dir(), "asked-for")
-    wb.repair(board, asked)
+    wb.repair(board, asked); wb.tidy(board, asked)                  # before the collector starts: both write the same files
+    STATE["runner"] = prj.Runner(data_dir(), on_built=_built, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
+    STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
     if not asked.state.get("board"):                          # first start with the board: its reading list, and what the examiner already knows
         asked.state.update(mode="list", board=True, enabled=True, delay=7, max_pages=50000); asked.save()
         def _fill():
