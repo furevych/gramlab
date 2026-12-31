@@ -116,7 +116,7 @@ def fill_from_results(board, rows):
 # ------------------------------------------------------------------ what the collector does with it
 def collect(board, project, n=6):
     """The 'asked-for' reading list: whole articles that somebody needed. Returns how many were stored."""
-    T = board.take(("read", "find"), n); got = 0; have = project.on_other_lists() | set(project.state.get("list_done", []))
+    T = board.take(("read", "find"), n); got = 0; have = stored_titles(project)
     from .project import Project
     from . import gate
     import urllib.parse
@@ -149,6 +149,36 @@ def collect(board, project, n=6):
                 break
             board.give_back(t, m[:200], again=False)
     return got, len(T)
+
+
+def stored_titles(project):
+    """What some reading list has really read (a title that is only planned does not count)."""
+    out = set(project.state.get("list_done", []))
+    for f in project.dir.parent.glob("*/project.json"):
+        if f.parent != project.dir:
+            try: out |= set(json.loads(f.read_text(encoding="utf-8")).get("list_done", []))
+            except (OSError, ValueError): pass
+    return out
+
+
+def repair(board, project):
+    """tasks closed as 'already in the library' although the article was only planned are opened again"""
+    have = stored_titles(project); n = 0
+    with _lock, board._c() as c:
+        for i, s in c.execute("select id, subject from tasks where kind='read' and state='done' and result like 'already%'").fetchall():
+            if s.lower() not in have: c.execute("update tasks set state='open', tries=0, finished=null, result='' where id=?", (i,)); n += 1
+    return n
+
+
+def ask_about(board, titles):
+    """A library with whole articles came: every question that waits for, or got nothing from, one of them is asked again."""
+    n = 0
+    with board._c() as c: R = c.execute("select subject, detail from tasks where kind='read'").fetchall()
+    for s, x in R:
+        if s.lower() in titles:
+            for q in json.loads(x):
+                if q.get("answer"): n += board.post("ask again", q["question"], "gatekeeper", [{**q, "article": s}])
+    return n
 
 
 def search(project, q):

@@ -1088,6 +1088,7 @@ def main(argv=None):
     STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
     from . import workboard as wb
     board = STATE["board"] = wb.Board(data_dir()); asked = prj.Project(data_dir(), "asked-for")
+    wb.repair(board, asked)
     if not asked.state.get("board"):                          # first start with the board: its reading list, and what the examiner already knows
         asked.state.update(mode="list", board=True, enabled=True, delay=7, max_pages=50000); asked.save()
         def _fill():

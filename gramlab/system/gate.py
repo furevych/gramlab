@@ -84,6 +84,9 @@ class Gate(threading.Thread):
         if keep: self.save(state="kept", result=words); [shutil.rmtree(self.d / n, ignore_errors=True) for n in self.state.get("old", [])]
         else:
             (f / "OFF").write_text(words, encoding="utf-8"); [(self.d / n / "OFF").unlink(missing_ok=True) for n in self.state.get("old", [])]; self.save(state="switched off", result=words); self.gym.library = active(self.d).name if active(self.d) else ""; self.reload()
+        if keep:
+            from .workboard import ask_about
+            self.gym.ready = time.time() + 5; self.board.log("gatekeeper", f"{ask_about(self.board, titles(self.d)[0])} questions go back to the examiner")
         self.board.log("gatekeeper", ("kept: " if keep else "switched off: ") + words); return keep
 
     def run(self):
