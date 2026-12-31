@@ -221,7 +221,11 @@ class Handler(BaseHTTPRequestHandler):
                     out["exact_title"] = chat._title.get(u.subject.lower().strip())
                 return self._send(200, out)
             if self.path == "/api/board":
-                return self._send(200, STATE["board"].status() if STATE.get("board") else {"error": "still loading"})
+                if not STATE.get("gate"):
+                    return self._send(200, {"error": "still loading"})
+                if body.get("action") == "look":                  # look on Kaggle now, not in six hours
+                    STATE["gate"].state["now"] = True
+                return self._send(200, {**STATE["board"].status(), "gate": {k: v for k, v in STATE["gate"].state.items() if k not in ("before", "mark")}})
             if self.path == "/api/gym":
                 g = STATE.get("gym"); act = body.get("action", "status")
                 if g is None:
@@ -983,7 +987,8 @@ const GN={right:'right',right_article:'right article, wrong sentence',wrong_arti
 async function board(){const b=await post('/api/board',{});if(b.error)return $('#wb_o').textContent=b.error;const T=b.tasks,n=(k,s)=>(T[k]||{})[s]||0,open=k=>n(k,'open')+n(k,'taken');
  const rows=[['Collector','read a whole article',open('read'),n('read','done')],['Collector','find an article for a question',open('find'),n('find','done')],['Examiner','ask again after an article came',open('ask again'),n('ask again','done')]];const g=b.asked_again,all=g['right now']+g['still wrong'];
  $('#wb_o').innerHTML=`<table><tr><th>Tool</th><th>Work</th><th>waiting</th><th>done</th></tr>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2].toLocaleString()}</td><td>${r[3].toLocaleString()}</td></tr>`).join('')}</table>`+(all?`<p>Asked again after an article came: <b>${g['right now']} of ${all}</b> are right now.</p>`:'')
- +(b.next.length?`<details><summary>Next</summary>${b.next.map(x=>`<div>${esc(x.kind==='read'?'read':'find')}: ${esc(x.subject)}${x.questions>1?` <span class="mut">${x.questions} questions</span>`:''}</div>`).join('')}</details>`:'')+(b.last.length?`<details><summary>Last done</summary>${b.last.map(x=>`<div><span class="mut">${esc(x.when)}</span> ${esc(x.subject)}: ${esc(x.result||'')}</div>`).join('')}</details>`:'')}
+ +(()=>{const g=b.gate||{},i=g.info||{};return `<p>Deep library from Kaggle: <b>${esc(g.state)}</b>${i.articles?` · ${i.articles.toLocaleString()} articles, ${i.passages.toLocaleString()} passages`:''}${g.result?`<br>${esc(g.result)}`:''}${g.looked?` <span class="mut">looked ${esc(g.looked)}</span>`:''} <button id="wb_k">Look now</button></p>`})()
+ +(b.next.length?`<details><summary>Next</summary>${b.next.map(x=>`<div>${esc(x.kind==='read'?'read':'find')}: ${esc(x.subject)}${x.questions>1?` <span class="mut">${x.questions} questions</span>`:''}</div>`).join('')}</details>`:'')+(b.last.length?`<details><summary>Last done</summary>${b.last.map(x=>`<div><span class="mut">${esc(x.when)}</span> ${esc(x.subject)}: ${esc(x.result||'')}</div>`).join('')}</details>`:'');$('#wb_k').onclick=async()=>{await post('/api/board',{action:'look'});$('#wb_k').textContent='looking…'}}
 async function gym(act){board();const s=await post('/api/gym',{action:act||'status'});if(s.error&&!s.total){$('#gy_t').textContent=s.error;return}
  $('#gy_t').textContent=`${s.on?(s.phase==='measure'?`measuring ${s.measured}/${s.holdout_size}`:s.phase==='export'?`preparing training data ${s.export.cursor.toLocaleString()}/10,400`:'running'):'stopped'} · question ${s.cursor.toLocaleString()} of ${s.total.toLocaleString()} · ${s.sec_per_question}s each · ${s.pairs.toLocaleString()} training pairs saved`+(s.error?' · '+s.error:'');
  let h='';if(s.scores.length)h+='<h3>Held-out score per version</h3><table><tr><th>when</th><th>version</th><th>right</th><th>confidently wrong</th><th>conversation</th><th>by topic</th></tr>'+s.scores.slice().reverse().map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.rev)}${x.mode==='online'?' · online':x.mode==='science'?' · science (100)':''}</td><td>${(100*x.right).toFixed(1)}%</td><td>${(100*x.confidently_wrong).toFixed(1)}%</td><td>${(100*x.dialogue).toFixed(0)}%</td><td>${esc(Object.entries(x.topics).map(([k,v])=>k+' '+(100*v).toFixed(0)+'%').join(', '))}</td></tr>`).join('')+'</table>';
@@ -1094,6 +1099,12 @@ def main(argv=None):
     STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, board=board)
     STATE["gym"].ready = asked.state.get("built_when", 0)
     STATE["gym"].start()                                      # resumes by itself after a restart if it was on
+    from .gate import Gate
+    def _reload():
+        with STATE["lock"], STATE["ask_lock"]: STATE["chat"] = None; STATE["system"] = None
+        import gc
+        gc.collect(); ensure_loaded(None)
+    STATE["gate"] = Gate(data_dir(), board, STATE["gym"], _reload); STATE["gate"].start()
     if a.free_port:
         import socket
         for port in range(a.port, a.port + 20):

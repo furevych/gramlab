@@ -56,7 +56,7 @@ class Gym(threading.Thread):
         except (OSError, ValueError):
             pass
         self.train = read(SETS / "train.jsonl"); self.hold = read(SETS / "holdout.jsonl"); self.talk = read(SETS / "dialogue.jsonl"); self.science = read(SETS / "science.jsonl")
-        self.error = ""; self.board = board; self.ready = 0            # ready: when the asked-for articles last became searchable
+        self.error = ""; self.board = board; self.library = ""; self.ready = 0            # ready: when the asked-for articles last became searchable
 
     # ---- files
     def save(self):
@@ -114,8 +114,8 @@ class Gym(threading.Thread):
         """live=True: the same exam while whole Wikipedia articles may be read (a separate line in the scores)."""
         items = self.science if science else self.hold              # science: 100 other questions, offline, a line of their own
         self.state["phase"] = "measure science" if science else "measure online" if live else "measure"
-        chat = self.get_chat(); talk_bad, c, unsure_wrong = [], Counter(), 0
-        by = {}
+        chat = self.get_chat(); library = self.library; talk_bad, c, unsure_wrong = [], Counter(), 0
+        by, marks = {}, ""
         for it in self.talk if not live and not science else []:
             if not self.wait_turn():
                 return
@@ -137,14 +137,15 @@ class Gym(threading.Thread):
             if r["grade"] == "crash":
                 self.state["error"] = f"{time.strftime('%H:%M:%S')} test question “{it['question'][:60]}”: {r.get('note', '')}"[:200]
             c[r["grade"]] += 1; by.setdefault(it["topic"], Counter())[r["grade"]] += 1
-            unsure_wrong += r["grade"] != "right" and bool(r.get("unsure"))
+            unsure_wrong += r["grade"] != "right" and bool(r.get("unsure")); marks += "1" if r["grade"] == "right" else "0"
             self.state["measured"] = i + 1
             time.sleep(0.05)
         n = max(1, len(items)); wrong = n - c["right"]
         row = {"when": time.strftime("%Y-%m-%d %H:%M"), "rev": self.rev, "mode": "science" if science else "online" if live else "offline", "n": n, "right": round(c["right"] / n, 3), "crash": c["crash"],
                "admits_unsure_when_wrong": round(unsure_wrong / max(1, wrong), 3), "confidently_wrong": round((wrong - unsure_wrong) / n, 3),
                "topics": {t: round(k["right"] / max(1, sum(k.values())), 3) for t, k in by.items()},
-               "dialogue": round(1 - len(talk_bad) / max(1, len(self.talk)), 3), "dialogue_misses": talk_bad[:12]}
+               "dialogue": round(1 - len(talk_bad) / max(1, len(self.talk)), 3), "dialogue_misses": talk_bad[:12], "library": library, "marks": marks}
+        if library != self.library: return                         # another library came during the exam: this one counts for nothing
         lv = getattr(chat, "live", None)
         if live and lv is not None and lv.status()["waiting"]:
             row["note"] = "Wikipedia did not answer for a part of the exam"
@@ -152,7 +153,7 @@ class Gym(threading.Thread):
         if not science and (live or lv is None) and self.science:
             self.measure(science=True)
         elif science or live or lv is None:
-            self.state["measured_rev"] = self.rev; self.state["since"] = 0; self.save()
+            self.state["measured_rev"] = f"{self.rev} {self.library}".strip(); self.state["since"] = 0; self.save()
         else:
             self.measure(live=True)
 
@@ -243,7 +244,7 @@ class Gym(threading.Thread):
                     if self.wait_turn():
                         self.export_step(); time.sleep(0.02)
                     continue
-                if self.state.get("measured_rev") != self.rev:
+                if self.state.get("measured_rev") != f"{self.rev} {self.library}".strip():
                     self.measure(); continue
                 if self.wait_turn():
                     self.step(); time.sleep(0.1)
@@ -280,4 +281,4 @@ class Gym(threading.Thread):
         return {"on": self.state["on"], "phase": self.state["phase"], "export": self.state.get("export"), "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
                 "asked": len(rows), "grades": dict(c), "share": {k: round(v / n, 3) for k, v in c.items()}, "topics": {t: dict(k) for t, k in by.items()},
                 "sec_per_question": round(sum(r.get("sec", 0) for r in rows) / n, 2), "pairs": len(read(self.dir / "pairs.jsonl")), "extra": len(read(self.dir / "extra.jsonl")),
-                "scores": read(self.dir / "scores.jsonl")[-12:], "examples": ex, "error": self.error}
+                "scores": [{k: v for k, v in r.items() if k != "marks"} for r in read(self.dir / "scores.jsonl")[-12:]], "examples": ex, "error": self.error}

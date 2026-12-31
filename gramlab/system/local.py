@@ -62,7 +62,7 @@ def load(models=True, index=True, writer=None):
         from ..retrieval import BM25Index as _B, MultiIndex
         shards = []
         for sd in sorted(d.glob("bm25_*")):
-            if sd.name.startswith("bm25_mod_"):
+            if sd.name.startswith("bm25_mod_") or (sd / "OFF").exists():      # OFF: switched off by the gatekeeper
                 continue                                          # module shards are mounted below, by the registry (enabled / tier / weight)
             if (sd / "weights.npz").exists():
                 try:
@@ -72,7 +72,7 @@ def load(models=True, index=True, writer=None):
         # shards that get swapped while the app runs (user, chat, modules) go last, so the leading shards' passage
         # ids never move and the title map can be refreshed for the tail alone (chat.refresh_titles)
         shards = [s for s in shards if s[0] not in ("user", "chat")] + [s for s in shards if s[0] in ("user", "chat")]
-        tiers = {"general": 2, "med": 2, "chemfood": 2, "finance": 2, "it": 2, "user": 1, "chat": 3}
+        tiers = {"general": 2, "med": 2, "chemfood": 2, "finance": 2, "it": 2, "user": 1, "chat": 3, **{n: 2 for n, _, _ in shards if n.startswith("deep-")}}
         try:
             from .modules import enabled_shards
             for name, path, weight, tier, domain in enabled_shards(d):

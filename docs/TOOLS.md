@@ -7,7 +7,7 @@
 | Collector (`workboard.collect`, reading list `asked-for`) | "read", "find" | whole articles; "ask again" | laptop |
 | Deep library (`notebooks/gramlab-deep.ipynb`) | page views, the articles asked for | `bm25_deep` | Kaggle, CPU |
 | Trainer | wrong article, wrong sentence | reader and picker | to come |
-| Gatekeeper | a new library or model | installed, or put back | to come |
+| Gatekeeper (`gate.py`) | a finished `gramlab-deep` run | the library kept or switched off, after the exam | laptop, looks every 6 hours |
 
 ## Rules
 - Tools never call each other. If one stops, its tasks are free again after an hour.
@@ -19,3 +19,8 @@
 
 ## Why (2026-12-31)
 10,000 practice questions, newest result each: right 30%, answer nowhere in the library 41%, wrong sentence 19%, wrong article 10%. The main index holds introductions only.
+
+## The gatekeeper
+Looks at Kaggle with the Kaggle program and sign-in of this computer, downloads a finished library, checks it, mounts it, and asks for the exam. Kept when at least 4 more of the 400 exam
+questions are right offline and sure mistakes do not grow by more than 3 points; otherwise a file `OFF` in its folder switches it off and the old one comes back. By hand: Training tab, "Look now".
+`tests/test_gate.py`

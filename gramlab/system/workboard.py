@@ -49,8 +49,8 @@ class Board:
         q = ",".join("?" * len(kinds)); now = time.time(); out = []
         with _lock, self._c() as c:
             c.execute("begin immediate")
-            for r in c.execute(f"select id, kind, subject, detail, by_tool, weight, tries from tasks where kind in ({q}) and (state='open' or state='taken' and taken<?) and created<? order by weight desc, id limit ?", (*kinds, now - LATE, before or now + 1, n)).fetchall():
-                c.execute("update tasks set state='taken', taken=?, tries=tries+1 where id=?", (now, r[0])); out.append({"id": r[0], "kind": r[1], "subject": r[2], "detail": json.loads(r[3]), "by": r[4], "weight": r[5], "tries": r[6] + 1})
+            for r in c.execute(f"select id, kind, subject, detail, by_tool, weight, tries, created from tasks where kind in ({q}) and (state='open' or state='taken' and taken<?) and created<? order by weight desc, id limit ?", (*kinds, now - LATE, before or now + 1, n)).fetchall():
+                c.execute("update tasks set state='taken', taken=?, tries=tries+1 where id=?", (now, r[0])); out.append({"id": r[0], "kind": r[1], "subject": r[2], "detail": json.loads(r[3]), "by": r[4], "weight": r[5], "tries": r[6] + 1, "created": r[7]})
             c.execute("commit")
         return out
 
@@ -118,11 +118,16 @@ def collect(board, project, n=6):
     """The 'asked-for' reading list: whole articles that somebody needed. Returns how many were stored."""
     T = board.take(("read", "find"), n); got = 0; have = project.on_other_lists() | set(project.state.get("list_done", []))
     from .project import Project
+    from . import gate
     import urllib.parse
+    deep, since = gate.titles(project.d)
     for k, t in enumerate(T):
         try:
             titles = [t["subject"]] if t["kind"] == "read" else search(project, t["subject"]); stored = []
             for title in titles[:1 if t["kind"] == "read" else 2]:
+                if title.lower() in deep:                         # it came whole with the big library
+                    if t["created"] < since: stored.append(title)
+                    continue
                 if title.lower() in have: continue
                 real, text, src = project.fetch("https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_")))
                 have |= {title.lower(), real.lower()}
