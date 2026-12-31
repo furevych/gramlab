@@ -108,9 +108,13 @@ if errorlevel 1 (
 "!PY!" -c "import numpy, sklearn; print('numpy', numpy.__version__, 'sklearn', sklearn.__version__)" >> "%LOG%" 2>&1
 echo pip ok >> "%LOG%"
 
-REM ---------- 5. Kaggle token ----------
+REM ---------- 5. Kaggle sign-in: only needed to download the models ----------
 if not exist "%USERPROFILE%\.kaggle" mkdir "%USERPROFILE%\.kaggle"
-if not exist "%USERPROFILE%\.kaggle\kaggle.json" (
+set SIGNED=
+if exist "%USERPROFILE%\.kaggle\kaggle.json" set SIGNED=1
+if exist "%USERPROFILE%\.kaggle\credentials.json" set SIGNED=1
+if exist "%USERPROFILE%\gramlab-data\bm25\weights.npz" set SIGNED=1
+if not defined SIGNED (
   echo.
   echo ============================================================
   echo  Kaggle token missing: %USERPROFILE%\.kaggle\kaggle.json
@@ -120,8 +124,9 @@ if not exist "%USERPROFILE%\.kaggle\kaggle.json" (
   echo ============================================================
   echo WAIT kaggle token >> "%LOG%"
   pause
+  if exist "%USERPROFILE%\.kaggle\kaggle.json" set SIGNED=1
 )
-if not exist "%USERPROFILE%\.kaggle\kaggle.json" (
+if not defined SIGNED (
   echo Still no kaggle.json - the models cannot be downloaded without it. Run this script again when it is in place.
   echo FAIL token >> "%LOG%"
   exit /b 1
