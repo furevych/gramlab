@@ -1083,7 +1083,7 @@ def main(argv=None):
     prj.Project.lead_lookup = _lead
     def _built():
         remount_modules()
-        if STATE.get("gym"): STATE["gym"].ready = prj.Project(data_dir(), "asked-for").state.get("built_when", 0)
+        if STATE.get("gym"): STATE["gym"].ready = max(STATE["gym"].ready, prj.Project(data_dir(), "asked-for").state.get("built_when", 0))
     STATE["runner"] = prj.Runner(data_dir(), on_built=_built, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
     STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
     from . import workboard as wb
