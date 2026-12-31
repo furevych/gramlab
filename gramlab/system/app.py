@@ -158,6 +158,9 @@ class Handler(BaseHTTPRequestHandler):
                 with STATE["ask_lock"]:
                     a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
                 STATE["last_user"] = time.time()
+                if STATE.get("board"):
+                    from . import workboard
+                    workboard.from_chat(STATE["board"], body["question"], a, bool((body.get("opts") or {}).get("live")))
                 if a.qtype == "complaint" and before.get("question"):
                     from . import learn                      # "that is wrong" typed in the chat is a 👎 on the previous answer
                     learn.log(data_dir(), {"kind": "down", "question": before["question"], "title": before.get("title", ""), "why": "said in chat"})
@@ -217,6 +220,8 @@ class Handler(BaseHTTPRequestHandler):
                                 out["by_context"] = {"error": repr(e)}
                     out["exact_title"] = chat._title.get(u.subject.lower().strip())
                 return self._send(200, out)
+            if self.path == "/api/board":
+                return self._send(200, STATE["board"].status() if STATE.get("board") else {"error": "still loading"})
             if self.path == "/api/gym":
                 g = STATE.get("gym"); act = body.get("action", "status")
                 if g is None:
@@ -687,6 +692,7 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
  <section id="gym">
   <p class="mut">The system asks itself 10,000 real questions with known answers, grades each answer, and sorts the failures by cause. It pauses while you chat and continues after a restart. The held-out score is the honest one: those 400 questions are never learned from.</p>
   <div class="ask"><button id="gy_go">Start</button><button id="gy_stop">Stop</button><button id="gy_ref">Refresh</button><span id="gy_t" class="mut"></span></div>
+  <details id="wb" open style="margin:10px 0"><summary><b>Work board</b> <span class="mut">what the tools leave for each other</span></summary><div id="wb_o" style="margin-top:6px"></div></details>
   <div id="gy_out"></div>
   <h3>Add your own questions</h3>
   <p class="mut">One per line: question | correct answer. They are asked first.</p>
@@ -974,7 +980,11 @@ $('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
  if(r.prose)h+=card('Writer',esc(r.prose));
  $('#an_out').innerHTML=h};
 const GN={right:'right',right_article:'right article, wrong sentence',wrong_article:'wrong article (answer is in the index)',no_data:'answer not found in the index',crash:'crash'};
-async function gym(act){const s=await post('/api/gym',{action:act||'status'});if(s.error&&!s.total){$('#gy_t').textContent=s.error;return}
+async function board(){const b=await post('/api/board',{});if(b.error)return $('#wb_o').textContent=b.error;const T=b.tasks,n=(k,s)=>(T[k]||{})[s]||0,open=k=>n(k,'open')+n(k,'taken');
+ const rows=[['Collector','read a whole article',open('read'),n('read','done')],['Collector','find an article for a question',open('find'),n('find','done')],['Examiner','ask again after an article came',open('ask again'),n('ask again','done')]];const g=b.asked_again,all=g['right now']+g['still wrong'];
+ $('#wb_o').innerHTML=`<table><tr><th>Tool</th><th>Work</th><th>waiting</th><th>done</th></tr>${rows.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2].toLocaleString()}</td><td>${r[3].toLocaleString()}</td></tr>`).join('')}</table>`+(all?`<p>Asked again after an article came: <b>${g['right now']} of ${all}</b> are right now.</p>`:'')
+ +(b.next.length?`<details><summary>Next</summary>${b.next.map(x=>`<div>${esc(x.kind==='read'?'read':'find')}: ${esc(x.subject)}${x.questions>1?` <span class="mut">${x.questions} questions</span>`:''}</div>`).join('')}</details>`:'')+(b.last.length?`<details><summary>Last done</summary>${b.last.map(x=>`<div><span class="mut">${esc(x.when)}</span> ${esc(x.subject)}: ${esc(x.result||'')}</div>`).join('')}</details>`:'')}
+async function gym(act){board();const s=await post('/api/gym',{action:act||'status'});if(s.error&&!s.total){$('#gy_t').textContent=s.error;return}
  $('#gy_t').textContent=`${s.on?(s.phase==='measure'?`measuring ${s.measured}/${s.holdout_size}`:s.phase==='export'?`preparing training data ${s.export.cursor.toLocaleString()}/10,400`:'running'):'stopped'} · question ${s.cursor.toLocaleString()} of ${s.total.toLocaleString()} · ${s.sec_per_question}s each · ${s.pairs.toLocaleString()} training pairs saved`+(s.error?' · '+s.error:'');
  let h='';if(s.scores.length)h+='<h3>Held-out score per version</h3><table><tr><th>when</th><th>version</th><th>right</th><th>confidently wrong</th><th>conversation</th><th>by topic</th></tr>'+s.scores.slice().reverse().map(x=>`<tr><td>${esc(x.when)}</td><td>${esc(x.rev)}${x.mode==='online'?' · online':x.mode==='science'?' · science (100)':''}</td><td>${(100*x.right).toFixed(1)}%</td><td>${(100*x.confidently_wrong).toFixed(1)}%</td><td>${(100*x.dialogue).toFixed(0)}%</td><td>${esc(Object.entries(x.topics).map(([k,v])=>k+' '+(100*v).toFixed(0)+'%').join(', '))}</td></tr>`).join('')+'</table>';
  h+=`<h3>This version so far: ${s.asked.toLocaleString()} questions</h3><table>`+Object.keys(GN).filter(k=>s.grades[k]).map(k=>`<tr><td>${GN[k]}</td><td>${s.grades[k]}</td><td>${(100*s.share[k]).toFixed(1)}%</td></tr>`).join('')+'</table>';
@@ -1066,15 +1076,23 @@ def main(argv=None):
                 p = chat.by_title(t2) if chat._title.get(t2.lower().strip()) is not None else None
             return (p or {}).get("text", "") or ""
     prj.Project.lead_lookup = _lead
-    STATE["runner"] = prj.Runner(data_dir(), on_built=remount_modules, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
+    def _built():
+        remount_modules()
+        if STATE.get("gym"): STATE["gym"].ready = prj.Project(data_dir(), "asked-for").state.get("built_when", 0)
+    STATE["runner"] = prj.Runner(data_dir(), on_built=_built, busy=lambda: STATE["lock"].locked() or STATE["chat"] is None)
     STATE["runner"].start()                                   # projects switched on keep collecting while the app runs
-    def _deepen(title):
-        """The gym opened the right article but its stored text lacks the answer: read that article in full."""
-        pr = prj.Project(data_dir(), "world-basics")
-        return pr.state.get("mode") == "list" and pr.add_titles([title], why="gym: answer missing from the stored text")
+    from . import workboard as wb
+    board = STATE["board"] = wb.Board(data_dir()); asked = prj.Project(data_dir(), "asked-for")
+    if not asked.state.get("board"):                          # first start with the board: its reading list, and what the examiner already knows
+        asked.state.update(mode="list", board=True, enabled=True, delay=7, max_pages=50000); asked.save()
+        def _fill():
+            from .gym import read
+            n = wb.fill_from_results(board, read(data_dir() / "user" / "gym" / "results.jsonl")); board.log("examiner", f"{n} tasks from earlier passes")
+        threading.Thread(target=_fill, daemon=True).start()
     from .gym import Gym
     from .scan import _rev
-    STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, deepen=_deepen)
+    STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, board=board)
+    STATE["gym"].ready = asked.state.get("built_when", 0)
     STATE["gym"].start()                                      # resumes by itself after a restart if it was on
     if a.free_port:
         import socket

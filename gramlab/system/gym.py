@@ -46,7 +46,7 @@ def read(p):
 class Gym(threading.Thread):
     HOLDOUT_EVERY = 2500          # questions between two measurements of the same version
 
-    def __init__(self, data, get_chat, ask_lock, rev="", user_idle=lambda: True, deepen=None):
+    def __init__(self, data, get_chat, ask_lock, rev="", user_idle=lambda: True, board=None):
         super().__init__(daemon=True, name="gym")
         self.dir = Path(data) / "user" / "gym"; self.dir.mkdir(parents=True, exist_ok=True)
         self.get_chat, self.ask_lock, self.rev, self.user_idle = get_chat, ask_lock, rev, user_idle
@@ -56,7 +56,7 @@ class Gym(threading.Thread):
         except (OSError, ValueError):
             pass
         self.train = read(SETS / "train.jsonl"); self.hold = read(SETS / "holdout.jsonl"); self.talk = read(SETS / "dialogue.jsonl"); self.science = read(SETS / "science.jsonl")
-        self.error = ""; self.deepen = deepen
+        self.error = ""; self.board = board; self.ready = 0            # ready: when the asked-for articles last became searchable
 
     # ---- files
     def save(self):
@@ -157,6 +157,10 @@ class Gym(threading.Thread):
             self.measure(live=True)
 
     def next_item(self):
+        if self.board is not None and self.ready and self.state.get("since", 0) % 2:      # every second question: one that waited for an article, once the index holds it
+            t = self.board.take(("ask again",), 1, before=self.ready)
+            if t:
+                x = t[0]["detail"][0]; return {"id": x.get("id", ""), "question": x["question"], "answer": x["answer"], "topic": x.get("topic", "yours"), "_task": t[0]}
         extra = read(self.dir / "extra.jsonl"); k = self.state.get("extra_cursor", 0)
         if k < len(extra):
             self.state["extra_cursor"] = k + 1
@@ -175,11 +179,12 @@ class Gym(threading.Thread):
         self.append("results.jsonl", row)
         if r["grade"] == "wrong_article":
             self.append("pairs.jsonl", {"question": it["question"], "answer": it["answer"][:4], "good": {"title": r["good_title"], "text": r["good_text"]}, "bad": {"title": r["title"], "text": r["text"]}, "rev": self.rev})
-        if r["grade"] == "no_data" and self.deepen and r["title"]:
-            from .dialogue import missing_words
-            t = re.sub(r"\s+[—–]\s.*$", "", r["title"])
-            if not missing_words(t, it["question"]) and len(t) > 2:      # "PayPal" for a question about PayPal: right article, text too short
-                self.deepen(t)
+        if self.board is not None:
+            from . import workboard as wb
+            if it.get("_task"):                                  # asked again after the collector brought an article
+                self.board.finish(it["_task"], "right" if r["grade"] == "right" else r["grade"])
+            else:
+                wb.from_grade(self.board, it, r)
         self.state["since"] = self.state.get("since", 0) + 1
         if self.state["since"] % 10 == 0 or str(it.get("id", "")).startswith("x"):
             self.save()

@@ -841,7 +841,19 @@ class Project:
                     f.write(json.dumps({"title": u, "url": u, "license": b.get("license", ""), "why": base}, ensure_ascii=False) + "\n")
         return len(links)
 
+    def step_board(self):
+        """the list that writes itself: articles somebody needed (workboard.py)"""
+        from . import workboard as wb
+        board = wb.Board(self.d); got, took = wb.collect(board, self); a, built = self.state["accepted"], self.state.get("built_at", 0)
+        if a > built and (a - built >= 60 or a - built >= 5 and time.time() - self.state.get("built_when", 0) > 3600 or not took):
+            self.build(); self.built = True; self.state["built_at"] = a; self.state["built_when"] = time.time(); self.log(f"index rebuilt: {a} articles that were asked for")
+        if got:
+            self.log(f"stored {got} articles that were asked for ({a} in total)"); board.log("collector", f"stored {got} articles, {a} in total")
+        self.save(); return {"list": True, "stored": got, "left": None}
+
     def step_list(self):
+        if self.state.get("board"):
+            return self.step_board()
         for b in self.state.get("books", []):
             if not b.get("loaded") and b.get("tries", 0) < 3:
                 try:
@@ -1196,9 +1208,8 @@ class Runner:
                     r = _snapshot(self.d, label="auto"); print(f"[runner] snapshot {r['name']} ({r['zipped'] // 1024} KB)", flush=True)
                 except Exception as e:
                     print(f"[runner] snapshot failed: {e}", flush=True)
-            for st in projects:
-                if not st["enabled"]:
-                    continue
+            asked = [p for p in projects if p["enabled"] and p["name"] == "asked-for"]      # what somebody needs has a turn after every other list
+            for st in [x for p in projects if p["enabled"] and p["name"] != "asked-for" for x in (asked + [p])] or asked:
                 try:
                     pr = Project(self.d, st["name"])
                 except Exception as e:

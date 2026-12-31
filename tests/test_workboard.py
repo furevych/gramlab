@@ -1,0 +1,47 @@
+"""The shared board: examiner -> collector -> examiner. Run: python tests/test_workboard.py"""
+import sys, tempfile, threading, time, types
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from gramlab.system import workboard as W, project as P
+from gramlab.system.gym import Gym
+
+bad = 0
+def ok(what, x, detail=""):
+    global bad; bad += not x; print("ok  " if x else "BAD ", what, detail)
+
+
+def main():
+    d = Path(tempfile.mkdtemp()); b = W.Board(d)
+    ok("new task", b.post("read", "Doctor  Who", "examiner", [{"question": "q1"}]) and b.status()["tasks"] == {"read": {"open": 1}}); b.post("read", "Doctor Who", "examiner", [{"question": "q2"}]); b.post("read", "Doctor Who", "examiner", [{"question": "q2"}]); b.post("read", "Mars", "examiner", [{"question": "q3"}])
+    t = b.take(("read",))[0]; ok("asked for twice comes first, each question once", t["subject"] == "Doctor Who" and len(t["detail"]) == 2 and t["weight"] == 2.0); ok("nobody takes it a second time", [x["subject"] for x in b.take(("read",), 5)] == ["Mars"] and not b.take(("read",), 5))
+    b.finish(t, "stored"); ok("finished work is not opened again", not b.post("read", "Doctor Who", "examiner", [{"question": "q9"}]))
+    with b._c() as c: c.execute("update tasks set taken=? where subject='Mars'", (time.time() - 4000,))
+    m = b.take(("read",))[0]; ok("a tool that died: its task is free after an hour", m["subject"] == "Mars" and m["tries"] == 2); b.give_back(m, "no connection"); ok("a pause is not a failure", b.take(("read",))[0]["tries"] == 2)
+    e = W.Board(Path(tempfile.mkdtemp())); [e.post("read", f"a{i}", "x") for i in range(300)]; got = []; T = [threading.Thread(target=lambda: [got.extend(e.take(("read",), 3)) for _ in range(25)]) for _ in range(4)]; [t.start() for t in T]; [t.join() for t in T]; ok("four tools at once: every task once", len(got) == 300 == len({x["id"] for x in got}), len(got))
+    # what becomes a task
+    A = lambda kind="passage", why="", qtype="x": types.SimpleNamespace(kind=kind, why=why, qtype=qtype); it = {"id": "t1", "question": "who played the doctor in little house on the prairie", "answer": ["Kevin Hagen"], "topic": "general"}; d = Path(tempfile.mkdtemp()); b = W.Board(d)
+    ok("right article, text too short: read it whole", W.from_grade(b, it, {"grade": "no_data", "title": "Little House on the Prairie"}) == ("read", "Little House on the Prairie")); ok("another article: search", W.from_grade(b, {**it, "question": "who divided the bible into chapters"}, {"grade": "no_data", "title": "Ceasefire"})[0] == "find"); ok("wrong sentence is not the collector's work", W.from_grade(b, it, {"grade": "right_article", "title": "X y"}) is None)
+    ok("your question without an answer", W.from_chat(b, "who designed the vessel hudson yards", A("none"), True)); ok("... not about yourself", not W.from_chat(b, "when is my flight to london", A("none"), True)); ok("... not when reading Wikipedia is off", not W.from_chat(b, "who built the vessel", A("none"), False)); ok("... not when it was answered", not W.from_chat(b, "who built the vessel", A(), True)); ok("yours first", b.take(("read", "find"))[0]["by"] == "you")
+    with b._c() as c: c.execute("update tasks set state='open' where by_tool='you'")
+    # the collector, with a made-up Wikipedia
+    pr = P.Project(d, "asked-for"); pr.state.update(mode="list", board=True, enabled=True); pages = {"Little House on the Prairie": "Kevin Hagen played the doctor, Hiram Baker. " * 40, "Vessel (structure)": "The Vessel was designed by Thomas Heatherwick. " * 40}; calls = []
+    def fetch(u):
+        import urllib.parse
+        t = urllib.parse.unquote(u.rsplit("/", 1)[1]).replace("_", " "); calls.append(t)
+        if t not in pages: raise ValueError(f"no Wikipedia article titled '{t}'")
+        return t, pages[t], u
+    pr.fetch = fetch; pr._api = lambda q: {"query": {"search": [{"title": "Vessel (structure)"}] if "vessel" in q.lower() else []}}; built = []; pr.build = lambda: built.append(1); r = pr.step_list()
+    ok("both articles stored", r["stored"] == 2 and {x["title"] for x in pr.records()} == set(pages), r); s = b.status(); ok("nothing found is written down", any("nothing" in (x["result"] or "") for x in s["last"])); ok("the question is handed back", s["tasks"].get("ask again") == {"open": 1})
+    pr.step_list(); ok("the index is rebuilt when nothing waits", built and pr.state["built_at"] == 2); b.post("read", "Vessel (structure)", "examiner", [{"question": "z", "answer": ["1"]}]); n = len(calls); pr.step_list(); ok("an article we have is not fetched again", len(calls) == n and "already" in b.status()["last"][0]["result"])
+    b.post("read", "Nowhere", "examiner"); [pr.step_list() for _ in range(4)]; ok("three tries, then given up", b.status()["tasks"]["read"].get("gave up") == 1)
+    def cool(u): raise P.Project.Cooling("wikipedia cooling")
+    b.post("read", "Later", "examiner"); pr.fetch = cool; pr.step_list(); ok("Wikipedia asks for a pause: the task waits", b.status()["tasks"]["read"].get("open") == 1)
+    # the examiner asks again, and never writes exam questions
+    g = Gym(d, lambda: None, threading.Lock(), board=b); g.state["since"] = 1; ok("not before the article can be searched", g.next_item().get("_task") is None); g.ready = time.time() + 1; g.state["since"] = 1; x = g.next_item(); ok("then the same question", x["question"] == it["question"] and x["answer"] == ["Kevin Hagen"])
+    g.grade = lambda chat, item, **k: {"grade": "right", "title": "Little House on the Prairie", "text": "", "sec": 0}; g.next_item = lambda: x; g.step(); ok("and whether it helped", b.status()["asked_again"] == {"right now": 1, "still wrong": 0})
+    before = b.status()["tasks"]; g.hold = g.hold[:5]; g.talk = g.science = []; seen = []; g.state["on"] = True; g.get_chat = lambda: types.SimpleNamespace(); g.grade = lambda chat, item, **k: seen.append(k) or {"grade": "no_data", "title": item["question"], "unsure": True}; g.measure(); ok("exam questions leave nothing on the board", len(seen) == 5 and b.status()["tasks"] == before)
+    exam = {q["question"].lower() for q in Gym(d, None, None).hold}; ok("no practice question is an exam question", not exam & {q["question"].lower() for q in g.train})
+    print("ALL OK" if not bad else f"{bad} BAD"); return bad
+
+
+if __name__ == "__main__": sys.exit(main())
