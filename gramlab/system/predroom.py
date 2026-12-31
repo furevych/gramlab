@@ -82,6 +82,13 @@ def predictions(d, name):
     return {"name": f"{clean(name)} predictions.csv", "text": p.read_text(encoding="utf-8")}
 
 
+def shaped(d, name, sample):
+    """the predictions in the form of a competition's sample file"""
+    P = tb.read_table(predictions(d, name)["text"].encode()); res = result(d, name); ids = [k for k in P if k not in (res["target"], "low (80%)", "high (80%)") and not k.startswith("chance of ")]; S = table(d, sample)
+    key = list(S)[0] if list(S)[0] in ids else ids[0]; num = lambda k: [float(x) for x in P[k]] if k.startswith("chance of ") or res["kind"] == "number" else P[k]
+    return {"name": f"{clean(name)} submission.csv", "text": csv_text({}, tb.submission(res, P[key], {k: num(k) for k in P if k not in ids}, S))}
+
+
 def new_cases(d, name, tab):
     """the kept model on another table"""
     with open(root(d) / "runs" / clean(name) / "model.pkl", "rb") as h: m = pickle.load(h)          # written by start(), on this computer
@@ -99,6 +106,7 @@ def handle(d, o):
         if a == "status": return dict(JOB)
         if a == "result": return result(d, o["name"])
         if a == "predictions": return predictions(d, o["name"])
+        if a == "submission": return shaped(d, o["name"], o["sample"])
         if a == "new": return new_cases(d, o["name"], o["table"])
         return listing(d)
     except (ValueError, KeyError, FileNotFoundError) as e: return {"error": f"missing: {e}" if isinstance(e, KeyError) else str(e)}

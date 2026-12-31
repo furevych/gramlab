@@ -1790,3 +1790,22 @@ version changed data, not answers.
 
 ## Russian into English, 2026-12-29
 OPUS-MT 55 of 100 sentences right, MADLAD-400-3B 81 of 100; gate 95. Details in docs/LANGUAGES.md. Nothing installed.
+
+## Predict room and the own method Nodes, 2026-12-30
+27 public tables not used while building: Nodes less error than LightGBM on 21, the mix of four methods on 25 (error 0.90 and 0.84 of LightGBM's). Table and limits: docs/PREDICT.md.
+Titanic with 191 people kept aside, through the tab as a user would: 80.6% right.
+
+**Nodes on market news** (all kinds learned together, every year from the years before, 2012-2026, gain over "nothing happens" with 95% range): 2-year yield Fed -0.12 (-0.41 to 0.20),
+inflation -0.40 (-0.58 to -0.20), jobs -0.16 (-0.49 to 0.19); 10-year -0.18, -0.16, 0.11 (all within chance); dollar Fed 0.039 (0.012 to 0.066; the average has 0.041), inflation 0.002, jobs
+0.001. Direction 46-61% right. **Not better than the usual methods; direction stays unpredictable from these data.**
+
+**Size of tomorrow's move** (upper 80% line, 4,200 days 2010-2026, every year from the years before; less loss than "the last 250 days"):
+
+| | 2-year | 10-year | dollar | euro | yen | 2-year on news days |
+|---|---|---|---|---|---|---|
+| recent movement (HAR) | 5.0% | 3.9% | 5.1% | 4.4% | 4.1% | 8.5% |
+| **the same + calendar** | **7.9%** | **5.7%** | 7.8% | 6.6% | **6.0%** | **18.9%** |
+| gradient boosting | 3.3% | 4.0% | 5.8% | 5.4% | 3.6% | 14.6% |
+| Nodes | 6.4% | 4.3% | 8.2% | 6.9% | 5.0% | 16.4% |
+
+All gains of the chosen one are clear of zero (lowest bound 3.9%). Built in: the same + calendar. Checked again on 350 random days each: 79%, 78% and 83% inside a promised 80%; on inflation days 75-78%.

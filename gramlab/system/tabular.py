@@ -110,7 +110,7 @@ class Prepare:
                 if len(cnt) > 4:
                     for k in range(5): m = self._codes(v, Y, part != k); i = np.flatnonzero(part == k); own[i] = np.array([m.get(v[a], self.mean) for a in i]).reshape(-1, self.K)
                 M.append(self._cat(v, h, own if len(cnt) > 4 else None))
-                self._name([f"{name} = {x}" for x in top] + ([f"{name} (how common)"] + [f"{name} (usual answer{'' if self.K == 1 else ' ' + str(k)})" for k in range(self.K)] if len(cnt) > 4 else []), name)
+                self._name([f"{name} = {x or '(empty)'}" for x in top] + ([f"{name} (how common)"] + [f"{name} (usual answer{'' if self.K == 1 else ' ' + str(k)})" for k in range(self.K)] if len(cnt) > 4 else []), name)
             elif t == "text":
                 h = self.how[name] = {}; X = self._words(v, h, True); own = np.zeros((n, self.K))
                 for k in range(5): i = part == k; own[i] = self._text_model(X[~i], y[~i])(X[i])
@@ -276,7 +276,7 @@ def explain(ms, w, prep, X, y, kind, unit):
             def eff(r): A, B = X[r].copy(), X[r].copy(); A[:, j], B[:, j] = lo, hi; return F(B) - F(A)
             e0, e1 = eff(low), eff(high); d = abs(e0.mean() - e1.mean()); size = max(abs(e0.mean()), abs(e1.mean()))
             if size < 1e-9 or d < .35 * size: continue
-            say = lambda e: (f"{e:+,.0f}" if abs(e) >= 100 else f"{e:+.3g}") if kind == "number" else f"chances x{math.exp(e):.2f}"; b = prep.names[a]
+            say = lambda e: (f"{e:+,.0f}" if abs(e) >= 100 else f"{e:+.3g}") if kind == "number" else f"odds x{math.exp(e):.2f}"; b = prep.names[a]
             out.append({"column": prep.names[j], "from": round(float(lo), 4), "to": round(float(hi), 4), "depends_on": b, "low": say(e0.mean()), "high": say(e1.mean()), "low_is": f"{b} {'no' if two else 'up to ' + format(q[0], '.4g')}", "high_is": f"{b} {'yes' if two else 'from ' + format(q[1], '.4g')}", "d": float(d)})
     out.sort(key=lambda o: -o["d"]); return top, out[:6]
 
@@ -342,6 +342,22 @@ def finish(p, res):
     if res["kind"] == "number": r = np.interp(p, res["range"]["at"], res["range"]["size"]); return {res["target"]: p, "low (80%)": p - r, "high (80%)": p + r}
     if res["kind"] == "yes-no": return {f"chance of {res['names'][1]}": p, res["target"]: [res["names"][int(x > .5)] for x in p]}
     return {res["target"]: [res["names"][i] for i in p.argmax(1)], **{f"chance of {c}": p[:, i] for i, c in enumerate(res["names"])}}
+
+
+def submission(res, rows, p, sample):
+    """The file a competition asks for: the columns, order and row names of its sample file. rows: the ids of the predicted rows, p: from finish()"""
+    H = list(sample); at = {str(x): i for i, x in enumerate(rows)}; idx = [at.get(x) for x in sample[H[0]]]; lost = sum(i is None for i in idx)
+    if lost == len(idx) and len(idx) == len(rows): idx, lost = list(range(len(rows))), 0          # other names, the same number of rows: the same order
+    if lost: raise ValueError(f"{lost} rows of the sample file ('{H[0]}') are not among the predicted ones")
+    P = {k: v.tolist() if hasattr(v, "tolist") else list(v) for k, v in p.items()}; out = {H[0]: list(sample[H[0]])}; f = lambda v: [f"{v[i]:.6g}" if isinstance(v[i], float) else v[i] for i in idx]
+    if len(H) == 2:
+        v = [x for x in sample[H[1]] if x]; chance = res["kind"] == "yes-no" and not set(v) <= set(res["names"])               # 0.5 in the sample: a chance is asked, not yes or no
+        out[H[1]] = f(P[f"chance of {res['names'][1]}"] if chance else P[res["target"]]); return out
+    for h in H[1:]:
+        c = [n for n in (res["names"] or []) if n == h or h.endswith("_" + n) or h == f"{res['target']}_{n}"]
+        if len(c) != 1: raise ValueError(f"the sample file has a column '{h}' that is not one of the answers")
+        out[h] = f(P[f"chance of {c[0]}"])
+    return out
 
 
 def apply(model, table):

@@ -52,3 +52,9 @@ days before, the 2-year yield had risen 67 points. The usual methods said +1 to 
    weeks, and disagreement widens the range.
 
 Suggestion: 1 as the first step, 4 to weigh, 2 to explain. The stories above were told knowing the outcome; only the test on later events decides, against the table in RESULTS.md.
+
+## Decided 2026-12-30: Taras's method, and what it can do here
+His choice: varying-coefficient regression, conditional gating, residual analysis, hierarchical inheritance, dynamic feature selection (`nodes.py`, docs/PREDICT.md). It is strong on ordinary
+tables. For the **direction** after Fed, inflation and jobs news it is no better than "nothing happens", like every other method (RESULTS.md): the few published numbers do not hold it.
+The **size** of the next move can be told: movement of the last 1, 5, 22 and 63 days plus the calendar of announcements (Corsi's HAR, 2009). `Market.size`, Predict tab, "Market news".
+Next for direction: market forecasts before the news (sold, not free) or share prices.

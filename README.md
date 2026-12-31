@@ -187,6 +187,9 @@ RESULTS.md              findings per run and the decisions they caused
 data/wiki_qa.jsonl      1,624 generated dialogues (included)
 ```
 
+## Predictions from tables (Predict tab, CPU)
+Add a CSV with known answers: gramlab trains four methods (one of its own), tests them on unseen rows, warns of traps and predicts the rest, also in the form of a competition's sample file. docs/PREDICT.md; on Kaggle: notebooks/gramlab-predict.ipynb.
+
 ## Run the system on your own computer (CPU, no GPU needed)
 ```bash
 git clone https://github.com/furevych/gramlab.git && cd gramlab
