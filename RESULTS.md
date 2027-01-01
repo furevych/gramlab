@@ -1838,3 +1838,6 @@ Collector: 1,897 of 2,369 articles stored by search did not fit their question; 
 Practice questions asked again after an article came: 201 of 1,510 right (13%).
 Practice questions, newest result each (10,000): right 32%, answer nowhere 35%, right article but wrong sentence 22%, wrong article 11%. For a third of all questions the answer is stored and not chosen:
 the choosing, not the amount of text, is the next thing to work on. The answer being the article's own title explains only 37 of the 10,000.
+
+## Titles keep their brackets, 2026-12-31 (rev a7207a7)
+"Joker (2019 film)" had been shortened to "Joker": the whole article was then not found, and the picker saw another title than in its training. Exam, before (2d5f6d2, 16:32) and after: offline 140 -> 139 of 400 (sure but wrong 10.5% -> 10.0%), online 146 -> 145 (13.0% -> 12.5%), science 39 -> 39. No change; kept because it is right.
