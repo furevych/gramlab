@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 WIDE = {"search": 100, "article": 12, "articles": 3, "library": 50}
+SURE = 14.5          # the best of 150 passages scores higher than the best of 24 even when it is wrong: on the practice pools 14.5 gives as many sure mistakes (13.0%) as 12.2 did before
 
 
 def file(d): return Path(d) / "board" / "reading.json"
@@ -16,14 +17,14 @@ def file(d): return Path(d) / "board" / "reading.json"
 def load(d):
     try: c = json.loads(file(d).read_text(encoding="utf-8"))
     except (OSError, ValueError): return None
-    return {k: max(0, min(300, int(c.get(k, v)))) for k, v in WIDE.items()} if isinstance(c, dict) and c else None
+    return {k: max(0, min(300, int(c.get(k, v)))) for k, v in WIDE.items()} | {"sure": float(c.get("sure", SURE))} if isinstance(c, dict) and c else None
 
 
 def save(d, cfg):
     f = file(d); f.parent.mkdir(exist_ok=True); f.write_text(json.dumps(cfg or {}), encoding="utf-8")
 
 
-def label(cfg): return f"wide {cfg['search']}-{cfg['article']}x{cfg['articles']}-{cfg['library']}" if cfg else ""
+def label(cfg): return f"wide {cfg['search']}-{cfg['article']}x{cfg['articles']}-{cfg['library']} sure {cfg['sure']:g}" if cfg else ""
 
 
 def attach(chat, d):
@@ -33,6 +34,10 @@ def attach(chat, d):
         from ..retrieval import BM25Index
         F = sorted(p for p in Path(d).glob("bm25_deep-*") if (p / "weights.npz").exists() and (p / "OFF").exists())          # one that is switched on is in the main search already
         if F: chat.library = BM25Index.load(str(F[-1]))
+    rd = getattr(chat, "span_reader", None)
+    if rd is not None:
+        if not hasattr(rd, "usual_sure"): rd.usual_sure = rd.sure
+        rd.sure = cfg["sure"] if cfg else rd.usual_sure
     chat.reading = cfg; return label(cfg)
 
 

@@ -1110,7 +1110,7 @@ def main(argv=None):
     STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, board=board)
     STATE["gym"].ready = asked.state.get("built_when", 0)
     from . import reading
-    STATE["gym"].reading = reading.label(reading.load(data_dir()))
+    STATE["gym"].reading = reading.label(getattr(STATE.get("chat"), "reading", None))          # what the chat really does, not what the file says
     STATE["gym"].start()                                      # resumes by itself after a restart if it was on
     from .gate import Gate
     def _reload():

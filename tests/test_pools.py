@@ -42,10 +42,10 @@ def main():
     class Marks(Reader):
         def answer(self, q, P, s): seen.append({t for t, _ in P}); return None
     chat.span_reader = Marks(); ok("usual: no label, no library", reading.attach(chat, d) == "" and chat.library is None); chat.ask(q); usual = seen[-1] if seen else set()
-    reading.save(d, {"search": 100, "library": 50}); lab = reading.attach(chat, d); ok("wide: a label for the exam", lab == "wide 100-12x3-50", lab); ok("the library is loaded although it is switched off in the main search", chat.library is not None and len(chat.library) > 0)
+    reading.save(d, {"search": 100, "library": 50}); lab = reading.attach(chat, d); ok("wide: a label for the exam", lab == "wide 100-12x3-50 sure 14.5", lab); ok("it is sure later", chat.span_reader.sure == 14.5); ok("the library is loaded although it is switched off in the main search", chat.library is not None and len(chat.library) > 0)
     chat.opts = dict(chat.DEFAULTS); chat.read_picked(q, understand(q), None); wide = seen[-1]; ok("its passages are offered to the reader", "Hudson Yards" in wide, wide); ok("before they were not", "Hudson Yards" not in usual, usual)
     ok("a whole article of the library", len(reading.from_library(chat.library, "Hudson Yards")) == 1 and not reading.from_library(chat.library, "Nothing"))
-    g.reading = lab; g.library = ""; ok("the exam's label", g.lib() == lab); reading.save(d, None); ok("and back", reading.attach(chat, d) == "" and chat.library is None and chat.reading is None)
+    g.reading = lab; g.library = ""; ok("the exam's label", g.lib() == lab); reading.save(d, None); ok("and back", reading.attach(chat, d) == "" and chat.library is None and chat.reading is None and chat.span_reader.sure == 5)
     print("ALL OK" if not bad else f"{bad} BAD"); return bad
 
 

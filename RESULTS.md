@@ -1859,3 +1859,8 @@ The answer stands in one of the passages for 39.6% (today), 53.9% (wide), 63.5% 
 **The sample is too hard, so these gains are too rosy.** It left out the questions of the picker's training file, and those are the ones whose answer was found at the time: the app gets 57.5% of them right, and 16.6% of the others.
 Same models, all 1,000, against the same code with today's passages: wide 45 won, 25 lost; today's passages + the library asked separately 51 won, 17 lost; wide + library 89 won, 36 lost. Of the answers that are right today 78% stay right (84% with today's passages).
 What follows: larger models cost ten times the time for a few points; more passages and a separate library cost little. `reading.py` has this as a switch; the exam decides.
+
+## Exam with wide reading, 2027-01-01 (rev e5439c9, 150 passages, library asked separately)
+Online (clean run): 147 -> 154 of 400 (30 won, 23 lost), sure but wrong 12.2% -> 17.2%; 4.7 s a question. Science 41 -> 41.
+Offline row of 01:24 is NOT valid: the setting came on in the middle (question ~210); its first half is the old reading. On the 190 questions after that: 71 -> 81. A clean run follows.
+Sure mistakes grow because the best of 150 passages scores higher than the best of 24 even when it is wrong; on the practice pools "sure from 14.5" gives the same 13.0% sure mistakes as 12.2 gave before.
