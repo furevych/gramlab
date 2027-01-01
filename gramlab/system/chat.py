@@ -1213,7 +1213,7 @@ class Chat:
                 s = list(s) + self.picker.scores(q, [(x["title"], x["text"]) for x in pool[n0:]])
         rd = getattr(self, "span_reader", None) if self.opts.get("spans", True) else None
         if rd is not None:                                                         # the trained reader marks the answer itself
-            top = sorted(range(len(pool)), key=lambda i: -s[i])[:20]; got = rd.answer(q, [(pool[i]["title"], pool[i]["text"]) for i in top], [s[i] for i in top])
+            top = sorted(range(len(pool)), key=lambda i: -s[i])[:wide.get("read") or 20]; got = rd.answer(q, [(pool[i]["title"], pool[i]["text"]) for i in top], [s[i] for i in top])
             if got and got["words"] and len(got["sentence"].split()) >= 3:
                 src, sent, words = pool[top[got["index"]]], got["sentence"], got["words"]; short = words.lower() not in src["title"].lower() or len(sent.split()) > 12
                 ans = Answer(f"{words[0].upper() + words[1:]}\n\n{sent}" if short and len(words) < .7 * len(sent) else sent, "passage", u.type, src["title"], f"answer reader: marked in the best of {len(pool)} passages (score {got['score']:.1f})" + (", read online in Wikipedia" if src.get("online") else ""))

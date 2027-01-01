@@ -1878,3 +1878,16 @@ About 150 passages instead of 24, the large Kaggle library asked separately, the
 
 The rule (at least 4 more right offline, online not worse, sure mistakes at most 3 points up) is met. The gain is modest: 36 won against 25 lost on 400 questions could still be partly chance; on 1,000 practice questions it was 89 against 36.
 The repeated runs use the same questions: they show that the app is steady, not that the gain is certain.
+
+## Wide reading, faster: which passages can be left out, 2027-01-01
+1,000 practice pools, today's picker and reader. Right; passages the picker scores; passages the reader marks; against the full setting won/lost:
+
+| search / article / library | picker | reader | right | won / lost |
+|---|---|---|---|---|
+| old reading 20 / 8 / 0 | ~24 | 20 | 19.2% | |
+| full 100 / 12 / 50 | 156 | 20 | 24.4% | |
+| full, reader only 10 | 156 | 10 | 24.6% | 4 / 2 |
+| 50 / 8 / 50 | 105 | 10 | 24.0% | 10 / 14 |
+| 30 / 8 / 50 | 83 | 10 | 23.7% | 14 / 21 |
+
+(The best of 324 settings is shown in each size, so small differences mean nothing.) Next exam: 50 / 8 / 50, reader 10.

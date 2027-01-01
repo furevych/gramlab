@@ -7,7 +7,7 @@ The setting lives in <data>/board/reading.json; the exam decides whether it stay
 import json
 from pathlib import Path
 
-WIDE = {"search": 100, "article": 12, "articles": 3, "library": 50}
+WIDE = {"search": 100, "article": 12, "articles": 3, "library": 50, "read": 20}          # read: how many of them, the picker's best, the reader marks (10 cost nothing on the practice pools)
 SURE = 14.5          # the best of 150 passages scores higher than the best of 24 even when it is wrong: on the practice pools 14.5 gives as many sure mistakes (13.0%) as 12.2 did before
 
 
@@ -24,7 +24,7 @@ def save(d, cfg):
     f = file(d); f.parent.mkdir(exist_ok=True); f.write_text(json.dumps(cfg or {}), encoding="utf-8")
 
 
-def label(cfg): return f"wide {cfg['search']}-{cfg['article']}x{cfg['articles']}-{cfg['library']} sure {cfg['sure']:g}" if cfg else ""
+def label(cfg): return f"wide {cfg['search']}-{cfg['article']}x{cfg['articles']}-{cfg['library']} read {cfg['read']} sure {cfg['sure']:g}" if cfg else ""
 
 
 def attach(chat, d):
