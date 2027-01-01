@@ -27,3 +27,6 @@ questions are right offline and sure mistakes do not grow by more than 3 points;
 
 ## First result (2026-12-31)
 The first deep library (293,382 articles, 2.9M passages) changed nothing: 138 -> 138 of 400 offline, 149 -> 144 online. The gatekeeper switched it off. See RESULTS.md. No more automation until the choosing of the answer is better.
+
+## The library is used after all (2027-01-01)
+Mixed into the main search it changed nothing; asked separately, with more passages for the picker to choose from (`gramlab/system/reading.py`, setting in `<data>/board/reading.json`), the exam rose from 140 to 151 of 400 offline without more sure mistakes. The file `OFF` in the library's folder stays: it only means "not in the main search".

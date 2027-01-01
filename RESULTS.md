@@ -1864,3 +1864,17 @@ What follows: larger models cost ten times the time for a few points; more passa
 Online (clean run): 147 -> 154 of 400 (30 won, 23 lost), sure but wrong 12.2% -> 17.2%; 4.7 s a question. Science 41 -> 41.
 Offline row of 01:24 is NOT valid: the setting came on in the middle (question ~210); its first half is the old reading. On the 190 questions after that: 71 -> 81. A clean run follows.
 Sure mistakes grow because the best of 150 passages scores higher than the best of 24 even when it is wrong; on the practice pools "sure from 14.5" gives the same 13.0% sure mistakes as 12.2 gave before.
+
+## Wide reading is KEPT, 2027-01-01 (rev a887ae8, "wide 99-12x3-50 sure 14.5")
+About 150 passages instead of 24, the large Kaggle library asked separately, the same small picker and reader, sure from 14.5 instead of 12.2. Exam of 400, same questions:
+
+| | usual (a7207a7) | wide, sure from 12.2 (two clean runs) | wide, sure from 14.5 |
+|---|---|---|---|
+| offline right | 140 | 152, 151 | 151 (36 won, 25 lost) |
+| offline sure but wrong | 10.5% | 15.0%, 14.7% | 10.2% |
+| online right | 147 | 153, 153 | 151 |
+| online sure but wrong | 12.2% | 16.5%, 17.2% | 12.5% |
+| seconds a question | about 2 | 4.4 - 4.8 | 7 (laptop in use) |
+
+The rule (at least 4 more right offline, online not worse, sure mistakes at most 3 points up) is met. The gain is modest: 36 won against 25 lost on 400 questions could still be partly chance; on 1,000 practice questions it was 89 against 36.
+The repeated runs use the same questions: they show that the app is steady, not that the gain is certain.
