@@ -76,6 +76,9 @@ def ensure_loaded(writer=None):
             STATE["chat"].picker = rerank.load(data_dir()); print(f"article picker: {'on' if STATE['chat'].picker else 'not installed'}", flush=True)
             from . import live, reader
             STATE["chat"].span_reader = reader.load(data_dir()); print(f"answer reader: {'on' if STATE['chat'].span_reader else 'not installed'}", flush=True)
+            from . import reading
+            lab = reading.attach(STATE["chat"], data_dir()); print(f"reading: {lab or 'usual'}", flush=True)
+            if STATE.get("gym"): STATE["gym"].reading = lab
             try:
                 STATE["chat"].live = live.Live(data_dir())
             except Exception as e:
@@ -234,6 +237,11 @@ class Handler(BaseHTTPRequestHandler):
                     g.switch(act == "start")
                 if act == "export":
                     g.start_export(); g.switch(True)
+                if act == "reading":                                  # how widely is read; the exam follows by itself
+                    from . import reading
+                    reading.save(data_dir(), body.get("config"))
+                    if STATE.get("chat") is not None:
+                        with STATE["ask_lock"]: g.reading = reading.attach(STATE["chat"], data_dir())
                 if act == "pools":
                     g.state["pools"] = {"on": True, "cursor": 0, "n": max(5, min(5000, int(body.get("n", 1000))))}; g._pool = None; g.switch(True)
                 if act == "import":
@@ -1101,6 +1109,8 @@ def main(argv=None):
     from .scan import _rev
     STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, board=board)
     STATE["gym"].ready = asked.state.get("built_when", 0)
+    from . import reading
+    STATE["gym"].reading = reading.label(reading.load(data_dir()))
     STATE["gym"].start()                                      # resumes by itself after a restart if it was on
     from .gate import Gate
     def _reload():

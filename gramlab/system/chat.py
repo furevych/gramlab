@@ -1157,15 +1157,21 @@ class Chat:
         from . import pick
         from ..retrieval import section_base
         from .dialogue import missing_words, content
+        from .reading import from_library
         pool, seen = [], set()
         def add(x):
             text = re.sub(r"\s+", " ", x.get("text", "")).strip()[:700]; title = section_base(str(x.get("title", ""))); key = (title, text[:120])       # with "(2019 film)", as the picker was trained
             if text and key not in seen:
                 seen.add(key); pool.append(dict(x, title=title, text=text))
-        for sc, j in self.index.search(q, k=40):
+        wide, lib = getattr(self, "reading", None) or {}, getattr(self, "library", None)          # reading.py: more passages to choose from, and a separate library
+        first, near = wide.get("search") or 20, wide.get("article") or 8
+        for sc, j in self.index.search(q, k=2 * first):
             x = self.index.passage(j); x["index"] = j; add(x)
-            if len(pool) == 20:
+            if len(pool) == first:
                 break
+        if lib is not None:
+            for sc, j in lib.search(q, k=wide["library"]):
+                add(lib.passage(j))
         if p is not None and p.get("text"):
             add(p)
         # the article named in the question may hold the answer further down: its few closest passages come along
@@ -1194,14 +1200,15 @@ class Chat:
             for i in sorted(range(n0), key=lambda i: -s[i]):
                 if pool[i]["title"] not in best:
                     best.append(pool[i]["title"])
-                if len(best) == 2:
+                if len(best) == (wide.get("articles") or 2):
                     break
             for t in best:
                 arts = [dict(x, title=section_base(str(x.get("title", "")))) for x in self.article_passages(t, limit=400)]
                 if live is not None and len(arts) < 8 and not PRIVATE(q):              # only the beginning is stored: read the rest
                     arts = live.read(t) or arts
-                for _, _, x in (pick.best(q, arts, self._idf[1], top=8) if len(arts) > 8 else [(0, "", y) for y in arts]):
-                    add(x)
+                for A in (arts, from_library(lib, t) if lib is not None else []):
+                    for _, _, x in (pick.best(q, A, self._idf[1], top=near) if len(A) > near else [(0, "", y) for y in A]):
+                        add(x)
             if len(pool) > n0:
                 s = list(s) + self.picker.scores(q, [(x["title"], x["text"]) for x in pool[n0:]])
         rd = getattr(self, "span_reader", None) if self.opts.get("spans", True) else None

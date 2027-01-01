@@ -35,6 +35,17 @@ def main():
     R = [json.loads(l) for l in open(g.dir / "pools.jsonl", encoding="utf-8")]; ok("three questions written", n == 3 == len(R) and all(r["now"]["grade"] in ("right", "wrong") for r in R), (n, R[:1]))
     calls = []; said = pools.upload(g, run=lambda *a: calls.append(a) or ((1, "404 not found") if a[1] == "status" else (0, "created"))); ok("a new data set, not public", said == "created" and calls[-1][1] == "create" and "-u" not in calls[-1] and "--public" not in calls[-1], calls)
     calls.clear(); pools.upload(g, run=lambda *a: calls.append(a) or (0, "ready")); ok("the second time a new version", calls[-1][1] == "version"); ok("the packed file is whole", len(gzip.open(g.dir / "pools-kaggle" / "pools.jsonl.gz").read().splitlines()) == 3)
+    # wide reading: the separate library is asked too, the exam knows the setting, and switching it off brings the old way back
+    from gramlab.system import reading
+    from gramlab.system.questions import understand
+    q = "who designed the vessel at hudson yards"; seen = []
+    class Marks(Reader):
+        def answer(self, q, P, s): seen.append({t for t, _ in P}); return None
+    chat.span_reader = Marks(); ok("usual: no label, no library", reading.attach(chat, d) == "" and chat.library is None); chat.ask(q); usual = seen[-1] if seen else set()
+    reading.save(d, {"search": 100, "library": 50}); lab = reading.attach(chat, d); ok("wide: a label for the exam", lab == "wide 100-12x3-50", lab); ok("the library is loaded although it is switched off in the main search", chat.library is not None and len(chat.library) > 0)
+    chat.opts = dict(chat.DEFAULTS); chat.read_picked(q, understand(q), None); wide = seen[-1]; ok("its passages are offered to the reader", "Hudson Yards" in wide, wide); ok("before they were not", "Hudson Yards" not in usual, usual)
+    ok("a whole article of the library", len(reading.from_library(chat.library, "Hudson Yards")) == 1 and not reading.from_library(chat.library, "Nothing"))
+    g.reading = lab; g.library = ""; ok("the exam's label", g.lib() == lab); reading.save(d, None); ok("and back", reading.attach(chat, d) == "" and chat.library is None and chat.reading is None)
     print("ALL OK" if not bad else f"{bad} BAD"); return bad
 
 

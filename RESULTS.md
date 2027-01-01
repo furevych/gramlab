@@ -1841,3 +1841,21 @@ the choosing, not the amount of text, is the next thing to work on. The answer b
 
 ## Titles keep their brackets, 2026-12-31 (rev a7207a7)
 "Joker (2019 film)" had been shortened to "Joker": the whole article was then not found, and the picker saw another title than in its training. Exam, before (2d5f6d2, 16:32) and after: offline 140 -> 139 of 400 (sure but wrong 10.5% -> 10.0%), online 146 -> 145 (13.0% -> 12.5%), science 39 -> 39. No change; kept because it is right.
+
+## Choosing the answer: how many passages, which picker, which reader, 2026-12-31
+Kaggle `gramlab-choose` (104 minutes, GPU T4), 1,000 practice questions with every passage the laptop's search offered (rev a7207a7); settings chosen on 400, judged on 600. Right answers on the 600 (the app itself: 15.5%):
+
+| Passages | Picker + reader | Right | Parameters |
+|---|---|---|---|
+| as today (24) | today's | 18.0% | 23 M picker |
+| as today (24) | bge-v2-m3 + deberta-large | 20.2% | 568 M + 434 M |
+| wide (105) | today's | 20.2% | |
+| wide + large library (156) | today's | 25.0% | |
+| wide + large library (156) | bge-v2-m3 + today's reader | 28.7% | 568 M |
+
+Seconds for 60 passages on Kaggle's processor, 8 bits: MiniLM-L12 2.4, bge-base 7.0, gte-modernbert 10.1, mxbai-base 12.5, bge-v2-m3 25.3; readers roberta-base 6.4, deberta-base 9.6, bert-large 23.6, deberta-large 41.8.
+The answer stands in one of the passages for 39.6% (today), 53.9% (wide), 63.5% (wide + library) of the questions.
+
+**The sample is too hard, so these gains are too rosy.** It left out the questions of the picker's training file, and those are the ones whose answer was found at the time: the app gets 57.5% of them right, and 16.6% of the others.
+Same models, all 1,000, against the same code with today's passages: wide 45 won, 25 lost; today's passages + the library asked separately 51 won, 17 lost; wide + library 89 won, 36 lost. Of the answers that are right today 78% stay right (84% with today's passages).
+What follows: larger models cost ten times the time for a few points; more passages and a separate library cost little. `reading.py` has this as a switch; the exam decides.

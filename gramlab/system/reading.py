@@ -1,0 +1,42 @@
+"""How widely the answer is looked for (docs/PICKER.md): the same small picker and reader, but more passages to choose from.
+
+usual   20 passages of the search, the 6-8 closest passages of two or three articles
+wide    100 passages of the search, 12 passages of three articles, and a large library (bm25_deep-*, made on Kaggle) that is asked SEPARATELY, 50 passages:
+        mixed into the main search it only pushed other passages out (exam 2026-12-31: 19 won, 19 lost)
+The setting lives in <data>/board/reading.json; the exam decides whether it stays."""
+import json
+from pathlib import Path
+
+WIDE = {"search": 100, "article": 12, "articles": 3, "library": 50}
+
+
+def file(d): return Path(d) / "board" / "reading.json"
+
+
+def load(d):
+    try: c = json.loads(file(d).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
+    return {k: max(0, min(300, int(c.get(k, v)))) for k, v in WIDE.items()} if isinstance(c, dict) and c else None
+
+
+def save(d, cfg):
+    f = file(d); f.parent.mkdir(exist_ok=True); f.write_text(json.dumps(cfg or {}), encoding="utf-8")
+
+
+def label(cfg): return f"wide {cfg['search']}-{cfg['article']}x{cfg['articles']}-{cfg['library']}" if cfg else ""
+
+
+def attach(chat, d):
+    """put the setting, and the library it asks for, on the chat; -> its label for the exam"""
+    cfg = load(d); chat.library = getattr(chat, "library", None) if cfg and cfg["library"] else None
+    if cfg and cfg["library"] and chat.library is None:
+        from ..retrieval import BM25Index
+        F = sorted(p for p in Path(d).glob("bm25_deep-*") if (p / "weights.npz").exists() and (p / "OFF").exists())          # one that is switched on is in the main search already
+        if F: chat.library = BM25Index.load(str(F[-1]))
+    chat.reading = cfg; return label(cfg)
+
+
+def from_library(ix, title, limit=400):
+    """the passages of one article of the separate library"""
+    from ..retrieval import clean_title, section_base
+    out = [ix.passage(i) for i in list(ix.title_matches(clean_title(title)))[:limit]]; return [x for x in out if section_base(str(x.get("title", ""))) == title]
