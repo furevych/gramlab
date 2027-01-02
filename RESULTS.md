@@ -1921,3 +1921,12 @@ It is sure too often at the old limit (14.5: 23.6% sure but wrong against 12.1%)
 (so the earlier 21 of 27 against an untuned LightGBM was partly the choice of tables; Nodes is worth its place in the mix, not a winner by itself).
 New columns: given to every method they did slight harm on 14 old tables (1.02); given to two extra members they do none, and on a table with hidden group effects gradient boosting's error fell from 0.138 to 0.081.
 Tuning per table is replaced by members with different settings: the mix picks, without touching the test rows.
+
+## Nodes taken apart: what each of the five ideas brings, 2027-01-02
+24 tables, 1,200 rows, 3 parts, one seed. Error when one idea is taken out, against the whole method (geometric mean / median; the whole is better on / worse on):
+no conditions x1.33 / 1.12 (20 / 4); no residual steps x1.23 / 1.08 (19 / 4); hard borders instead of soft x1.01 / 1.01 (15 / 7); no varying effects x1.01 / 1.00 (11 / 13); columns at random x1.00 / 1.00 (9 / 14);
+no global start x1.00 / 1.00 (10 / 13); no inheritance x0.99 / 1.00 (7 / 12).
+So conditions and learning from what is left over carry the method. Varying effects help on some tables (197_cpu_act, 666_rmftsa_ladata, 225_puma8NH) and hurt on others; inheritance and dynamic selection as built here show no gain.
+
+Conditional weights in the question part (600 practice questions, 10 passages, 20 x 5 parts): fixed picker weight 26.3%, one tuned weight 26.6%, a weight by kind of question 26.7%: no gain worth having.
+The answer stands in one of the ten passages for 48.3%: the choice among them is where the room is.
