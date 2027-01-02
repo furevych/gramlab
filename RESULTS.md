@@ -1930,3 +1930,10 @@ So conditions and learning from what is left over carry the method. Varying effe
 
 Conditional weights in the question part (600 practice questions, 10 passages, 20 x 5 parts): fixed picker weight 26.3%, one tuned weight 26.6%, a weight by kind of question 26.7%: no gain worth having.
 The answer stands in one of the ten passages for 48.3%: the choice among them is where the room is.
+
+
+## Variables judged, answers weighed (2 January 2027)
+
+Counting less what patients say makes predictions worse (better in 0 of 25 and 2 of 25 trials). Weights by measured importance in the simple model plus unusual
+indicators bring +0.007 to +0.009 AUC (30 and 29 of 40 fresh trials). Details and limits: docs/JUDGE.md. Weighed choice of the answer: 27.6% instead of 25.6% on
+practice questions (docs/PICKER.md); exam still open.
