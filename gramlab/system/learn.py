@@ -6,7 +6,7 @@ Three things a conversation can teach the system, each with its own acceptance g
    <data>/user/query_memory.json; applied as an override for the same question and, once two *different*
    questions about the same subject agree, as a subject → article memory ("kennedy" → John F. Kennedy) that
    generalises across question forms. A 👎 on a learned answer removes it. Nothing is generalised further than
-   that here: question-pattern rules are proposed to a person (see `scan.py`), never auto-applied.
+   that here: question-pattern rules are proposed to a person, never auto-applied.
 
 2. **Facts** — a sentence stated or pasted in chat that the index lacks or has stale. Gate (`judge_fact`):
    well-formed (one declarative sentence, subject named, a known relation verb or a number with unit/year, no

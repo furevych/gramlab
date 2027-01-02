@@ -1148,15 +1148,16 @@ class Project:
         return bool(hit)
 
     def status(self):
-        fr = self.frontier()
+        fr = self.frontier(); done = set(self.state.get("list_done", []))
         recs = []
         p = self.mod_dir / f"{self.name}.jsonl"
         if p.exists():
-            recs = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+            from collections import deque                                           # only the newest: reading the whole file made the list take 20 to 30 seconds
+            with open(p, encoding="utf-8") as f: recs = [json.loads(l) for l in deque(f, maxlen=30) if l.strip()]
         vocab = sorted(self.state["vocab"].items(), key=lambda kv: -kv[1])[:25]
         return {"name": self.name, "seeds": self.state["seeds"], "exclude": self.state.get("exclude", []), "must": self.state.get("must", []), "topic_words": self.state.get("topic_words", []), "enabled": self.state["enabled"], "threshold": self.state["threshold"], "delay": self.state["delay"],
                 "accepted": self.state["accepted"], "rejected": self.state["rejected"], "fetched": self.state["fetched"], "mode": self.state.get("mode", "topic"),
-                "frontier": len(fr) if self.state.get("mode") != "list" else max(0, sum(1 for r in self.reading_list() if r["title"].lower() not in set(self.state.get("list_done", [])))),
+                "frontier": len(fr) if self.state.get("mode") != "list" else max(0, sum(1 for r in self.reading_list() if r["title"].lower() not in done)),
                 "next": [{"title": f.get("title"), "score": f.get("score"), "url": f["url"]} for f in sorted(fr, key=lambda x: -x.get("score", 0))[:8]],
                 "pages": [{"title": r["title"], "url": r["source"], "tier": r["tier"], "words": len(r["text"].split()), "date": r["date"]} for r in recs[-30:]][::-1],
                 "learned_terms": vocab, "negative_terms": sorted(self.state["negative"].items(), key=lambda kv: -kv[1])[:12], "log": self.state["log"][-25:][::-1],

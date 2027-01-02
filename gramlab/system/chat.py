@@ -69,8 +69,8 @@ def PRIVATE(q):
 class Chat:
     DEFAULTS = {"learned": True, "exact": True, "title_first": True, "shape_check": True, "evidence": True, "writer": True,
                 "candidates": 6, "max_words": 90, "components": None,      # components: None = all
-                "mode": "passage", "articles": 16,                         # mode: passage | synthesize
-                "senses": True, "enrich": True, "reader": True, "picker": True, "deep": True, "live": True, "spans": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
+                "articles": 16,
+                "senses": True, "reader": True, "picker": True, "deep": True, "live": True, "spans": True}                            # ambiguous names: list the top senses; who/what answers carry key facts
 
     def __init__(self, index=None, system=None, generate=None, wordnet=None, max_words=90, candidates=6):
         self.index, self.system, self.generate, self.wn = index, system, generate, wordnet
@@ -996,51 +996,6 @@ class Chat:
             self.last_synthesis = r
             return Answer(Pathfinder(syn).render(r), "synthesis", "pathway", f"{len(r['read'])} articles",
                           f"{len(r['direct'])} direct statements, {len(r['paths'])} two-hop paths via {len(r['intermediates'])} intermediates")
-        if self.opts.get("mode") == "synthesize" and self.index is not None and self.system is not None:
-            from .synth import Synthesizer
-            syn = Synthesizer(self.index, self.system, k_articles=int(self.opts.get("articles", 16)), per_article_words=max(self.opts["max_words"], 120), title_map=self._title)
-            # resolve a bare name to the article it means ("einstein" -> Albert Einstein) with the passage route first
-            subject = None
-            try:
-                u0, p0, _ = self.route(q)
-                from ..retrieval import clean_title
-                if p0 is not None and u0.subject:
-                    t = clean_title(str(p0.get("title", "")))
-                    if all(w in t.lower() for w in u0.subject.lower().split() if len(w) > 2):
-                        subject = t
-                elif p0 is not None:
-                    # a bare name ("new york city"): the routed article is the subject when its title is the question
-                    t = clean_title(str(p0.get("title", "")))
-                    qn = re.sub(r"[^a-z0-9 ]+", " ", q.lower()).split()
-                    if t.lower().split() == qn or self._title.get(" ".join(qn)) is not None:
-                        subject = t if t.lower().split() == qn else str(self.index.titles[self._title[" ".join(qn)]])
-            except Exception:
-                pass
-            res = syn.synthesize(q, components=self.opts["components"], subject=subject)
-            self.last_synthesis = res
-            self.last_trace = getattr(self.system, "last_trace", [])
-            n_ag, n_si = len(res["agreed"]), len(res["single"])
-            ev = [(s.subject, s.action, s.obj, "negated" if s.status == "negated" else "asserted") for s in (res["agreed"] + res["single"])[:6]]
-            ans_path = {}
-            try:
-                if res.get("subject") and self.by_title(res["subject"]):
-                    ans_path = self.concept_path(str(self.by_title(res["subject"])["title"]))
-            except Exception:
-                pass
-            summary = ""
-            try:
-                from .summarizer import default_scorer, render as _srender
-                sc = getattr(self, "summarizer", None) or default_scorer(getattr(self, "models_dir", None))
-                self.summarizer = sc
-                pas = [p for p in syn.passages(q, subject or None)][:60]
-                got = sc.summarize(q, [{"title": str(p.get("title", "")), "text": p["text"], "tier": self.index.tier_of_title(str(p.get("title", ""))) if hasattr(self.index, "tier_of_title") else 2} for p in pas], k=5)
-                if got:
-                    summary = "Summary (extract, " + ("trained" if sc.idf else "prior") + " scorer):\n" + _srender(got) + "\n\n"
-            except Exception:
-                summary = ""
-            return Answer(summary + syn.render(res), "synthesis", res["type"], f"{len(res['articles'])} articles",
-                          f"{n_ag} statements agreed across articles, {n_si} single-source" + (f", {len(res['disputed'])} disputed" if res["disputed"] else ""), ev,
-                          path=ans_path, actions=self.actions(res.get("subject") or ""))
         u_c = self.parse(q)
         if u_c.type == "out_of_scope" and not getattr(self, "_plain_mode", False):
             return self.out_of_scope(u_c)
@@ -1067,9 +1022,6 @@ class Chat:
                 for t, first, n in senses:
                     lines.append(f"  • {t} — {first}  [{n:,} mentions]")
                 top = senses[0][0]
-                extra = self.key_facts(top) if self.opts.get("enrich") else ""
-                if extra:
-                    lines.append(f"Key facts, {top}: {extra}")
                 return Answer("\n".join(lines), "senses", u.type, top, f"{len(senses)} senses by prominence; say which one for more")
         ev, verdict = self.evidence(u, p)
         if self.generate is not None and self.opts["writer"]:
@@ -1077,17 +1029,7 @@ class Chat:
             text = self.generate(format_rag_user([p], q)).strip()
         else:
             text = self._plain(u, p, ev, verdict)
-        if self.opts.get("enrich") and u.type in ("identity", "definition") and p.get("title"):
-            extra = self.key_facts(str(p["title"]))
-            if extra:
-                text = f"{text}\nKey facts: {extra}"
         ans = Answer(text, "passage", u.type, p.get("title", ""), why, ev, verdict)
-        if self.opts.get("enrich") and p.get("title"):
-            try:
-                ans.path = self.concept_path(str(p["title"]))
-                ans.actions = self.actions(str(p["title"]))
-            except Exception:
-                pass
         return ans
 
     READER_FLOOR = 0.62          # below this the best sentence covers too little of the question to be shown as an answer
@@ -1150,11 +1092,6 @@ class Chat:
             ans.why = "weak fit; " + ans.why
             about = f" It says nothing about {', '.join(f'“{w}”' for w in lost[:3])}." if lost else ""
             ans.text = f"I'm not sure about this one.{about} The closest I found:\n\n{sent}"
-        try:
-            if self.opts.get("enrich"):
-                ans.path = self.concept_path(ans.title); ans.actions = self.actions(ans.title)
-        except Exception:
-            pass
         return ans
 
     SURE = 4.0                   # picker score of a sentence from which it is stated without a warning (docs/PICKER.md)
@@ -1244,11 +1181,6 @@ class Chat:
             ans.why = "weak fit; " + ans.why
             about = f" It says nothing about {', '.join(f'“{w}”' for w in lost[:3])}." if lost else ""
             ans.text = f"I'm not sure about this one.{about} The closest I found:\n\n{sent}"
-        try:
-            if self.opts.get("enrich"):
-                ans.path = self.concept_path(ans.title); ans.actions = self.actions(ans.title)
-        except Exception:
-            pass
         return ans
 
     def wordnet_expansions(self, acr):
@@ -1434,10 +1366,6 @@ class Chat:
             note = f"Latest dated value in the index: {max(ys)}." if ys else ""
             text = f"{subject.title()} — {metric or 'figures'}{span}: {len(rows)} dated values from {len(set(r['source'] for r in rows))} source(s). {note}\n" + series.trend_text(rows, subject, metric, years)
             ans = Answer(text, "trend", "trend", f"{subject} {metric}".strip(), f"trend — numbers with a year from passages naming '{subject}' and '{metric}' across all shards; direction = first vs last value per metric")
-            try:
-                ans.actions = [{"kind": "chart", "label": f"chart {metric or subject}", "subject": subject, "metric": metric}] + (self.actions(subject) or [])
-            except Exception:
-                pass
             return ans
         # no numbers: dated sentences, by year
         sw = [w for w in re.findall(r"[a-z0-9-]+", subject.lower()) if len(w) > 2]
@@ -1603,43 +1531,11 @@ class Chat:
         ans = Answer("\n".join(out), "compare", "compare", f"{titles[0]} vs {titles[1]}", why)
         try:
             ans.path = {"spine": [titles[0], titles[1]], "branches": [[titles[0], heads[0]], [titles[1], heads[1]]] if heads[0] and heads[1] else []}
-            ans.actions = self.actions(titles[0])
+            pass
         except Exception:
             pass
         return ans
 
-    def actions(self, title: str):
-        """Ways to go deeper from an answer, offered only when the data for them exists: chart the subject's dated
-        numbers (metrics found), inspect it as an asset / drug / food (frame slots that would fill), synthesize."""
-        out = []
-        if not title:
-            return out
-        try:
-            from . import series as _series
-            from ..retrieval import clean_title as _ct
-            rows = _series.collect(self, [_ct(title)], max_passages=120)
-            metrics = []
-            for r in rows:
-                if r["metric"] not in metrics:
-                    metrics.append(r["metric"])
-            if rows:
-                out.append({"kind": "chart", "subject": _ct(title), "metrics": metrics[:8], "n": len(rows),
-                            "label": f"chart {len(rows)} dated numbers: " + ", ".join(metrics[:5]) + (" …" if len(metrics) > 5 else "")})
-                out.append({"kind": "profile", "subject": _ct(title), "label": "indicator sheet (overview, latest values, trends, sources)"})
-                low = " ".join(metrics).lower()
-                if re.search(r"revenue|net income|debt|cash|assets|margin|employees|shares", low):
-                    out.append({"kind": "inspect", "frame": "asset", "subject": _ct(title), "label": "inspect as an asset (business, financial conditions, dependencies, trends)"})
-                if re.search(r"dose|half-life|mg|patients|incidence", low):
-                    out.append({"kind": "inspect", "frame": "drug", "subject": _ct(title), "label": "inspect as a drug (class, indications, mechanism, adverse effects, doses)"})
-                if re.search(r"protein|fat|carbohydrate|potassium|magnesium|calcium|sodium|fiber|calories|vitamin", low):
-                    out.append({"kind": "inspect", "frame": "food", "subject": _ct(title), "label": "inspect as a food (composition, roles, intakes)"})
-        except Exception:
-            pass
-        out.append({"kind": "synth", "subject": title, "label": "synthesize across all articles about it"})
-        out.append({"kind": "summarize", "subject": title, "label": "summarize (traceable extract of the most important sentences)"})
-        return out
-
-    # ------------------------------------------------------------------ instances of a class
     def _synonyms(self, word):
         out = {word}
         if self.wn is not None:
@@ -1736,180 +1632,6 @@ class Chat:
         kept = [x for x in out if x[2] >= floor * top][:max_senses]
         return kept if len(kept) >= 2 else []
 
-    def concept_path(self, title, hops=3, branches=6):
-        """The analysis path behind an answer: the spine climbs 'is a' classes article by article (New York → city →
-        settlement → …) and the branches are the concepts the article's own lead points to that have articles of their
-        own (New York → Hudson River, → Dutch Republic …). Every node is an article title; nothing is invented."""
-        from .facts import extract, merge, first_sentence
-        spine, seen, out_br = [title], {title.lower()}, []
-        cur = title
-        for _ in range(hops):
-            hit = self.by_title(cur) if cur != title else None
-            text = ""
-            if cur == title:
-                p = self.by_title(title); text = p["text"] if p else ""
-            elif hit:
-                text = hit["text"]
-            if not text:
-                break
-            cls = None
-            fs = first_sentence(text)
-            base = cur.lower().split(" (")[0]
-            # "<Subject> is a|an|the <noun phrase>" on the first sentence, any noun phrase (facts.py's is_a has a
-            # closed class list; the spine needs the open one: settlement, community, substance, study …)
-            m = re.search(r"^(?:the\s+|a\s+|an\s+)?" + re.escape(base) + r"\b[^.]{0,160}?\b(?:is|was|are|were)\s+(?:a|an|the|one of the|the largest|the most populous)?\s*((?:[a-z][a-z\-]*\s){0,4}[a-z][a-z\-]*)", fs.lower())
-            if m:
-                cls = m.group(1).strip()
-                cls = re.sub(r"\s+(?:in|of|on|at|for|with|that|which|who|and|or|from|by|to)\b.*$", "", cls)
-            if not cls or len(cls) < 3 or cls in PATH_STOP:
-                break
-            words = cls.split()
-            nxt = None
-            for k in range(len(words)):                       # longest suffix that is an article: "large human settlement" → "human settlement"
-                cand = " ".join(words[k:])
-                if len(cand) < 3 or cand in PATH_STOP:
-                    continue
-                if self._title.get(cand) is not None and cand != base:
-                    nxt = str(self.index.titles[self._title[cand]]); break
-                if self._title.get(cand.rstrip("s")) is not None and cand.rstrip("s") != base:
-                    nxt = str(self.index.titles[self._title[cand.rstrip("s")]]); break
-            if not nxt or nxt.lower() in seen:
-                if cls.lower() not in seen:
-                    spine.append(cls); seen.add(cls.lower())
-                break
-            spine.append(nxt); seen.add(nxt.lower()); cur = nxt
-        # branches: objects named in the article's lead that are articles themselves
-        try:
-            p = self.by_title(title)
-            if p:
-                cands = []
-                for g in merge(extract(p["text"], title, title)):
-                    if g.relation in ("is_a",):
-                        continue
-                    obj = (g.obj or "").strip()
-                    if 2 < len(obj) < 40:
-                        cands.append(obj)
-                kinds = {}
-                for m in re.finditer(r"\b([A-Z][a-z]+(?: [A-Z][a-z]+){0,3})\b", p["text"]):
-                    cands.append(m.group(1)); kinds[m.group(1).lower()] = "entity"
-                toks = re.findall(r"[a-z][a-z\-]+", p["text"].lower())
-                stop = set("the a an of in on at to for and or is are was were be been by with from as that this it its into than then which who where when also most more very large small new old first".split())
-                for i in range(len(toks)):
-                    for n in (2, 1):
-                        ph = " ".join(toks[i:i + n])
-                        if n == 1 and (toks[i] in stop or len(toks[i]) < 5):
-                            continue
-                        if n == 2 and (toks[i] in stop or toks[i + 1:i + 2] and toks[i + 1] in stop):
-                            continue
-                        if self._title.get(ph) is not None:
-                            if n == 1 and self.wn is not None:
-                                try:                                  # single common words: nouns only ("major", "world" are not concepts here)
-                                    if not self.wn.synsets(ph, "n") or self.wn.synsets(ph, "a") or self.wn.synsets(ph, "s"):
-                                        break
-                                except Exception:
-                                    pass
-                            cands.append(ph); kinds.setdefault(ph, "concept"); break
-                prom = getattr(self.bm25, "prominence", lambda t: 0)
-                bad = getattr(getattr(self, "memory", None), "bad_edges", lambda: set())()
-                ranked, hidden_cands = [], []
-                for c in cands:
-                    cl = c.lower().strip()
-                    if cl in seen or cl == title.lower() or cl in PATH_STOP or len(cl) < 4:
-                        continue
-                    if cl in bad_for(bad, title):
-                        hidden_cands.append(cl); continue
-                    key = cl if self._title.get(cl) is not None else (cl.rstrip("s") if self._title.get(cl.rstrip("s")) is not None else None)
-                    if key is None:
-                        continue
-                    t2 = str(self.index.titles[self._title[key]])
-                    if t2.lower() != key and t2.lower().replace("-", " ") != key:
-                        continue                                  # 'coins' → 'COinS': the title must be the word itself
-                    if re.search(r"\(disambiguation\)|^list of ", t2.lower()):
-                        continue
-                    if kinds.get(cl) == "concept" and (re.search(r"\b(?:of|in)\b", title.lower()) or cl in title.lower()):
-                        continue                                  # 'Economy of Economy of New York' / 'Nation of …': no concept links off a topic article
-                    seen.add(cl)
-                    ranked.append((prom(t2), t2, kinds.get(cl, "entity")))
-                ranked.sort(key=lambda x: -x[0])
-                out_br = [[title, t2, kind] for _, t2, kind in ranked[:branches] if _ > 0 or len(ranked) <= branches]
-                # links you marked × stay visible, struck through, so a penalty is a judgement you can see and undo
-                for cl in dict.fromkeys(hidden_cands):
-                    key = cl if self._title.get(cl) is not None else cl.rstrip("s")
-                    if self._title.get(key) is not None:
-                        out_br.append([title, str(self.index.titles[self._title[key]]), "hidden"])
-        except Exception:
-            pass
-        return {"spine": spine, "branches": out_br}
-
-    @staticmethod
-    def render_path(path):
-        if not path or not path.get("spine"):
-            return ""
-        s = " → ".join(path["spine"])
-        if path.get("branches"):
-            s += " | " + ", ".join(f"{br[0]} → {br[1]}" for br in path["branches"])
-        return s
-
-    def key_facts(self, title, max_items=6):
-        """Three or four facts from the article's own passages (all shards): what it is, class, founded/role, numbers."""
-        try:
-            from .synth import Synthesizer
-            from .facts import extract, merge, verb_class, LABEL
-            syn = Synthesizer(self.index, self.system, k_articles=1, per_article_words=160, title_map=self._title)
-            pas = [p for p in syn.passages(title, title) if str(p.get("title", "")) == title][:12]
-            facts = []
-            for p in pas:
-                facts += extract(p["text"], title, title)
-            base = title.lower().split(" (")[0]
-            allg = merge(facts)
-            groups = [g for g in allg if g.facts and g.facts[0].subject.lower().strip() in (title.lower(), base)]
-            others = [g for g in allg if g.relation in ("founded", "role") and g.facts and g.facts[0].subject.lower().strip() not in (title.lower(), base)
-                      and base in g.obj.lower()]
-            order = {"is_a": 0, "class": 1, "role": 2, "founded": 3, "alias": 4, "treats": 5, "affects": 6, "number": 7, "causes": 8}
-            groups.sort(key=lambda g: (order.get(g.relation, 9), -g.support))
-            parts, seen = [], set()
-            for g in others[:2]:
-                f = g.facts[0]
-                yr = re.search(r"\b(?:19|20)\d{2}\b", f.sentence)
-                txt = f"{f.value if g.relation == 'founded' else 'led'} by {f.subject}" + (f" ({yr.group(0)})" if yr else "")
-                seen.add(txt); parts.append(txt)
-            # verb records from the lead: "developed theory of relativity", "received Nobel Prize"
-            try:
-                for p in pas[:2]:
-                    recs, _ = syn.records(p)
-                    for a, v, o, st, sent in recs:
-                        if base in str(a).lower() or str(a).lower() in base or (len(base.split()) > 1 and str(a).lower() == base.split()[-1]):
-                            if v.lower() in ("be", "have", "report", "employ", "include", "use", "make", "say", "call", "see", "take", "give", "get") or st == "negated":
-                                continue
-                            from .reader import past
-                            txt = f"{past(v)} {o}"
-                            if txt not in seen:
-                                seen.add(txt); parts.append(txt)
-                        if len(parts) >= 3:
-                            break
-            except Exception:
-                pass
-            for g in groups:
-                if g.relation == "number":
-                    vals = g.values
-                    if not vals:
-                        continue
-                    txt = f"{g.obj} {vals[0][0]}"
-                elif g.relation.endswith("affects"):
-                    txt = f"{verb_class(g.facts[0].value)} {g.obj}"
-                elif g.relation == "founded":
-                    txt = f"{g.facts[0].value} {g.written}"
-                else:
-                    txt = f"{LABEL.get(g.relation, g.relation)} {g.written if g.relation in ('is_a', 'class', 'alias', 'role') else g.obj}"
-                if txt in seen:
-                    continue
-                seen.add(txt); parts.append(txt)
-                if len(parts) >= max_items:
-                    break
-            return "; ".join(parts)
-        except Exception:
-            return ""
-
     @staticmethod
     def _plain(u, p, ev, verdict):
         from .facts import SENT as _SENT
@@ -1921,7 +1643,7 @@ class Chat:
         if attr:
             # the sentence that states the attribute (with a number, or a length unit for distances), not the lead
             from .questions import NUMBER, _has
-            pat = re.compile(r"\d[\d,.]*\s*(?:km|kilomet|mi\b|miles?)", re.I) if u.type == "distance" else (re.compile(".") if u.type == "aspect" else NUMBER)
+            pat = re.compile(r"\d[\d,.]*\s*(?:km|kilomet|mi\b|miles?)", re.I) if u.type == "distance" else (NUMBER if u.type == "quantity" else re.compile("."))                # a capital or a founder is a name, not a number
             cues = (attr,) if attr != "used" else ("used", "treat", "treatment", "indicated", "prescribed")
             for x in sents:
                 if (u.type == "distance" or any(_has(re.findall(r"[a-z0-9]+", x.lower()), c) for c in cues)) and pat.search(x):

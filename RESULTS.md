@@ -1937,3 +1937,12 @@ The answer stands in one of the ten passages for 48.3%: the choice among them is
 Counting less what patients say makes predictions worse (better in 0 of 25 and 2 of 25 trials). Weights by measured importance in the simple model plus unusual
 indicators bring +0.007 to +0.009 AUC (30 and 29 of 40 fresh trials). Details and limits: docs/JUDGE.md. Weighed choice of the answer: 27.6% instead of 25.6% on
 practice questions (docs/PICKER.md); exam still open.
+
+
+## Window cleared out (2 January 2027)
+
+Every function was tried on the laptop. Removed: "synthesize across articles" (crashed every time since 28 December), charts of numbers found in articles (142 seconds, and the
+write-down of Nvidia shown as its revenue), indicator sheet, "look inside a text", the writer model, nine switches and sliders of the side panel, paths, evidence, "read as" and "go deeper"
+under each answer, the tuning of collections (tier, weight, chunk), five of seven collector buttons, and 9 addresses of the server. Left: Chat, Summarize, Data, Relations, Predict, Library, System.
+Found on the way: each chat answer loaded the whole collector list for a small dropdown (20-30 seconds); the list itself read every article file and compared lists in squares. Both are gone.
+"Capital of Japan" was answered with a wrong sentence because the rule accepted only sentences with a number.

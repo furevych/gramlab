@@ -291,7 +291,7 @@ class Synthesizer:
     # ------------------------------------------------------------------ rendering
     @staticmethod
     def sentence(s: Statement) -> str:
-        from .reader import past
+        from .words import past
         show = lambda c: max(s.shown.get(c, {c: 1}).items(), key=lambda x: x[1])[0]
         subj = show(s.subject); subj = subj[:1].upper() + subj[1:]
         verb = past(s.action) if s.status != "negated" else "did not " + s.action

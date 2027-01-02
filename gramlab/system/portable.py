@@ -129,11 +129,11 @@ FASTER: copy this whole folder to the other computer's disk and start it there.
 NEEDS: Windows 10 or 11, 64-bit, {ram}. No installation, no internet.
 
 GOOD TO KNOW
-- Collectors and training are switched OFF in this copy. Switch them on in the Collect and Training tabs if you want.
+- Collectors and training are switched OFF in this copy. Switch them on in the Library and System tabs if you want.
 - What you change here stays here. It is not sent back to the first computer.
 - The copy holds your notes, taught facts and chat feedback, and the drive is not encrypted. Keep it safe.
 - Refreshing replaces the data in this copy, including anything you added here.
-- To refresh this copy: on the first computer open gramlab, Collect tab, "Copy to USB".
+- To refresh this copy: on the first computer open gramlab, System tab, "Copy to USB".
 
 Copy made: {when}   Version: {rev}
 """

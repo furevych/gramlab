@@ -167,8 +167,8 @@ def respond(chat, text):
         return _mk(CAN, "about")
     if _WRONG.match(q):
         if last.get("question"):
-            return _mk(f"Noted — I marked my answer to “{last['question']}” as wrong. Do you know the right answer? Use “teach a fact” "
-                       "under that answer with a link, or name the article I should have read.", "complaint")
+            return _mk(f"Noted — I marked my answer to “{last['question']}” as wrong. Do you know the right answer? Open “correct it” "
+                       "under that answer and write it with a link, or name the article I should have read.", "complaint")
         return _mk("Which answer was wrong? Press 👎 under it, or tell me what it should have been.", "complaint")
     if _THANKS.match(q):
         return _mk("You're welcome. If an answer was right, 👍 helps me remember it.", "thanks")

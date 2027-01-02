@@ -150,60 +150,6 @@ def table(rows):
     return "\n".join(lines)
 
 
-def profile(chat, subject: str, peers=None, max_metrics: int = 12):
-    """An indicator sheet in the manner of a regional-economy chart pack: a one-paragraph overview from the subject's
-    article, a table of latest values (subject vs peers, same metrics), small trend charts per metric, and the sources
-    with their tiers. All from stored sentences; nothing estimated."""
-    from ..retrieval import clean_title
-    peers = [p.strip() for p in (peers or []) if p.strip()]
-    names = [subject] + peers
-    rows = collect(chat, names)
-    out = {"subject": subject, "peers": peers, "overview": "", "latest": [], "trends": [], "table": [], "sources": []}
-    hit = None
-    try:
-        hit = chat.route(subject)[1]
-    except Exception:
-        pass
-    if hit:
-        from .facts import first_sentence
-        from ..retrieval import section_base
-        out["overview"] = first_sentence(hit["text"])
-        out["title"] = section_base(str(hit.get("title", "")))
-    by = {}
-    for r in rows:
-        by.setdefault((r["subject"], r["metric"], r["unit"]), []).append(r)
-    subj_keys = [k for k in by if k[0].lower() == (out.get("title") and clean_title(out["title"]).lower() or subject.lower()) or k[0].lower() == subject.lower()]
-    # metrics ordered by number of points, then latest date
-    subj_keys.sort(key=lambda k: (-len(by[k]), "".join(chr(255 - ord(c)) for c in max(r["sort"] for r in by[k]))))
-    for k in subj_keys[:max_metrics]:
-        pts = sorted(by[k], key=lambda r: r["sort"])
-        last, prev = pts[-1], (pts[-2] if len(pts) > 1 else None)
-        change = None
-        if prev and prev["value"]:
-            change = (last["value"] / prev["value"] - 1) * 100
-        out["latest"].append({"metric": k[1], "unit": k[2], "value": last["value"], "text": last["text"], "date": last["date"], "source": last["source"], "tier": last["tier"],
-                              "prev_text": prev["text"] if prev else "", "prev_date": prev["date"] if prev else "", "change_pct": round(change, 1) if change is not None else None, "points": len(pts)})
-        if len(pts) >= 2:
-            out["trends"].append({"metric": k[1], "unit": k[2], "points": [{"date": r["date"], "sort": r["sort"], "value": r["value"], "text": r["text"], "source": r["source"], "tier": r["tier"]} for r in pts]})
-    # comparison table: latest value of each of the subject's metrics for every name that has it
-    for k in subj_keys[:max_metrics]:
-        row = {"metric": k[1], "unit": k[2], "values": {}}
-        for name in names:
-            cands = [kk for kk in by if kk[1] == k[1] and (kk[0].lower() == name.lower() or (name == subject and kk in subj_keys))]
-            if cands:
-                pts = sorted(by[cands[0]], key=lambda r: r["sort"])
-                row["values"][name] = {"text": pts[-1]["text"], "date": pts[-1]["date"]}
-        if len(row["values"]) > 1 or not peers:
-            out["table"].append(row)
-    seen = {}
-    for r in rows:
-        if r["subject"].lower() in {n.lower() for n in names}:
-            seen.setdefault(r["source"], r["tier"])
-    out["sources"] = [{"source": s, "tier": t} for s, t in seen.items()]
-    out["n_rows"] = len(rows)
-    return out
-
-
 def collect_query(chat, subject: str, metric: str, k: int = 60, years: int = 0):
     """Dated numbers about <subject> <metric> from ANY passage in the index (not only the subject's own article):
     retrieve, keep sentences that name the subject (or come from an article titled with it), mention the metric and

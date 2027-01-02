@@ -111,30 +111,6 @@ def status_payload():
             "writer": STATE["writer_name"], "torch": _has("torch"), "span_reader": getattr(chat, "span_reader", None) is not None, "live": (lambda l: l.status() if l else None)(getattr(chat, "live", None)), "components": comps, "opts": chat.opts}
 
 
-def analyze_payload(text, only, upto):
-    chat, system = ensure_loaded()
-    if system is None:
-        return {"error": "no models"}
-    t = time.time()
-    doc = system.run(text, "ui", upto=upto or None, only=only)
-    an = doc.layers.get("analysis")
-    out = {"seconds": round(time.time() - t, 2), "trace": doc.trace,
-           "sentences": [s.text() for s in doc.layers.get("sentences", [])][:60] if "sentences" in doc.layers else None,
-           "tags": [[(w, t_) for w, t_ in zip(s.forms, s.upos)] for s in doc.layers.get("sentences", [])][:8] if "sentences" in doc.layers else None,
-           "entities": None, "records": None, "about": None, "skeleton": None, "direction": None, "prose": doc.layers.get("prose")}
-    if an is not None:
-        lab = an.reg.label
-        out["entities"] = [{"id": e, "label": lab[e], "kind": an.reg.kind.get(e, "")} for e in list(lab)[:60]]
-        out["records"] = [{"actor": lab[a], "action": v, "patient": lab[p], "status": st, "sentence": si} for a, v, p, st, si in an.records][:200]
-    if "about" in doc.layers:
-        out["about"] = [{"entity": a[0], "kind": a[1], "score": round(float(a[2]), 2)} for a in doc.layers["about"][:10]]
-    if "skeleton" in doc.layers:
-        out["skeleton"] = doc.layers["skeleton"]
-    if "direction" in doc.layers:
-        out["direction"] = doc.layers["direction"]
-    return out
-
-
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -155,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0)); body = json.loads(self.rfile.read(n) or b"{}")
         try:
             if self.path == "/api/ask":
-                chat, _ = ensure_loaded(body.get("writer_model") if body.get("writer") else None)
+                chat, _ = ensure_loaded()
                 t = time.time(); STATE["last_user"] = t
                 before = dict(getattr(chat, "turn", None) or {})
                 STATE["asking"] = STATE.get("asking", 0) + 1          # the exam waits as long as somebody waits for an answer, and two minutes more
@@ -170,61 +146,8 @@ class Handler(BaseHTTPRequestHandler):
                     from . import learn                      # "that is wrong" typed in the chat is a 👎 on the previous answer
                     learn.log(data_dir(), {"kind": "down", "question": before["question"], "title": before.get("title", ""), "why": "said in chat"})
                 return self._send(200, {"text": a.text, "kind": a.kind, "qtype": a.qtype, "title": a.title, "why": a.why,
-                                        "evidence": a.evidence, "direction": a.direction, "path": getattr(a, "path", {}), "actions": getattr(a, "actions", []), "parse": getattr(chat, "last_parse", {}), "trace": getattr(chat, "last_trace", []),
+                                        
                                         "seconds": round(time.time() - t, 2)})
-            if self.path == "/api/analyze":
-                with STATE["ask_lock"]:
-                    return self._send(200, analyze_payload(body.get("text", ""), body.get("components"), body.get("upto")))
-            if self.path == "/api/debug":
-                # routing internals for one question: parse, bio scores, by_name pool — for diagnosing a wrong article
-                from .questions import understand, bio_score
-                chat, _ = ensure_loaded(None)
-                u = understand(body.get("question", ""))
-                out = {"parse": {"type": u.type, "subject": u.subject, "patient": u.patient, "extra": u.extra}}
-                if body.get("text"):
-                    out["bio_score"] = bio_score(body["text"])
-                if u.subject:
-                    with STATE["ask_lock"]:
-                        pool = chat.by_name(u.subject, limit=int(body.get("limit", 10)))
-                    out["by_name"] = [{"title": p["title"], "bio": bio_score(p["text"]), "head": p["text"][:160]} for p in pool]
-                    with STATE["ask_lock"]:
-                        acr = chat.by_acronym(u.subject, all_hits=True) if len(u.subject.strip()) <= 6 else []
-                        out["by_acronym"] = [str(p["title"]) for p in (acr or [])]
-                        try:
-                            out["search_top"] = [(round(float(sc), 2), str(chat.index.titles[j])) for sc, j in list(chat.bm25.search(u.subject.lower().strip(), k=15))]
-                        except Exception as e:
-                            out["search_top"] = repr(e)
-                        probe = {}
-                        for t in (out["by_acronym"][:3] + [str(p["title"]) for p in pool[:2]]):
-                            try:
-                                tm = chat.bm25.title_matches(t) if hasattr(chat.bm25, "title_matches") else []
-                                probe[t] = {"title_matches": len(tm), "first_titles": [str(chat.index.titles[i]) for i in list(tm)[:3]], "article_passages": len(chat.article_passages(t, limit=50))}
-                            except Exception as e:
-                                probe[t] = {"error": repr(e)}
-                        out["probe"] = probe
-                if u.subject:
-                    with STATE["ask_lock"]:
-                        key = u.subject.lower().strip()
-                        i = chat._title.get(key)
-                        try:
-                            out["title_map"] = {"key": key, "index": i, "title_at_index": (str(chat.index.titles[i]) if i is not None else None),
-                                                "passage_title": (str(chat.index.passage(i).get("title")) if i is not None else None),
-                                                "shards": [(n, off, len(ix)) for (n, ix, w), off in zip(chat.index.shards, chat.index.offsets)] if hasattr(chat.index, "shards") else "single",
-                                                "by_title": (lambda p: p and str(p.get("title")))(chat.by_title(u.subject))}
-                        except Exception as e:
-                            out["title_map"] = {"error": repr(e)}
-                if u.type == "compare":
-                    with STATE["ask_lock"]:
-                        out["pools"] = {side: [(str(p["title"]), how) for p, how in chat._sense_pool(side)] for side in (u.subject, u.patient)}
-                        if (u.extra or {}).get("context"):
-                            try:
-                                dbg = []
-                                hit, why = chat.by_context(u.subject, u.extra["context"], debug=dbg)
-                                out["by_context"] = {"title": hit and str(hit["title"]), "why": why, "scored": dbg}
-                            except Exception as e:
-                                out["by_context"] = {"error": repr(e)}
-                    out["exact_title"] = chat._title.get(u.subject.lower().strip())
-                return self._send(200, out)
             if self.path == "/api/board":
                 if not STATE.get("gate"):
                     return self._send(200, {"error": "still loading"})
@@ -310,28 +233,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, rr.overview(d))
                 except ValueError as e:
                     return self._send(200, {"error": str(e)})
-            if self.path == "/api/scan":
-                from .scan import run as scan_run, fmt as scan_fmt, QUERIES, run_finance, fmt_finance
-                chat, _ = ensure_loaded(None)
-                if body.get("set") == "finance":
-                    with STATE["ask_lock"]:
-                        card = run_finance(chat, log_path=os.path.join(str(STATE.get("data_dir") or os.path.expanduser("~/gramlab-data")), "scan_log.jsonl"))
-                    card["text"] = fmt_finance(card)
-                    return self._send(200, card)
-                with STATE["ask_lock"]:
-                    card = scan_run(chat, queries=body.get("queries") or QUERIES, synth=not body.get("no_synth"),
-                                    log_path=os.path.join(str(STATE.get("data_dir") or os.path.expanduser("~/gramlab-data")), "scan_log.jsonl"))
-                card["text"] = scan_fmt(card)
-                return self._send(200, card)
-            if self.path == "/api/inspect":
-                from .frames import inspect, FRAMES
-                chat, _ = ensure_loaded(None)
-                fr = body.get("frame", "asset")
-                if fr not in FRAMES:
-                    return self._send(400, {"error": f"unknown frame {fr}; one of {sorted(FRAMES)}"})
-                with STATE["ask_lock"]:
-                    d = inspect(chat, fr, body.get("subject", ""))
-                return self._send(200, {"text": d.render(), "slots": {k: [list(x) for x in v] for k, v in d.slots.items()}, "missing": d.missing, "read": d.read})
             if self.path == "/api/teach_batch":
                 # teacher loop: [{question, type?, subject?, attribute?, expected_title?}] → how each was read and routed,
                 # confidence, and whether a given label was accepted (verified against the index) into the bank
@@ -394,7 +295,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"backups": bk.listing(d)})
             if self.path == "/api/portable":
                 from . import portable as pt
-                from .scan import _rev
+                from .version import rev as _rev
                 if body.get("action") == "start":
                     try:
                         pt.start(data_dir(), str(body.get("to", "")), STATE["runner"].lock if STATE.get("runner") else STATE["lock"], _rev(), verify=bool(body.get("verify")))
@@ -465,23 +366,6 @@ class Handler(BaseHTTPRequestHandler):
                     pr.state["vocab"] = {}; pr.state["negative"] = {}; pr.state.pop("pending", None); pr.state["learn_pages"] = 0
                     pr.log("learned terms reset"); pr.save()
                 return self._send(200, {"status": pr.status()})
-            if self.path == "/api/summarize":
-                # traceable extract: the most important sentences of the subject's article(s), question-aware
-                from .summarizer import default_scorer, render as srender
-                from .synth import Synthesizer
-                chat, _ = ensure_loaded(None)
-                q = (body.get("question") or "").strip(); subj = (body.get("subject") or "").strip()
-                with STATE["ask_lock"]:
-                    sc = getattr(chat, "summarizer", None) or default_scorer(getattr(chat, "models_dir", None)); chat.summarizer = sc
-                    syn = Synthesizer(chat.index, chat.system, title_map=chat._title, k_articles=8, per_article_words=100000)
-                    if subj and not q:
-                        q = f"tell me about {subj}"
-                    hit = chat.route(subj or q)[1] if (subj or q) else None
-                    name = str(hit.get("title", "")) if hit else subj
-                    from ..retrieval import section_base
-                    pas = syn.passages(q, section_base(name) if name else None)[:80]
-                    items = sc.summarize(q, [{"title": str(p.get("title", "")), "text": p["text"], "tier": chat.index.tier_of_title(str(p.get("title", ""))) if hasattr(chat.index, "tier_of_title") else 2} for p in pas], k=int(body.get("k", 6)))
-                return self._send(200, {"subject": name, "items": items, "text": srender(items, 4000), "scorer": "trained" if sc.idf else "prior", "read": len(pas)})
             if self.path == "/api/summarize_text":
                 # role-based extract of one pasted/uploaded text (claim + support + keywords), every score shown
                 from .summarizer import default_scorer, summarize_text
@@ -496,29 +380,6 @@ class Handler(BaseHTTPRequestHandler):
                 r["mode"] = "frames" if (mode == "frames" or (mode == "auto" and fr.get("frame"))) else ("extract" if mode == "extract" else "condensed")
                 r["summary"] = fr.get("frame") if r["mode"] == "frames" else (r["abstract"] if r["mode"] == "extract" else r["condensed"]["abstract"])
                 return self._send(200, r)
-            if self.path == "/api/fetch_debug":
-                from . import library as lib
-                return self._send(200, lib.fetch_debug((body.get("url") or "").strip()))
-            if self.path == "/api/profile":
-                # indicator sheet: overview, latest values vs peers, trend charts, sources
-                from . import series
-                chat, _ = ensure_loaded(None)
-                peers = body.get("peers") or []
-                if isinstance(peers, str):
-                    peers = [x for x in re.split(r"[,;\n]", peers) if x.strip()]
-                with STATE["ask_lock"]:
-                    prof = series.profile(chat, (body.get("subject") or "").strip(), peers)
-                return self._send(200, prof)
-            if self.path == "/api/series":
-                # dated numbers for charts: subjects (list or comma string), optional metric; rows from every shard
-                from . import series
-                chat, _ = ensure_loaded(None)
-                subs = body.get("subjects") or body.get("subject") or ""
-                if isinstance(subs, str):
-                    subs = [x for x in re.split(r"[,;\n]", subs) if x.strip()]
-                with STATE["ask_lock"]:
-                    rows = series.collect(chat, subs, body.get("metric", ""))
-                return self._send(200, {"rows": rows, "text": series.table(rows)})
             if self.path == "/api/add":
                 # your own material: paste text, or a Wikipedia title/URL; indexed into bm25_user and reloaded at once
                 from . import library as lib
@@ -618,26 +479,6 @@ class Handler(BaseHTTPRequestHandler):
                     if j.get("ok"):
                         remount("chat", data_dir() / "bm25_chat", 1.1, 3)
                     return self._send(200, j)
-                if kind == "parse":
-                    # "read it as": type / subject / attribute → a template in the user's question bank, if the subject
-                    # is something the index knows (exact title or a name match) — a mislabel cannot enter
-                    from .bank import get_bank, templatize
-                    t, sj, at = body.get("type", ""), (body.get("subject") or "").strip(), (body.get("attribute") or "").strip()
-                    if not t or not sj:
-                        return self._send(400, {"error": "need type and subject"})
-                    known = chat._title.get(sj.lower()) is not None or bool(chat.by_name(sj, limit=1)) if hasattr(chat, "by_name") else chat._title.get(sj.lower()) is not None
-                    if not known:
-                        return self._send(200, {"ok": False, "reason": f"'{sj}' is not an article or a name in this index — check the spelling"})
-                    tpl = templatize(q, sj)
-                    if "X" not in tpl.split() and "x" not in tpl.split():
-                        return self._send(200, {"ok": False, "reason": "the subject must appear in the question for a template to be made"})
-                    e = get_bank(d).add(tpl, t, at, note="chat")
-                    learn.log(d, {"kind": "parse", "question": q, "type": t, "subject": sj, "attribute": at, "template": tpl})
-                    return self._send(200, {"ok": True, "template": e["template"], "bank": get_bank(d).stats()})
-                if kind in ("path_down", "path_up"):
-                    learn.log(d, {"kind": kind, "question": q, "from": body.get("from", ""), "to": body.get("to", "")})
-                    n = chat.memory.mark_edge(body.get("from", ""), body.get("to", ""), kind == "path_up") if getattr(chat, "memory", None) else 0
-                    return self._send(200, {"logged": True, "bad_edges": n})
                 if kind == "list":
                     qm = getattr(chat, "memory", None)
                     return self._send(200, {"facts": learn.read_facts(d), "queries": qm.data["queries"] if qm else {}, "subjects": qm.data["subjects"] if qm else {}, "bad_edges": qm.data.get("bad_edges", []) if qm else [], "feedback": learn.read_log(d, 30)})
@@ -654,9 +495,6 @@ class Handler(BaseHTTPRequestHandler):
                 info = lib.forget(data_dir(), body.get("title", ""))
                 remount("user", data_dir() / "bm25_user", 1.3, 1)
                 return self._send(200, info)
-            if self.path == "/api/writer":
-                ensure_loaded(body.get("model"))
-                return self._send(200, {"writer": STATE["writer_name"]})
         except Exception as e:
             import traceback
             tb = traceback.format_exc().strip().splitlines()
@@ -667,8 +505,8 @@ class Handler(BaseHTTPRequestHandler):
 PAGE = r"""<!doctype html><html><head><meta charset="utf-8"><title>gramlab</title>
 <style>
 :root{--bg:#0f1115;--panel:#171a21;--line:#262b36;--fg:#e6e8ee;--mut:#8a93a6;--acc:#5aa9ff;--ok:#4cc38a;--warn:#f5a524;--bad:#ef6b6b}
-*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);display:grid;grid-template-columns:300px 1fr;height:100vh}
-aside{background:var(--panel);border-right:1px solid var(--line);padding:16px;overflow:auto}main{display:flex;flex-direction:column;overflow:hidden}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg);height:100vh}
+main{display:flex;flex-direction:column;overflow:hidden;height:100vh}
 h1{font-size:16px;margin:0 0 12px}h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mut);margin:18px 0 8px}
 label.row{display:flex;align-items:center;gap:8px;padding:4px 0;cursor:pointer}label.row small{color:var(--mut);margin-left:auto}
 input[type=range]{width:100%}input[type=text],textarea,select{width:100%;background:#0b0d12;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px}
@@ -677,54 +515,39 @@ nav{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:8px 16px}na
 section{display:none;flex:1;overflow:auto;padding:16px}section.on{display:flex;flex-direction:column}
 #log{flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding-bottom:12px}.msg{max-width:860px;padding:10px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line);white-space:pre-wrap}
 .msg.you{align-self:flex-end;background:#1d2a3d}.tag{font-size:11px;color:var(--mut);margin-bottom:4px}.tag b{color:var(--acc)}
-.ev{margin-top:8px;font-size:12px;color:var(--mut)}.ev span{display:inline-block;background:#0b0d12;border:1px solid var(--line);border-radius:4px;padding:1px 6px;margin:2px 4px 2px 0}
-.dir-supported{color:var(--ok)}.dir-reversed{color:var(--bad)}.dir-negated{color:var(--warn)}
+.dir-reversed{color:var(--bad)}
 .ask{display:flex;gap:8px;margin-top:8px}.ask input{flex:1}
 #chat .ask{max-width:860px;width:100%;margin:12px auto 28px;gap:10px}#chat .ask input{font-size:17px;padding:14px 18px;border-radius:12px;border:1px solid var(--acc);background:var(--panel)}#chat .ask button{font-size:15px;padding:0 22px;border-radius:12px}
-.path{word-break:break-word;line-height:1.9}.path .pill{cursor:pointer;margin:0 2px 0 6px}.path .pu{font-size:10px;padding:0 5px;margin-right:4px;background:transparent;color:var(--mut);border:1px solid var(--line)}.path .pd{font-size:10px;padding:0 5px;margin-right:4px;background:transparent;color:var(--mut);border:1px solid var(--line)}.acts button{font-size:12px;margin:2px 4px 2px 0}.rd select,.rd input{font-size:12px;margin:0 3px}.rd button{font-size:12px}
+.fb{margin-top:8px;font-size:12px}.fb summary{cursor:pointer;color:var(--mut)}#sys{margin-left:auto;align-self:center;font-size:12px}#library>*,#system>*,#data>*{flex:none}
 table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top}th{color:var(--mut);font-weight:500}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}.card h3{margin:0 0 8px;font-size:13px}
 .pill{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;background:#0b0d12;border:1px solid var(--line);margin:1px}.pill.on{border-color:var(--ok);color:var(--ok)}.pill.off{color:var(--mut)}
 .mut{color:var(--mut)}code{background:#0b0d12;padding:1px 4px;border-radius:4px}
 .fb button{margin-right:4px}.fb input{margin:0 4px;font-size:12px}
 </style></head><body>
-<aside>
- <h1>gramlab <span class="mut" style="font-weight:400">· local</span></h1>
- <div id="sys" class="mut" style="font-size:12px"></div>
- <h2>Chat functions</h2>
- <label class="row"><input type="checkbox" id="o_synth"> synthesize across articles <small>records counted over many articles</small></label>
- <label class="row"><input type="checkbox" id="o_live" checked> read Wikipedia online <small>whole articles; sends the question's words to Wikipedia, never questions about yourself</small></label>
- <label class="row"><input type="checkbox" id="o_exact" checked> exact solvers <small>math · units · dates · WordNet</small></label>
- <label class="row"><input type="checkbox" id="o_evid" checked> evidence + direction <small>records · reversal</small></label>
- <details id="adv"><summary class="mut" style="cursor:pointer;margin:8px 0 4px">Advanced</summary>
- <label class="row"><input type="checkbox" id="o_title" checked> exact title first <small>what is X → article X</small></label>
- <label class="row"><input type="checkbox" id="o_shape" checked> answer-shape check <small>pick a passage that can answer</small></label>
- <label class="row" id="row_writer" style="display:none"><input type="checkbox" id="o_writer"> writer (prose) <small>rewrites the passage with a small LM</small></label>
- <input type="text" id="o_wmodel" value="Qwen/Qwen2.5-0.5B-Instruct" placeholder="HF model id" style="display:none;margin:4px 0 8px;font-size:12px">
- <label class="row">passages searched <small id="v_cand">6</small></label><input type="range" id="o_cand" min="1" max="20" value="6">
- <div class="mut" style="font-size:11px;margin:-2px 0 6px">how many passages are read before one is chosen; more = slower, catches rarer phrasing</div>
- <label class="row">quoted words <small id="v_words">90</small></label><input type="range" id="o_words" min="30" max="300" step="10" value="90">
- <div class="mut" style="font-size:11px;margin:-2px 0 6px">length of the passage quoted in a passage answer</div>
- <label class="row">Analyze-text depth <select id="o_upto" style="margin-left:6px"><option value="">whole board</option><option value="front_end">front end only</option><option value="linker">up to linker</option><option value="entities">up to entities</option><option value="context">up to context</option><option value="skeleton">up to skeleton</option><option value="direction">up to direction</option></select></label>
- <div class="mut" style="font-size:11px;margin:-2px 0 6px">applies to "Look inside a text" only</div>
- <div class="mut" style="margin:8px 0 4px">Language parts</div><div id="comps"></div>
- </details>
-</aside>
 <main>
- <nav><button class="on" data-t="chat">Chat</button><button data-t="data">Data</button><button data-t="relate">Relations</button><button data-t="predict">Predict</button><button data-t="library">Library</button><button data-t="analyze">Summarize</button><button data-t="projects">Collect</button><button data-t="gym">Training</button></nav>
+ <nav><button class="on" data-t="chat">Chat</button><button data-t="analyze">Summarize</button><button data-t="data">Data</button><button data-t="relate">Relations</button><button data-t="predict">Predict</button><button data-t="library">Library</button><button data-t="system">System</button><span id="sys" class="mut" role="status"></span></nav>
  <section id="chat" class="on">
   <div id="log"></div>
-  <div class="ask"><input type="text" id="q" placeholder="ask: what is gravity · who discovered penicillin · did Fleming discover penicillin · 15% of 80 · 100 km/h in mph"><button id="send">Ask</button></div>
+  <div class="ask"><input type="text" id="q" placeholder="Ask a question" aria-label="question"><button id="send">Ask</button></div>
+  <label class="mut" style="display:block;text-align:center;margin:-18px 0 14px;font-size:12px"><input type="checkbox" id="o_live" checked> also read Wikipedia online (sends the words of the question, never questions about yourself)</label>
  </section>
- <section id="gym">
+ <section id="system">
   <p class="mut">The system asks itself 10,000 real questions with known answers, grades each answer, and sorts the failures by cause. It pauses while you chat and continues after a restart. The held-out score is the honest one: those 400 questions are never learned from.</p>
   <div class="ask"><button id="gy_go">Start</button><button id="gy_stop">Stop</button><button id="gy_ref">Refresh</button><span id="gy_t" class="mut"></span></div>
   <details id="wb" open style="margin:10px 0"><summary><b>Work board</b> <span class="mut">what the tools leave for each other</span></summary><div id="wb_o" style="margin-top:6px"></div></details>
   <div id="gy_out"></div>
   <h3>Add your own questions</h3>
   <p class="mut">One per line: question | correct answer. They are asked first.</p>
-  <textarea id="gy_txt" rows="5" style="width:100%" placeholder="what is the normal resting heart rate for adults | 60 to 100"></textarea>
+  <textarea id="gy_txt" rows="3" style="width:100%" placeholder="what is the normal resting heart rate for adults | 60 to 100"></textarea>
   <div><button id="gy_add">Add</button> <span id="gy_at" class="mut"></span></div>
+  <h3 style="margin-top:22px">Backup</h3>
+  <p class="mut">Everything you and the collector added. Made by itself every 6 hours; the newest 12 are kept.</p>
+  <div><button id="bk_create">Back up now</button></div>
+  <div id="bk_list" class="mut" style="margin-top:6px"></div>
+  <h3 style="margin-top:22px">Copy to USB</h3>
+  <p class="mut">A complete copy with its own start file. It runs on another Windows computer with nothing installed. Run it again to refresh the copy.</p>
+  <div class="row"><input type="text" id="pt_to" value="D:\\" style="width:220px" aria-label="drive or folder"> <button id="pt_go">Copy to USB</button> <span id="pt_s" class="mut"></span></div>
  </section>
  <style>#relate>*{flex:none}#relate select{width:auto;max-width:340px}#relate .row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}#relate .row>span{padding-bottom:9px}#relate input[type=number]{background:#0b0c10;color:inherit;border:1px solid #2a2d38;border-radius:6px;padding:8px;font:inherit}#relate input[type=text]{width:360px;max-width:100%}#relate #rl_cf label{display:block;min-width:150px}#relate tr[data-i]:hover td{background:#171a22}</style>
  <section id="relate">
@@ -769,170 +592,67 @@ table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px
    <div><button id="ds_run">Run</button> <button id="ds_csv">Download CSV</button> <span id="ds_qt" class="mut"></span></div>
    <div id="ds_chart"></div><div id="ds_out" style="overflow:auto;max-height:460px;margin-top:8px"></div>
   </div>
-  <details id="art_numbers" style="margin-top:22px"><summary><b>Numbers found in articles</b></summary>
-  <p class="mut">Numbers over time, read from sentences in every mounted shard ("US CPI inflation was 3.4% in December 2023", "Nvidia reported revenue of US$60.9 billion in fiscal 2024"). One line per subject × metric; the table under the chart shows every point with its source and tier. Nothing is interpolated.</p>
-  <div class="ask"><input type="text" id="ch_subjects" placeholder="subjects, comma-separated: Nvidia, AMD, Intel  or  US CPI inflation"><input type="text" id="ch_metric" placeholder="metric (optional): revenue, net income, debt…" size="26"><button id="ch_go">Chart</button></div>
-  <div class="ask"><input type="text" id="pf_subject" placeholder="indicator sheet for: NVIDIA CORP  ·  Hong Kong  ·  United States"><input type="text" id="pf_peers" placeholder="compare with (optional): ADVANCED MICRO DEVICES INC, INTEL CORP" size="40"><button id="pf_go">Indicator sheet</button></div>
-  <div id="ch_out" class="mut"></div>
-  </details>
  </section>
  <section id="library">
-  <p class="mut">Add your own articles. They go into a personal shard searched beside Wikipedia and the domain shards — full text, no retraining. Fetch a Wikipedia article by title or URL, or paste any text.</p>
-  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title, or any URL (article, statistics page, PDF): fetched, cleaned, indexed with its source"><select id="lib_project" style="width:170px;flex:none"><option value="">no project</option></select><button id="lib_fetch">Fetch & add</button></div>
-  <input type="text" id="lib_title" placeholder="title for pasted text" style="width:100%;margin:6px 0">
-  <textarea id="lib_text" rows="8" style="width:100%" placeholder="paste text here"></textarea>
-  <div><button id="lib_add">Add pasted text</button></div>
-  <h2>In the library</h2><div id="lib_list" class="mut">…</div>
-  <h2>Learned from chat</h2><p class="mut">Facts you taught (gate: one sentence, subject named, relation or number with unit/year, supported by a passage or sourced or confirmed) live in the shard <code>bm25_chat</code>, tier 3, and show up in synthesis with their date. Corrections ("this one") are remembered per question; two questions agreeing make a subject rule.</p>
-  <div id="learned" class="mut">…</div>
-  <h2 style="margin-top:22px">Collections</h2>
-  <p class="mut">External data modules: a folder (flash drive, share, project) with documents — .txt/.md (one per file), .jsonl ({"title","text"}), .csv (title,text), .html — and an optional <code>module.json</code> with its options. Scan registers and indexes it into its own shard; switch modules on/off and set how they are read and trusted. The drive can be unplugged afterwards.</p>
-  <div class="ask"><input type="text" id="mod_path" placeholder="folder to scan, e.g. E:\research or C:\Users\me\papers"><button id="mod_scan">Scan & index</button></div>
-  <div class="ask"><input type="file" id="mod_file" accept=".zip,.jsonl" multiple><button id="mod_upload">Upload zip / jsonl</button><span id="mod_up_status" class="mut"></span></div>
-  <p class="mut">Upload: a zip with one or several module folders (each with its .jsonl and module.json, as the collector delivers them) or a single .jsonl. It is unpacked into the data folder, validated by scan, indexed and mounted at once — no restart.</p>
-<div id="mod_list" class="mut">…</div>
- </section>
- <section id="projects">
-  <p class="mut">A project is a topic the system collects on its own while switched on: seed phrases → Wikipedia search → each candidate page is read and judged against the project's vocabulary (seeds + the distinctive words of accepted pages; rejected pages count against) → accepted pages become a data module shard (tier 2 Wikipedia, 1 official statistics/government, 3 other) → the article's links and its references on allowed domains join the queue → the learned terms become new searches. One request per domain per 10 s, robots.txt honoured, only allowed domains. 👍/👎 on a page moves what it learns; right-click a path link to send it here as a seed.</p>
-  <div class="ask"><input type="text" id="pj_name" placeholder="project name, e.g. nyc-housing" size="18"><input type="text" id="pj_seeds" placeholder="seeds: new york real estate - nyc housing - inheritance tax rates 2026 - taxes new york"><button id="pj_create">Create / add seeds</button></div>
-  <div class="ask"><input type="text" id="pj_domains" placeholder="extra allowed domains (optional): nyc.gov tax.ny.gov furmancenter.org"><input type="number" id="pj_threshold" placeholder="threshold 0.18" step="0.01" style="width:110px"><input type="number" id="pj_delay" placeholder="delay s" style="width:80px"><input type="number" id="pj_max" placeholder="max pages" style="width:90px"></div>
-  <div class="ask"><input type="text" id="pj_exclude" placeholder="exclude — a page with any of these is dropped: school district, village, hamlet, strike, election"><input type="text" id="pj_must" placeholder="must mention one of: New York City, Manhattan, Brooklyn, Queens, Bronx, Staten Island"></div>
-  <div class="ask"><input type="text" id="pj_topic" placeholder="topic words a page TITLE may carry (besides the seeds' own): rent, landlord, tenant, property, zoning, mortgage, apartment, estate, levy"></div>
-  <div id="pj_list" class="mut">…</div>
-  <h3 style="margin-top:18px">Backups</h3>
-  <div class="mut" style="margin-bottom:6px">Snapshots of everything the system produces itself — collected pages, project state, what it learned from chat, the summarizer weights — in <code>gramlab-data\backups\</code>. One is taken automatically every 6 hours while the collector runs and at each start; the newest 12 are kept (a label containing <b>keep</b> is never pruned). Restore puts a snapshot back and rebuilds the module shards; the state before the restore is snapshotted first. The big downloaded indexes are not included — they come from Kaggle again.</div>
-  <div class="row"><input type="text" id="bk_label" placeholder="label (optional)" size="16"> <button id="bk_create">Back up now</button> <input type="text" id="bk_to" placeholder="copy newest to folder, e.g. D:\" size="22"> <button id="bk_copy">Copy</button></div>
-  <div id="bk_list" class="mut"></div>
-  <h3 style="margin-top:18px">Copy to USB</h3>
-  <p class="mut">A complete copy with its own start file. It runs on another Windows computer with nothing installed. Run it again to refresh the copy.</p>
-  <div class="row"><input type="text" id="pt_to" value="D:\\" size="22" aria-label="drive or folder"> <button id="pt_go">Copy to USB</button> <span id="pt_s" class="mut"></span></div>
+  <h3 style="margin-top:0">Add an article</h3>
+  <div class="ask"><input type="text" id="lib_wiki" placeholder="Wikipedia title, or the address of a page or PDF"><button id="lib_fetch">Add</button></div>
+  <details style="margin-top:8px"><summary class="mut">or paste a text</summary><input type="text" id="lib_title" placeholder="title" style="margin:6px 0"><textarea id="lib_text" rows="6" placeholder="text"></textarea><button id="lib_add">Add text</button></details>
+  <div id="lib_s" class="mut" style="margin-top:6px" role="status"></div>
+  <details style="margin-top:14px"><summary><b>My articles</b> <span id="lib_n" class="mut"></span></summary><div id="lib_list" class="mut" style="margin-top:6px"></div></details>
+  <details style="margin-top:14px"><summary><b>Learned from the chat</b></summary><div id="learned" class="mut" style="margin-top:6px"></div></details>
+  <h3 style="margin-top:22px">Topics collected by themselves</h3>
+  <p class="mut">A topic that is on looks for articles on Wikipedia and allowed sites, slowly and only where it is permitted.</p>
+  <div class="ask"><input type="text" id="pj_name" placeholder="topic name, e.g. nyc-housing" style="max-width:240px"><input type="text" id="pj_seeds" placeholder="what to look for, separated by commas"><button id="pj_create">Add topic</button></div>
+  <details><summary class="mut">Limits for this topic (optional)</summary>
+   <div class="ask"><input type="text" id="pj_must" placeholder="a page must mention one of: Brooklyn, Queens"><input type="text" id="pj_exclude" placeholder="skip pages with: strike, election"></div>
+   <div class="ask"><input type="text" id="pj_domains" placeholder="other allowed sites: nyc.gov"><input type="text" id="pj_max" placeholder="most pages: 400" style="max-width:160px"></div></details>
+  <div id="pj_list" class="mut" style="margin-top:8px">loading…</div>
+  <h3 style="margin-top:22px">Collections</h3>
+  <p class="mut">Ready-made sets of articles. Take the tick away and the chat no longer reads them.</p>
+  <div class="ask"><input type="file" id="mod_file" accept=".zip,.jsonl" multiple aria-label="collection file"><button id="mod_upload">Add a collection (zip or jsonl)</button><span id="mod_up_status" class="mut" style="align-self:center"></span></div>
+  <div id="mod_list" class="mut" style="margin-top:8px"></div>
  </section>
  <section id="analyze">
-  <div class="mut" style="margin-bottom:6px">Upload a .txt/.md or paste below. The extract is by role — <b>claim</b> (the most connected sentence with a claim cue), <b>support</b> (specific sentences that share its vocabulary) — and every pick shows its scores.</div>
-  <div class="row"><input type="file" id="sm_file" accept=".txt,.md,.text"> <label>mode <select id="sm_mode"><option value="auto" selected>auto (frames for essays)</option><option value="frames">argument frames</option><option value="condensed">condensed</option><option value="extract">extract only</option></select></label> <label>sentences <select id="sm_k"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>7</option></select></label> <button id="sm_run">Summarize</button> <span id="sm_t" class="mut"></span></div>
-  <textarea id="sm_txt" rows="7" placeholder="…or paste the text here"></textarea>
+  <p class="mut">Picks the most important sentences of a text. It copies them, it does not write new ones.</p>
+  <textarea id="sm_txt" rows="9" placeholder="paste a text"></textarea>
+  <div class="row" style="margin:8px 0"><input type="file" id="sm_file" accept=".txt,.md,.text" aria-label="text file"> <label>sentences <select id="sm_k" style="width:auto"><option>2</option><option selected>3</option><option>4</option><option>5</option><option>7</option></select></label> <button id="sm_run">Summarize</button> <span id="sm_t" class="mut"></span></div>
   <div id="sm_out"></div>
-  <details style="margin-top:22px"><summary><b>Look inside a text</b> <span class="mut">who did what to whom, entities, sentence structure</span></summary>
-  <textarea id="txt" rows="8" placeholder="paste a paragraph, an abstract, a chapter…"></textarea>
-  <div style="margin:8px 0"><button id="run">Analyze</button> <span id="an_t" class="mut"></span></div>
-  <div id="an_out" class="grid"></div>
-  </details>
  </section>
 </main>
 <script>
 const $=s=>document.querySelector(s);const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-let COMPS=[];
-function opts(){const comps=COMPS.filter(c=>$('#c_'+c.name).checked).map(c=>c.name);
- return {mode:$('#o_synth').checked?'synthesize':'passage',live:$('#o_live').checked,exact:$('#o_exact').checked,title_first:$('#o_title').checked,shape_check:$('#o_shape').checked,evidence:$('#o_evid').checked,writer:$('#o_writer').checked,
-  candidates:+$('#o_cand').value,max_words:+$('#o_words').value,components:comps.length===COMPS.length?null:comps}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,section').forEach(x=>x.classList.remove('on'));b.classList.add('on');$('#'+b.dataset.t).classList.add('on')});
 $('#sm_file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{$('#sm_txt').value=rd.result;$('#sm_t').textContent=f.name+' · '+rd.result.split(/\s+/).length+' words'};rd.readAsText(f);};
-$('#sm_run').onclick=async()=>{const t=$('#sm_txt').value.trim();if(!t)return;$('#sm_t').textContent='…';const r=await post('/api/summarize_text',{text:t,k:+$('#sm_k').value,mode:$('#sm_mode').value,title:($('#sm_file').files[0]||{}).name||''});$('#sm_t').textContent=`${r.genre} · ${r.sentences} sentences · ${r.scorer} scorer`;
- const c=r.condensed||{};const fr=r.frames||{};const summ=r.summary||c.abstract||r.abstract;$('#sm_out').innerHTML=`<div class="card"><div><b>Summary</b> <small class="mut">${esc(r.mode)} · ${Math.round(100*(summ||'').split(/\s+/).length/Math.max(1,t.split(/\s+/).length))}% of the text</small></div><div style="margin:6px 0">${esc(summ)}</div>`+(r.mode==='frames'?`<div class="mut" style="font-size:12px;margin-bottom:6px">${(fr.slots||[]).map(sl=>`<div><span class="tag">${esc(sl.role)}</span> ← ${esc((sl.from||[]).join(' | '))} <small>[${(sl.rules||[]).map(esc).join('; ')||'unchanged'}]</small></div>`).join('')}</div>`:'')+`
- <details><summary class="mut">how it was made: picked sentences and every rewrite rule</summary>`+(r.items||[]).map(it=>`<div><span class="tag">${esc(it.role)}</span> ${esc(it.sentence)} <small class="mut">[${esc(it.why)}]</small></div>`).join('')+`<div style="margin-top:6px">`+(c.edits||[]).map(e=>`<div class="mut">→ ${esc(e.to)} <small>[${(e.rules||[]).map(esc).join('; ')||'unchanged'}]</small></div>`).join('')+`</div></details>
- <div class="mut" style="margin-top:6px">keywords: ${(r.keywords||[]).map(esc).join(', ')}<br>${esc(r.why)}</div></div>`;};
-$('#o_cand').oninput=e=>$('#v_cand').textContent=e.target.value;$('#o_words').oninput=e=>$('#v_words').textContent=e.target.value;
-async function status(){const s=await (await fetch('/api/status')).json();COMPS=s.components;
- $('#sys').innerHTML=`data: <code>${esc(s.data_dir)}</code><br>models ${s.models?'✓':'✗'} · index ${s.index?'✓ '+s.index_size.toLocaleString()+' passages':'✗'} · WordNet ${s.wordnet?'✓':'✗'} · picker ${s.picker?'✓':'✗'} · writer ${s.writer?esc(s.writer):'off'}`;
- if(s.torch||s.writer){$('#row_writer').style.display='';$('#o_wmodel').style.display='';}
- $('#comps').innerHTML=s.components.map(c=>`<label class="row"><input type="checkbox" id="c_${c.name}" ${c.name==='writer'?'':'checked'}> ${c.name}<small title="${esc(c.benchmark)}">${esc(c.value??'')}</small></label>`).join('');}
+$('#sm_run').onclick=async()=>{const t=$('#sm_txt').value.trim();if(!t)return;$('#sm_t').textContent='…';const r=await post('/api/summarize_text',{text:t,k:+$('#sm_k').value,mode:'extract',title:($('#sm_file').files[0]||{}).name||''});$('#sm_t').textContent='';if(r.error){$('#sm_out').textContent=r.error;return}
+ $('#sm_out').innerHTML=`<div class="card" style="max-width:860px"><div>${esc(r.summary)}</div><div class="mut" style="margin-top:8px;font-size:12px">${Math.round(100*(r.summary||'').split(/\s+/).length/Math.max(1,t.split(/\s+/).length))}% of the text${(r.keywords||[]).length?' · '+r.keywords.map(esc).join(', '):''}</div></div>`};
+async function status(){try{const s=await (await fetch('/api/status')).json();$('#sys').textContent=s.index?`${s.index_size.toLocaleString()} passages${s.picker&&s.span_reader?'':' · answer reader missing'}`:'no articles found';$('#sys').title=s.data_dir}catch(e){$('#sys').textContent='starting…';setTimeout(status,5000)}}
 function add(cls,html){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#log').appendChild(d);$('#log').scrollTop=1e9;return d}
 async function post(u,b){return await (await fetch(u,{method:'POST',body:JSON.stringify(b||{})})).json()}
-async function modList(reg){try{const r=reg||await post('/api/modules',{action:'list'});const M=r.modules||{};const names=Object.keys(M);
- $('#mod_list').innerHTML=names.length?names.map(n=>{const m=M[n];return `<div style="margin:6px 0;padding:6px;border:1px solid #ccc"><b>${esc(n)}</b> <small>${m.documents||0} docs · ${m.passages||0} passages · built ${esc(m.built||'-')} · <code>${esc(m.path||'')}</code></small><br>
- <label><input type="checkbox" data-n="${esc(n)}" data-k="enabled" ${m.enabled!==false?'checked':''}> enabled</label>
- domain <select data-n="${esc(n)}" data-k="domain">${['general','medical','chemfood','finance','it'].map(x=>`<option ${m.domain===x?'selected':''}>${x}</option>`).join('')}</select>
- tier <select data-n="${esc(n)}" data-k="tier">${[1,2,3].map(x=>`<option ${String(m.tier)===String(x)?'selected':''}>${x}</option>`).join('')}</select>
- weight <input type="number" step="0.1" min="0.2" max="3" value="${m.weight||1.2}" data-n="${esc(n)}" data-k="weight" style="width:60px">
- chunk <input type="number" step="10" min="40" max="400" value="${m.chunk_words||100}" data-n="${esc(n)}" data-k="chunk_words" style="width:60px">
- <button data-b="${esc(n)}">rebuild</button> <button data-r="${esc(n)}">remove</button></div>`}).join(''):'no modules yet — scan a folder';
- $('#mod_list').querySelectorAll('[data-k]').forEach(el=>el.onchange=async()=>{const v=el.type==='checkbox'?el.checked:el.value;const rr=await post('/api/modules',{action:'set',name:el.dataset.n,[el.dataset.k]:v});if(rr.error)alert(rr.error);});
- $('#mod_list').querySelectorAll('[data-b]').forEach(b=>b.onclick=async()=>{b.textContent='building…';const rr=await post('/api/modules',{action:'build',name:b.dataset.b});if(rr.error)alert(rr.error);modList(rr);});
- $('#mod_list').querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{const rr=await post('/api/modules',{action:'remove',name:b.dataset.r});modList(rr);});
-}catch(e){$('#mod_list').textContent=String(e);}}
+async function modList(reg){try{const r=reg||await post('/api/modules',{action:'list'});const M=r.modules||{},N=Object.keys(M).sort();
+ $('#mod_list').innerHTML=N.map(n=>`<div style="margin:3px 0"><label><input type="checkbox" data-n="${esc(n)}" ${M[n].enabled!==false?'checked':''}> ${esc(n.replace(/-/g,' '))}</label> <span class="mut">${(M[n].documents||0).toLocaleString()} articles</span> <button class="ghost" style="padding:1px 8px;font-size:11px" data-r="${esc(n)}">remove</button></div>`).join('')||'none yet';
+ $('#mod_list').querySelectorAll('input').forEach(e=>e.onchange=async()=>{const q=await post('/api/modules',{action:'set',name:e.dataset.n,enabled:e.checked});if(q.error)alert(q.error)});
+ $('#mod_list').querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{if(confirm('Remove the collection '+b.dataset.r+'?'))modList(await post('/api/modules',{action:'remove',name:b.dataset.r}))});
+}catch(e){$('#mod_list').textContent=String(e)}}
 async function modUpload(){const files=[...$('#mod_file').files];if(!files.length)return;const st=$('#mod_up_status');
  for(const f of files){st.textContent='uploading '+f.name+'…';const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.onerror=rej;r.readAsDataURL(f);});
   const rr=await post('/api/modules',{action:'upload',filename:f.name,data_b64:b64});if(rr.error){alert(rr.error);st.textContent='failed: '+f.name;}else{st.textContent='mounted: '+(rr.found||[]).join(', ');modList(rr);}}}
-document.addEventListener('DOMContentLoaded',()=>{$('#mod_upload').onclick=modUpload;$('#mod_scan').onclick=async()=>{$('#mod_list').textContent='scanning and indexing…';const rr=await post('/api/modules',{action:'scan',path:$('#mod_path').value.trim()});if(rr.error)alert(rr.error);modList(rr);};modList();});
-async function libList(){try{const r=await post('/api/library',{});$('#lib_list').innerHTML=(r.documents||[]).map(d=>`<div>${esc(d.title)} <small>(${d.words} words · ${esc(d.added)} · ${esc(d.source||'pasted')})</small> <button data-f="${esc(d.title)}">remove</button></div>`).join('')||'nothing yet';
+$('#mod_upload').onclick=modUpload;
+async function libList(){try{const r=await post('/api/library',{});$('#lib_n').textContent=(r.documents||[]).length;$('#lib_list').innerHTML=(r.documents||[]).map(d=>`<div>${esc(d.title)} <small>(${d.words} words · ${esc(d.added)} · ${esc(d.source||'pasted')})</small> <button data-f="${esc(d.title)}">remove</button></div>`).join('')||'nothing yet';
  $('#lib_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/forget',{title:b.dataset.f});libList();});}catch(e){$('#lib_list').textContent=String(e);}}
-function drawSeries(rows){
- const groups={};rows.forEach(r=>{const k=r.subject+' — '+r.metric+(r.unit?' ('+r.unit+')':'');(groups[k]=groups[k]||[]).push(r);});
- const keys=Object.keys(groups);if(!keys.length)return '<div>no dated numbers found for that — the article has no sentences with a number, a unit and a date</div>';
- const byUnit={};keys.forEach(k=>{const u=groups[k][0].unit||'';(byUnit[u]=byUnit[u]||[]).push(k);});
- let h='';const colors=['#2563eb','#dc2626','#16a34a','#d97706','#7c3aed','#0891b2','#be185d','#4b5563'];
- Object.keys(byUnit).forEach(u=>{const ks=byUnit[u];const W=760,H=300,L=70,R=20,T=20,B=50;
-  const pts=ks.flatMap(k=>groups[k]);const xs=[...new Set(pts.map(p=>p.sort))].sort();const vals=pts.map(p=>p.value);
-  let lo=Math.min(...vals),hi=Math.max(...vals);if(lo>0&&lo<hi*0.5)lo=0;if(hi===lo){hi=lo+1;}
-  const X=i=>L+(xs.length===1?(W-L-R)/2:(W-L-R)*i/(xs.length-1)),Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
-  const fmt=v=>Math.abs(v)>=1e12?(v/1e12).toFixed(2)+'T':Math.abs(v)>=1e9?(v/1e9).toFixed(1)+'B':Math.abs(v)>=1e6?(v/1e6).toFixed(1)+'M':Math.abs(v)>=1e3?(v/1e3).toFixed(1)+'k':(+v.toFixed(2)).toString();
-  let svg=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px;background:#fff;border:1px solid #ddd">`;
-  for(let g=0;g<=4;g++){const v=lo+(hi-lo)*g/4,y=Y(v);svg+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#eee"/><text x="${L-6}" y="${y+4}" font-size="11" text-anchor="end" fill="#555">${fmt(v)}</text>`;}
-  xs.forEach((x,i)=>{if(xs.length<=14||i%Math.ceil(xs.length/14)===0)svg+=`<text x="${X(i)}" y="${H-B+16}" font-size="11" text-anchor="middle" fill="#555">${esc(x.replace('-00',''))}</text>`;});
-  ks.forEach((k,ki)=>{const c=colors[ki%colors.length];const g=groups[k].slice().sort((a,b)=>a.sort<b.sort?-1:1);
-   const d=g.map((p,i)=>(i?'L':'M')+X(xs.indexOf(p.sort))+' '+Y(p.value)).join(' ');
-   if(g.length>1)svg+=`<path d="${d}" fill="none" stroke="${c}" stroke-width="2"/>`;
-   g.forEach(p=>{svg+=`<circle cx="${X(xs.indexOf(p.sort))}" cy="${Y(p.value)}" r="${p.tier<=1?4:3}" fill="${c}"><title>${esc(k)}: ${esc(p.text)} (${esc(p.date)}) — ${esc(p.source)}, tier ${p.tier}</title></circle>`;});
-   svg+=`<rect x="${L+10+ki*180}" y="${H-18}" width="10" height="10" fill="${c}"/><text x="${L+24+ki*180}" y="${H-9}" font-size="11" fill="#333">${esc(k)}</text>`;});
-  svg+='</svg>';h+=`<div style="margin:8px 0"><div class="mut">unit: ${esc(u||'count')}</div>${svg}</div>`;});
- h+='<table style="font-size:12px;border-collapse:collapse"><tr><th>subject</th><th>metric</th><th>date</th><th>value</th><th>source</th><th>tier</th></tr>'+rows.map(r=>`<tr><td>${esc(r.subject)}</td><td>${esc(r.metric)}</td><td>${esc(r.date)}</td><td style="text-align:right">${esc(r.text)}</td><td title="${esc(r.sentence)}">${esc(r.source)}</td><td>${r.tier}</td></tr>`).join('')+'</table>';
- return h;}
-function fmtv(v){return Math.abs(v)>=1e12?(v/1e12).toFixed(2)+'T':Math.abs(v)>=1e9?(v/1e9).toFixed(1)+'B':Math.abs(v)>=1e6?(v/1e6).toFixed(1)+'M':Math.abs(v)>=1e3?(v/1e3).toFixed(1)+'k':(+v.toFixed(2)).toString();}
-function drawProfile(p){
- let h=`<div class="sheet"><h2 style="margin:4px 0">${esc(p.title||p.subject)} — indicator sheet</h2>`;
- if(p.overview)h+=`<p>${esc(p.overview)}</p>`;
- if(!p.latest.length)return h+`<p>no dated numbers stored for “${esc(p.subject)}” — add a data module or teach facts with sources</p></div>`;
- const names=[p.subject].concat(p.peers||[]);
- h+='<table><tr><th>indicator</th>'+names.map(n=>`<th>${esc(n)}</th>`).join('')+'<th>as of</th><th>source</th></tr>';
- p.table.forEach(r=>{h+=`<tr><td>${esc(r.metric)}${r.unit?' ('+esc(r.unit)+')':''}</td>`+names.map(n=>{const v=r.values[n];return `<td style="text-align:right">${v?esc(v.text):'—'}</td>`;}).join('')+`<td>${esc((r.values[p.subject]||{}).date||'')}</td><td></td></tr>`;});
- h+='</table>';
- h+='<table style="margin-top:8px"><tr><th>indicator</th><th>latest</th><th>previous</th><th>change</th><th>points</th><th>source · tier</th></tr>'+p.latest.map(l=>`<tr><td>${esc(l.metric)}</td><td style="text-align:right"><b>${esc(l.text)}</b> <small>${esc(l.date)}</small></td><td style="text-align:right">${esc(l.prev_text)} <small>${esc(l.prev_date)}</small></td><td style="text-align:right">${l.change_pct===null?'':(l.change_pct>0?'+':'')+l.change_pct+'%'}</td><td>${l.points}</td><td>${esc(l.source)} · ${l.tier}</td></tr>`).join('')+'</table>';
- if(p.trends.length){h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px;margin-top:10px">';
-  p.trends.forEach(t=>{const W=360,H=170,L=56,R=10,T=18,B=28;const xs=t.points.map(q=>q.sort);const vals=t.points.map(q=>q.value);let lo=Math.min(...vals),hi=Math.max(...vals);if(lo>0&&lo<hi*0.5)lo=0;if(hi===lo)hi=lo+1;
-   const X=i=>L+(xs.length===1?(W-L-R)/2:(W-L-R)*i/(xs.length-1)),Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
-   let svg=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;background:#fff;border:1px solid #ddd"><text x="${L}" y="12" font-size="12" font-weight="600" fill="#222">${esc(t.metric)}${t.unit?' ('+esc(t.unit)+')':''}</text>`;
-   for(let g=0;g<=2;g++){const v=lo+(hi-lo)*g/2,y=Y(v);svg+=`<line x1="${L}" x2="${W-R}" y1="${y}" y2="${y}" stroke="#eee"/><text x="${L-4}" y="${y+4}" font-size="10" text-anchor="end" fill="#555">${fmtv(v)}</text>`;}
-   svg+=`<path d="${t.points.map((q,i)=>(i?'L':'M')+X(i)+' '+Y(q.value)).join(' ')}" fill="none" stroke="#2563eb" stroke-width="2"/>`;
-   t.points.forEach((q,i)=>{svg+=`<circle cx="${X(i)}" cy="${Y(q.value)}" r="3" fill="#2563eb"><title>${esc(q.text)} (${esc(q.date)}) — ${esc(q.source)}, tier ${q.tier}</title></circle>`;});
-   svg+=`<text x="${L}" y="${H-10}" font-size="10" fill="#555">${esc(t.points[0].date)}</text><text x="${W-R}" y="${H-10}" font-size="10" text-anchor="end" fill="#555">${esc(t.points[t.points.length-1].date)}: ${esc(t.points[t.points.length-1].text)}</text></svg>`;
-   h+=`<div>${svg}</div>`;});h+='</div>';}
- h+=`<p class="mut" style="margin-top:8px">sources: ${p.sources.map(s=>esc(s.source)+' (tier '+s.tier+')').join('; ')} · ${p.n_rows} dated numbers read; nothing estimated or interpolated</p></div>`;
- return h;}
-async function profileSheet(){const s=$('#pf_subject').value.trim();if(!s)return;$('#ch_out').innerHTML='…';
- try{const r=await post('/api/profile',{subject:s,peers:$('#pf_peers').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawProfile(r);}catch(e){$('#ch_out').textContent=String(e);}}
-async function chart(){const subs=$('#ch_subjects').value.trim();if(!subs)return;$('#ch_out').innerHTML='…';
- try{const r=await post('/api/series',{subjects:subs,metric:$('#ch_metric').value.trim()});$('#ch_out').innerHTML=r.error?esc(r.error):drawSeries(r.rows||[]);}catch(e){$('#ch_out').textContent=String(e);}}
-async function bkList(){try{const r=await post('/api/backup',{action:'list'});const B=r.backups||[];$('#bk_list').innerHTML=B.length?B.map(b=>`<div style="margin:3px 0">${esc(b.name)} <small>· ${(b.zipped/1048576).toFixed(1)} MB · ${esc(b.when||b.mtime)} · ${Object.entries(b.projects||{}).map(([k,v])=>k+' '+v.accepted).join(', ')}</small> <button data-bk="${esc(b.name)}" class="bk_restore">restore</button></div>`).join(''):'<div>no snapshot yet</div>';
- document.querySelectorAll('.bk_restore').forEach(b=>b.onclick=async()=>{if(!confirm('Restore '+b.dataset.bk+'? The current state is snapshotted first.'))return;b.textContent='…';const r=await post('/api/backup',{action:'restore',name:b.dataset.bk});alert(r.error?('failed: '+r.error):('restored '+r.restored+' (previous state saved as '+r.before+')'));bkList();pjList();});}catch(e){$('#bk_list').textContent='backups: '+e;}}
-$('#bk_create').onclick=async()=>{$('#bk_create').textContent='…';const r=await post('/api/backup',{action:'create',label:$('#bk_label').value});$('#bk_create').textContent='Back up now';if(r.error)alert(r.error);bkList();};
-$('#bk_copy').onclick=async()=>{const r=await post('/api/backup',{action:'copy',to:$('#bk_to').value});alert(r.error?('failed: '+r.error):('copied '+r.copied+' → '+r.to));};
+async function bkList(){try{const r=await post('/api/backup',{action:'list'});const B=r.backups||[];$('#bk_list').innerHTML=B.length?B.slice(0,5).map(b=>`<div style="margin:3px 0">${esc((b.when||b.mtime).slice(0,16))} · ${(b.zipped/1048576).toFixed(0)} MB <button data-bk="${esc(b.name)}" class="bk_restore">restore</button></div>`).join(''):'<div>no snapshot yet</div>';
+ document.querySelectorAll('.bk_restore').forEach(b=>b.onclick=async()=>{if(!confirm('Restore '+b.dataset.bk+'? The current state is snapshotted first.'))return;b.textContent='…';const r=await post('/api/backup',{action:'restore',name:b.dataset.bk});alert(r.error?('failed: '+r.error):'Restored. The state before was saved too.');bkList();});}catch(e){$('#bk_list').textContent='backups: '+e;}}
+$('#bk_create').onclick=async()=>{$('#bk_create').textContent='…';const r=await post('/api/backup',{action:'create'});$('#bk_create').textContent='Back up now';if(r.error)alert(r.error);bkList()};
 let PTW=0;
 async function ptShow(r){r=r||await post('/api/portable');const gb=x=>((x||0)/1e9).toFixed(1);$('#pt_s').textContent=r.error||(r.state==='idle'?'':r.state==='running'?`${r.message} … ${r.total?`${gb(r.done)} of ${gb(r.total)} GB`:''}`:`${r.state}: ${r.message}${r.state==='done'?' → '+r.target:''}`);clearTimeout(PTW);if(r.state==='running')PTW=setTimeout(ptShow,3000)}
 $('#pt_go').onclick=async()=>ptShow(await post('/api/portable',{action:'start',to:$('#pt_to').value}));
-async function pjList(){ ptShow();bkList();try{const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){$('#pj_list').innerHTML='<div>no projects yet</div>';return;}
- $('#pj_list').innerHTML=P.map(p=>`<div class="pj" data-n="${esc(p.name)}" style="border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0">
-  <div><b>${esc(p.name)}</b> ${p.enabled?'<span class="pill on">running</span>':'<span class="pill off">off</span>'} · accepted ${p.accepted} · rejected ${p.rejected} · queue ${p.frontier} · last ${esc(p.last||'—')}
-   <button data-a="${p.enabled?'stop':'start'}">${p.enabled?'stop':'start'}</button> <button data-a="step">one step</button> <button data-a="build">rebuild shard</button> <button data-a="rejudge" title="re-score stored pages with the current gate; demote the ones that fail">re-judge</button> <button data-a="reset_learning">reset learned terms</button> <button data-a="sheet">indicator sheet</button></div>
-  <div class="mut">seeds: ${p.seeds.map(esc).join(' · ')}${(p.exclude||[]).length?' · exclude: '+p.exclude.map(esc).join(', '):''}${(p.must||[]).length?' · must mention: '+p.must.map(esc).join(', '):''}</div>
-  <div class="mut">learned terms: ${p.learned_terms.map(t=>esc(t[0])+' '+t[1]).join(', ')||'—'}${p.negative_terms.length?' · against: '+p.negative_terms.map(t=>esc(t[0])).join(', '):''}</div>
-  ${p.pages.length?'<div style="margin-top:6px">found:</div>'+p.pages.map(g=>`<div>· <a href="${esc(g.url)}" target="_blank">${esc(g.title)}</a> <small>tier ${g.tier}, ${g.words} words</small> <button data-a="up" data-u="${esc(g.url)}">👍</button><button data-a="down" data-u="${esc(g.url)}">👎</button> <button data-a="ask" data-q="${esc(g.title)}">ask</button></div>`).join(''):''}
-  ${p.next.length?'<div style="margin-top:6px" class="mut">next in queue: '+p.next.map(n=>esc(n.title||n.url)+' ('+n.score+')').join(' · ')+'</div>':''}
-  <details><summary class="mut">log</summary><pre style="font-size:11px">${esc(p.log.join('\n'))}</pre></details></div>`).join('');
- $('#pj_list').querySelectorAll('button').forEach(b=>b.onclick=async()=>{const n=b.closest('.pj').dataset.n;const a=b.dataset.a;
-  if(a==='ask'){document.querySelector('nav button[data-t="chat"]').click();$('#q').value='tell me about '+b.dataset.q;ask();return;}
-  if(a==='sheet'){document.querySelector('nav button[data-t="data"]').click();$('#art_numbers').open=true;$('#pf_subject').value=n;profileSheet();return;}
-  if(a==='up'||a==='down'){await post('/api/projects',{action:'feedback',name:n,url:b.dataset.u,good:a==='up'});}
-  else{b.textContent='…';await post('/api/projects',{action:a,name:n});}
-  pjList();});}catch(e){$('#pj_list').textContent=String(e);}}
-async function pjCreate(){const name=$('#pj_name').value.trim();if(!name)return;const body={action:'create',name,seeds:$('#pj_seeds').value,domains:$('#pj_domains').value,threshold:$('#pj_threshold').value||null,delay:$('#pj_delay').value||null,max_pages:$('#pj_max').value||null};if($('#pj_exclude').value.trim())body.exclude=$('#pj_exclude').value;if($('#pj_must').value.trim())body.must=$('#pj_must').value;if($('#pj_topic').value.trim())body.topic_words=$('#pj_topic').value;const r=await post('/api/projects',body);if(r.error)alert(r.error);$('#pj_seeds').value='';pjList();}
-setInterval(()=>{if(document.querySelector('#projects.on'))pjList();},15000);
+async function pjList(){try{const r=await post('/api/projects',{action:'list'});const P=r.projects||[];const open=new Set([...document.querySelectorAll('.pj details[open]')].map(d=>d.closest('.pj').dataset.n));
+ $('#pj_list').innerHTML=P.map(p=>`<div class="pj" data-n="${esc(p.name)}" style="margin:4px 0"><label><input type="checkbox" data-a="${p.enabled?'stop':'start'}" ${p.enabled?'checked':''}> ${esc(p.name.replace(/-/g,' '))}</label> <span class="mut">${p.accepted.toLocaleString()} articles${p.enabled?`, ${p.frontier.toLocaleString()} waiting`:''}${p.last?' · '+esc(p.last):''}</span>${p.pages.length?`<details ${open.has(p.name)?'open':''} style="margin:0 0 4px 22px"><summary class="mut">newest</summary>${p.pages.slice(0,8).map(g=>`<div><a href="${esc(g.url)}" target="_blank" rel="noopener" style="color:var(--acc)">${esc(g.title)}</a> ${p.mode==='list'?'':`<button class="ghost" style="padding:0 6px;font-size:11px" data-a="down" data-u="${esc(g.url)}">does not belong</button>`}</div>`).join('')}</details>`:''}</div>`).join('')||'none yet';
+ $('#pj_list').querySelectorAll('[data-a]').forEach(b=>b[b.type==='checkbox'?'onchange':'onclick']=async()=>{const name=b.closest('.pj').dataset.n,a=b.dataset.a;await post('/api/projects',a==='down'?{action:'feedback',name,url:b.dataset.u,good:false}:{action:a,name});pjList()})}catch(e){$('#pj_list').textContent=String(e)}}
+async function pjCreate(){const v=k=>$('#pj_'+k).value.trim();if(!v('name')||!v('seeds'))return;const b={action:'create',name:v('name'),seeds:v('seeds')};if(v('domains'))b.domains=v('domains');if(v('max'))b.max_pages=+v('max')||null;if(v('exclude'))b.exclude=v('exclude');if(v('must'))b.must=v('must');const r=await post('/api/projects',b);if(r.error)return alert(r.error);['name','seeds','domains','max','exclude','must'].forEach(k=>$('#pj_'+k).value='');pjList()}
 async function learnedList(){try{const r=await post('/api/feedback',{kind:'list'});let h='';
  h+=(r.facts||[]).map(f=>`<div>${f.superseded?'<s>':''}${esc(f.text)}${f.superseded?'</s>':''} <small>(${esc(f.status)}, tier ${f.tier}${f.year?', '+f.year:''}${f.source?', <a href="'+esc(f.source)+'">source</a>':''})</small> <button data-x="${esc(f.text)}">forget</button></div>`).join('')||'<div>no facts yet</div>';
- const Q=r.queries||{};h+=Object.keys(Q).map(k=>`<div>“${esc(k)}” → ${esc(Q[k].title)} <small>(${Q[k].n}×)</small></div>`).join('');
- const S=r.subjects||{};h+=Object.keys(S).filter(k=>S[k].n>=2).map(k=>`<div><b>${esc(k)}</b> means ${esc(S[k].title)} <small>(${S[k].n} questions)</small></div>`).join('');
- const B=r.bad_edges||[];if(B.length)h+='<div style="margin-top:6px">hidden links (× in a path): '+B.map(e=>`<span class="pill off">${esc(e[0])} → ${esc(e[1])} <button data-f="${esc(e[0])}" data-t="${esc(e[1])}">restore</button></span>`).join(' ')+'</div>';
- $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{if(b.dataset.f!==undefined){await post('/api/feedback',{kind:'path_up',question:'',from:b.dataset.f,to:b.dataset.t});}else{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});}learnedList();});}catch(e){$('#learned').textContent=String(e);}}
-async function libAdd(body){const r=await post('/api/add',body);if(r.error){alert(r.error);return;}add('',`<span class="mut">added “${esc(r.added)}” (${r.words} words) — library now ${r.documents} documents, ${r.passages} passages</span>`);libList();}
+ $('#learned').innerHTML=h;$('#learned').querySelectorAll('button').forEach(b=>b.onclick=async()=>{await post('/api/feedback',{kind:'forget_fact',text:b.dataset.x});learnedList();});}catch(e){$('#learned').textContent=String(e);}}
+async function libAdd(body){if(!body.wiki&&!body.text)return;$('#lib_s').textContent='reading…';const r=await post('/api/add',body);$('#lib_s').textContent=r.error||`added “${r.added}” (${r.words.toLocaleString()} words)`;if(!r.error){$('#lib_wiki').value=$('#lib_title').value=$('#lib_text').value='';libList()}}
 // ---- Predict
 let PRC=[];const prS=t=>$('#pr_s').textContent=t,prP=(a,o)=>post('/api/predict',{action:a,...(o||{})}),prN=x=>x==null?'':Math.abs(x)>=1000?Math.round(x).toLocaleString():Math.abs(x)>=100?x.toFixed(1):x.toFixed(3);
 function prSave(f){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([f.text],{type:'text/csv'}));a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
@@ -960,52 +680,18 @@ document.addEventListener('DOMContentLoaded',()=>{const D=new Date();D.setMinute
 document.addEventListener('DOMContentLoaded',()=>{document.querySelector('nav button[data-t="predict"]').addEventListener('click',()=>prList());$('#pr_t').onchange=()=>prCols();$('#pr_n').onchange=async()=>{if(!$('#pr_n').value)return;const r=await prP('columns',{table:$('#pr_n').value});if(r.error)return prS(r.error);const h=new Set(r.columns.map(c=>c.name)),m=PRC.filter(c=>!h.has(c.name)&&c.could_be);if(m.length)$('#pr_y').value=m[m.length-1].name};
  $('#pr_f').onchange=async e=>{let first='';for(const f of e.target.files){prS('reading '+f.name+'…');const b64=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(f)});const r=await prP('upload',{name:f.name,data_b64:b64});if(r.error)return prS(f.name+': '+r.error);first=first||f.name}e.target.value='';await prList(first)};
  $('#pr_go').onclick=async()=>{const y=$('#pr_y').value;const leave=[...$('#pr_c').querySelectorAll('input:not(:checked)')].map(x=>x.value).filter(x=>x!==y);const r=await prP('start',{train:$('#pr_t').value,target:y,test:$('#pr_n').value,leave,group:$('#pr_g').value,order:$('#pr_o').value,minutes:$('#pr_m').value});if(r.error)return prS(r.error);$('#pr_out').innerHTML='';prWait()}});
-document.addEventListener('DOMContentLoaded',()=>{$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim(),project:$('#lib_project').value});$('#pj_create').onclick=pjCreate;pjList();(async()=>{try{const pr=await post('/api/projects',{action:'list'});(pr.projects||[]).forEach(p=>{const o=document.createElement('option');o.value=p.name;o.textContent='→ project '+p.name;$('#lib_project').appendChild(o);});}catch(e){}})();$('#ch_go').onclick=chart;$('#pf_go').onclick=profileSheet;$('#pf_subject').addEventListener('keydown',e=>{if(e.key==='Enter')profileSheet();});$('#ch_subjects').addEventListener('keydown',e=>{if(e.key==='Enter')chart();});
-$('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value});libList();learnedList();});
-async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('',`<span class="mut">…</span>`);
- const o=opts();const r=await (await fetch('/api/ask',{method:'POST',body:JSON.stringify({question:q,opts:o,writer:o.writer,writer_model:$('#o_wmodel').value})})).json();
+$('#lib_fetch').onclick=()=>libAdd({wiki:$('#lib_wiki').value.trim()});$('#lib_add').onclick=()=>libAdd({title:$('#lib_title').value.trim(),text:$('#lib_text').value.trim()});$('#pj_create').onclick=pjCreate;
+document.querySelector('nav button[data-t=library]').addEventListener('click',()=>{libList();learnedList();pjList();modList()});
+document.querySelector('nav button[data-t=system]').addEventListener('click',()=>{bkList();ptShow()});
+async function ask(){const q=$('#q').value.trim();if(!q)return;$('#q').value='';add('you',esc(q));const w=add('','<span class="mut">looking…</span>');let r;
+ try{r=await post('/api/ask',{question:q,opts:{live:$('#o_live').checked}})}catch(e){r={error:'gramlab does not answer. Is its window still open?'}}
  if(r.error){w.innerHTML=`<span class="dir-reversed">${esc(r.error)}</span>`;return}
- let h=`<div class="tag"><b>${esc(r.kind)}</b> · ${esc(r.qtype)}${r.title?' · read: <b>'+(/read online/.test(r.why)?`<a href="https://en.wikipedia.org/wiki/${encodeURIComponent(r.title.replace(/ /g,'_'))}" target="_blank" rel="noopener">${esc(r.title)}</a>`:esc(r.title))+'</b> · '+esc(r.why):''} · ${r.seconds}s</div>${esc(r.text)}`;
- if(r.direction)h+=`<div class="ev">direction: <span class="dir-${r.direction}">${r.direction}</span></div>`;
- if(r.path&&r.path.spine&&(r.path.spine.length>1||(r.path.branches||[]).length))h+=`<div class="ev path">path: <b>${r.path.spine.map(esc).join(' → ')}</b> <button class="pd" data-from="${esc(r.path.spine[0])}" data-to="${esc(r.path.spine[1]||'')}" title="this chain is wrong — hide it and log">👎</button>${(r.path.branches||[]).length?'<br>related: '+r.path.branches.map(b=>b[2]==='hidden'?`<span class="pill off" style="text-decoration:line-through" title="you hid this link">${esc(b[1])}</span><button class="pu" data-from="${esc(b[0])}" data-to="${esc(b[1])}" title="restore this link">↺</button>`:`<span class="pill on" data-q="${esc(b[2]==='concept'?(b[1].toLowerCase()+' of '+b[0]):b[1])}" title="${esc(b[2]==='concept'?b[1]+' of '+b[0]:'about '+b[1])}">${esc(b[1])}${b[2]==='concept'?' <small>of '+esc(b[0])+'</small>':''}</span><button class="pd" data-from="${esc(b[0])}" data-to="${esc(b[1])}" title="irrelevant link — hide it and log">×</button>`).join(' '):''}</div>`;
- if(r.actions&&r.actions.length)h+=`<div class="ev acts">go deeper: ${r.actions.map((a,i)=>`<button data-i="${i}">${esc(a.label)}</button>`).join(' ')}</div>`;
- if(r.evidence&&r.evidence.length)h+=`<div class="ev">evidence: ${r.evidence.map(e=>`<span>${esc(e[0])} → ${esc(e[1])} → ${esc(e[2])}${e[3]!=='asserted'?' ['+esc(e[3])+']':''}</span>`).join('')}</div>`;
- if(r.trace&&r.trace.length)h+=`<div class="ev">ran: ${r.trace.map(t=>`<span class="pill ${String(t[1]).startsWith('skipped')?'off':'on'}">${esc(t[0])} ${t[2]?t[2]+'s':''}</span>`).join('')}</div>`;
- if(r.parse&&r.parse.type)h+=`<div class="ev rd">read as: <b>${esc(r.parse.type)}</b>${r.parse.attribute?' · '+esc(r.parse.attribute):''}${r.parse.subject?' · subject “'+esc(r.parse.subject)+'”':''} <span class="mut">(${r.parse.confidence>=1?'rule':r.parse.confidence>=0.8?'learned shape':r.parse.confidence>=0.6?'guess':'not understood'})</span> — wrong? <select class="rd_t"><option value="">type…</option>${['definition','identity','quantity','aspect','place','distance','instances','manner','reason','yesno','pathway'].map(t=>`<option>${t}</option>`).join('')}</select><input class="rd_s" placeholder="subject" size="14"><input class="rd_a" placeholder="attribute (population, border, revenue…)" size="22"><button data-k="parse">read it so</button></div>`;
- h+=`<div class="ev fb"><button data-k="up" title="right answer — remember this article for this question">👍</button><button data-k="down" title="wrong — logged; a learned answer is unlearned">👎</button> <input type="text" class="fbt" placeholder="it should read the article titled…"><button data-k="pick">this one</button> <input type="text" class="fbf" placeholder="teach a fact: 'Hong Kong's GDP grew by 3.1% in the third quarter of 2026.'"><input type="text" class="fbs" placeholder="source URL — fetched, stored, and the fact is checked against it" size="18"><select class="fbp" title="also feed this page to a project"><option value="">no project</option></select><button data-k="fact">teach</button><span class="fbr mut"></span></div>`;
- w.innerHTML=h;
- (async()=>{try{const pr=await post('/api/projects',{action:'list'});const sel=w.querySelector('.fbp');if(sel)(pr.projects||[]).forEach(p=>{const o=document.createElement('option');o.value=p.name;o.textContent='→ project '+p.name;sel.appendChild(o);});}catch(e){}})();
- w.querySelectorAll('.path .pill').forEach(el=>{el.onclick=()=>{const t=el.dataset.q;$('#q').value=(/ of /.test(t)?'what is the '+t:'tell me about '+t);ask();};
-  el.oncontextmenu=async ev=>{ev.preventDefault();const r=await post('/api/projects',{action:'list'});const P=r.projects||[];if(!P.length){alert('create a project first (Collect tab)');return;}const n=P.length===1?P[0].name:prompt('add “'+el.dataset.q+'” as a seed to which project? '+P.map(p=>p.name).join(', '),P[0].name);if(!n)return;await post('/api/projects',{action:'add_seed',name:n,seed:el.dataset.q});el.title='seed added to '+n;el.style.outline='1px solid var(--acc)';};});
- w.querySelectorAll('.path .pu').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_up',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling.style.textDecoration='none';el.previousElementSibling.classList.remove('off');el.previousElementSibling.classList.add('on');el.remove();});
- w.querySelectorAll('.path .pd').forEach(el=>el.onclick=async()=>{await post('/api/feedback',{kind:'path_down',question:q,from:el.dataset.from,to:el.dataset.to});el.previousElementSibling&&el.previousElementSibling.classList&&el.previousElementSibling.classList.contains('pill')?el.previousElementSibling.remove():null;el.textContent='hidden';el.disabled=true;});
- w.querySelectorAll('.acts button').forEach(el=>el.onclick=async()=>{const a=r.actions[+el.dataset.i];
-  if(a.kind==='chart'){document.querySelector('nav button[data-t="data"]').click();$('#art_numbers').open=true;$('#ch_subjects').value=a.subject;$('#ch_metric').value=a.metric||'';chart();}
-  else if(a.kind==='profile'){document.querySelector('nav button[data-t="data"]').click();$('#art_numbers').open=true;$('#pf_subject').value=a.subject;$('#pf_peers').value='';profileSheet();}
-  else if(a.kind==='inspect'){const ww=add('',`<span class="mut">inspecting ${esc(a.subject)} as ${esc(a.frame)}…</span>`);const rr=await post('/api/inspect',{frame:a.frame,subject:a.subject});ww.innerHTML=`<div class="tag"><b>${esc(a.frame)} inspection</b> · ${esc(a.subject)}</div>`+esc(rr.text||rr.error||'');}
-  else if(a.kind==='synth'){$('#o_synth').checked=true;$('#q').value='what is '+a.subject;ask();}
-  else if(a.kind==='summarize'){const ww=add('',`<span class="mut">summarizing ${esc(a.subject)}…</span>`);const rr=await post('/api/summarize',{subject:a.subject,question:q});ww.innerHTML=`<div class="tag"><b>summary</b> · ${esc(rr.subject||a.subject)} · ${rr.read} passages · ${esc(rr.scorer)} scorer</div>`+(rr.items||[]).map(it=>`<div>${esc(it.sentence)} <small class="mut">[${esc(it.title)} · ${it.score}: ${esc(it.why)}]</small></div>`).join('');}});
- w.querySelectorAll('.rd button').forEach(b=>b.onclick=async()=>{const body={kind:'parse',question:q,type:w.querySelector('.rd_t').value,subject:w.querySelector('.rd_s').value.trim(),attribute:w.querySelector('.rd_a').value.trim()};if(!body.type||!body.subject){alert('choose a type and give the subject');return;}const rr=await post('/api/feedback',body);b.textContent=rr.ok?`learned shape “${rr.template}” (bank: ${rr.bank.user} yours)`:(rr.reason||rr.error||'not accepted');b.disabled=!!rr.ok;});
- w.querySelectorAll('.fb button').forEach(b=>b.onclick=async()=>{const k=b.dataset.k;const body={kind:k,question:q,title:r.title,why:r.why};
-  if(k==='pick'){body.title=w.querySelector('.fbt').value.trim();if(!body.title)return;}
-  if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();body.project=w.querySelector('.fbp').value;if(!body.text)return;}
-  let rr=await post('/api/feedback',body);const out=w.querySelector('.fbr');
-  if(k==='fact'&&rr.ok===false&&rr.reasons&&rr.reasons.some(x=>x.includes('confirm'))&&confirm('Not supported by any indexed passage. Save it as a fact you state yourself (tier 3)?\n'+rr.reasons.join('\n'))){body.confirm=true;rr=await post('/api/feedback',body);}
-  if(k==='fact'){const msg=rr.error?rr.error:((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored in Library: “${rr.page.title}” (${rr.page.words} words)${rr.page.remembered?' · this question will read it next time':''}${rr.page.project?' · project learned '+(rr.page.project.learned||[]).slice(0,5).join(', ')+' (+'+(rr.page.project.candidates||0)+' candidates)':''} · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; ')));add('',`<div class="tag"><b>teach</b></div>${esc(msg)}`);}
-  out.textContent=rr.error?rr.error:(k==='fact'?((rr.page?(rr.page.error?'source: '+rr.page.error+' · ':`source page stored: “${rr.page.title}” (${rr.page.words} words) · `):'')+(rr.ok?`learned (${rr.status}, tier ${rr.tier}${rr.superseded?', supersedes an older statement':''}) — chat shard: ${rr.shard&&rr.shard.facts} facts`:'not accepted: '+(rr.reasons||[]).join('; '))):(k==='pick'?`will answer this question from “${body.title}”`+(rr.learned&&rr.learned.subject_rule?` — and “${rr.learned.subject_rule[0]}” now means it everywhere`:''):'noted'));});}
+ const online=/read online/.test(r.why),src=r.title?(online?`<a href="https://en.wikipedia.org/wiki/${encodeURIComponent(r.title.replace(/ /g,'_'))}" target="_blank" rel="noopener" style="color:var(--acc)">${esc(r.title)}</a>`:esc(r.title)):'';
+ w.innerHTML=`${esc(r.text)}${src?`<div class="mut" style="font-size:12px;margin-top:8px">Source: ${src} · ${r.seconds} s</div>`:''}`+(r.title?`<div class="fb"><button class="ghost" data-k="up" title="right">👍</button> <button class="ghost" data-k="down" title="wrong">👎</button> <details style="display:inline-block;vertical-align:top;margin-left:6px"><summary>correct it</summary><div class="ask"><input type="text" class="fbt" placeholder="the right article's title"><button data-k="pick">Use this one</button></div><div class="ask"><input type="text" class="fbf" placeholder="the right fact, as one sentence"><input type="text" class="fbs" placeholder="address of its source"><button data-k="fact">Remember</button></div></details> <span class="fbr mut"></span></div>`:'');$('#log').scrollTop=1e9;
+ w.querySelectorAll('.fb button').forEach(b=>b.onclick=async()=>{const k=b.dataset.k,out=w.querySelector('.fbr'),body={kind:k,question:q,title:r.title,why:r.why};if(k==='pick'&&!(body.title=w.querySelector('.fbt').value.trim()))return;if(k==='fact'){body.text=w.querySelector('.fbf').value.trim();body.source=w.querySelector('.fbs').value.trim();if(!body.text)return}
+  out.textContent='…';let a=await post('/api/feedback',body);if(k==='fact'&&a.ok===false&&(a.reasons||[]).some(x=>x.includes('confirm'))&&confirm('No article says this. Save it as your own statement?')){body.confirm=true;a=await post('/api/feedback',body)}
+  out.textContent=a.error||(k==='fact'?(a.ok?'remembered':'not accepted: '+(a.reasons||[]).join('; ')):k==='pick'?`this question will use “${body.title}”`:k==='down'?'noted, thank you':'noted')})}
 $('#send').onclick=ask;$('#q').onkeydown=e=>{if(e.key==='Enter')ask()};
-$('#run').onclick=async()=>{const o=opts();$('#an_t').textContent='running…';
- const r=await (await fetch('/api/analyze',{method:'POST',body:JSON.stringify({text:$('#txt').value,components:o.components,upto:$('#o_upto').value})})).json();
- if(r.error){$('#an_t').textContent=r.error;return}$('#an_t').textContent=r.seconds+'s · '+r.trace.map(t=>t[0]+(String(t[1]).startsWith('skipped')?'(skipped)':'')).join(' → ');
- const card=(t,b)=>`<div class="card"><h3>${t}</h3>${b}</div>`;let h='';
- if(r.about)h+=card('About (context estimator)',r.about.map(a=>`<span class="pill on">${esc(a.entity)} <span class="mut">${a.score}</span></span>`).join(' '));
- if(r.direction)h+=card('Direction verifier',`reversals: ${r.direction.reversals.length} · negation conflicts: ${r.direction.negation_conflicts.length}`+(r.direction.reversals.length?'<br>'+r.direction.reversals.map(x=>esc(x.record)).join('<br>'):''));
- if(r.skeleton)h+=card('Skeleton',r.skeleton.records.map(x=>esc(x)).join('<br>'));
- if(r.records)h+=card(`Records (${r.records.length})`,`<table>${r.records.slice(0,80).map(x=>`<tr><td>${esc(x.actor)}</td><td>${esc(x.action)}</td><td>${esc(x.patient)}</td><td class="mut">${x.status==='asserted'?'':esc(x.status)}</td><td class="mut">s${x.sentence}</td></tr>`).join('')}</table>`);
- if(r.entities)h+=card(`Entities (${r.entities.length})`,r.entities.map(e=>`<span class="pill">${esc(e.label)} <span class="mut">${esc(e.kind)}</span></span>`).join(' '));
- if(r.tags)h+=card('Front end (first sentences)',r.tags.map(s=>s.map(([w,t])=>`${esc(w)}<sub class="mut">${esc(t)}</sub>`).join(' ')).join('<br><br>'));
- if(r.prose)h+=card('Writer',esc(r.prose));
- $('#an_out').innerHTML=h};
 const GN={right:'right',right_article:'right article, wrong sentence',wrong_article:'wrong article (answer is in the index)',no_data:'answer not found in the index',crash:'crash'};
 async function board(){const b=await post('/api/board',{});if(b.error)return $('#wb_o').textContent=b.error;const T=b.tasks,n=(k,s)=>(T[k]||{})[s]||0,open=k=>n(k,'open')+n(k,'taken');
  const rows=[['Collector','read a whole article',open('read'),n('read','done')],['Collector','find an article for a question',open('find'),n('find','done')],['Examiner','ask again after an article came',open('ask again'),n('ask again','done')]];const g=b.asked_again,all=g['right now']+g['still wrong'];
@@ -1018,7 +704,7 @@ async function gym(act){board();const s=await post('/api/gym',{action:act||'stat
  h+=`<h3>This version so far: ${s.asked.toLocaleString()} questions</h3><table>`+Object.keys(GN).filter(k=>s.grades[k]).map(k=>`<tr><td>${GN[k]}</td><td>${s.grades[k]}</td><td>${(100*s.share[k]).toFixed(1)}%</td></tr>`).join('')+'</table>';
  for(const k in s.examples)if(s.examples[k].length)h+=`<details><summary>${GN[k]||esc(k)} — latest examples</summary>`+s.examples[k].map(e=>`<div style="margin:6px 0"><b>${esc(e.question)}</b> <span class="mut">expected ${esc((e.answer||[]).join(' / '))}</span><br>read “${esc(e.title)}”${e.good_title?`, should be “${esc(e.good_title)}”`:''}${e.note?' · '+esc(e.note):''}</div>`).join('')+'</details>';
  $('#gy_out').innerHTML=h}
-$('#gy_go').onclick=()=>gym('start');$('#gy_stop').onclick=()=>gym('stop');$('#gy_ref').onclick=()=>gym();document.querySelector('nav button[data-t=gym]').addEventListener('click',()=>gym());
+$('#gy_go').onclick=()=>gym('start');$('#gy_stop').onclick=()=>gym('stop');$('#gy_ref').onclick=()=>gym();document.querySelector('nav button[data-t=system]').addEventListener('click',()=>gym());
 $('#gy_add').onclick=async()=>{const items=$('#gy_txt').value.split('\n').map(l=>l.split('|')).filter(x=>x.length>1).map(x=>({question:x[0].trim(),answer:x.slice(1).map(y=>y.trim())}));const r=await post('/api/gym',{action:'import',items});$('#gy_at').textContent=r.error||`${r.added} added`;if(r.added)$('#gy_txt').value='';};
 let DS=[],DSN='',DSW=0;
 const dsize=b=>b>1048576?(b/1048576).toFixed(0)+' MB':Math.ceil(b/1024)+' KB';
@@ -1119,7 +805,7 @@ def main(argv=None):
             n = wb.fill_from_results(board, read(data_dir() / "user" / "gym" / "results.jsonl")); board.log("examiner", f"{n} tasks from earlier passes")
         threading.Thread(target=_fill, daemon=True).start()
     from .gym import Gym
-    from .scan import _rev
+    from .version import rev as _rev
     STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: not STATE.get("asking") and time.time() - STATE.get("last_user", 0) > 120, board=board)
     STATE["gym"].ready = asked.state.get("built_when", 0)
     from . import reading
