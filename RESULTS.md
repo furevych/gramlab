@@ -1891,3 +1891,8 @@ The repeated runs use the same questions: they show that the app is steady, not 
 | 30 / 8 / 50 | 83 | 10 | 23.7% | 14 / 21 |
 
 (The best of 324 settings is shown in each size, so small differences mean nothing.) Next exam: 50 / 8 / 50, reader 10.
+
+## A small picker taught by a large one, 2027-01-01 (Kaggle gramlab-picker-2, 250 minutes)
+Teacher bge-reranker-v2-m3 scored 719,990 passages for 30,000 questions (NQ-open and practice; exam and test questions kept out); MiniLM-L6 learned its order, 3 epochs. L12 ran out of GPU memory (the teacher still sat there): no result.
+1,000 practice questions, 105 passages, 10 read, today's reader: installed 24.0%, teacher 26.1%, taught L6 26.1%, its 8-bit version 25.6% (37 won, 21 lost; 95% range of the gain +0.1% to +3.1%). Size 23 MB and speed as before (2.1 s for 105 passages on Kaggle's processor).
+It is sure too often at the old limit (14.5: 23.6% sure but wrong against 12.1%): the limit must be set anew before the exam.

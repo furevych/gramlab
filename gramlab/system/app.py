@@ -78,7 +78,7 @@ def ensure_loaded(writer=None):
             STATE["chat"].span_reader = reader.load(data_dir()); print(f"answer reader: {'on' if STATE['chat'].span_reader else 'not installed'}", flush=True)
             from . import reading
             lab = reading.attach(STATE["chat"], data_dir()); print(f"reading: {lab or 'usual'}", flush=True)
-            if STATE.get("gym"): STATE["gym"].reading = lab
+            if STATE.get("gym"): STATE["gym"].reading = lab; STATE["gym"].picker = rerank.label(STATE["chat"].picker)
             try:
                 STATE["chat"].live = live.Live(data_dir())
             except Exception as e:
@@ -242,6 +242,17 @@ class Handler(BaseHTTPRequestHandler):
                     reading.save(data_dir(), body.get("config"))
                     if STATE.get("chat") is not None:
                         with STATE["ask_lock"]: g.reading = reading.attach(STATE["chat"], data_dir())
+                if act == "picker":                                   # {"which": "new"} fetches the one taught on Kaggle, {"which": "old"} goes back; the exam follows
+                    from . import rerank
+                    def swap(old=body.get("which") == "old"):
+                        try:
+                            g.state["picker"] = "going back" if old else "fetching"; rerank.back(data_dir()) if old else rerank.fetch(data_dir()); p = rerank.load(data_dir())
+                            if p is None: raise ValueError("it could not be loaded")
+                            with STATE["ask_lock"]: STATE["chat"].picker = p; g.picker = rerank.label(p)
+                            g.state["picker"] = "in use: " + (g.picker or "the former one")
+                        except Exception as e: g.state["picker"] = f"{type(e).__name__}: {e}"[:300]
+                        g.save()
+                    threading.Thread(target=swap, daemon=True).start()
                 if act == "pools":
                     g.state["pools"] = {"on": True, "cursor": 0, "n": max(5, min(5000, int(body.get("n", 1000))))}; g._pool = None; g.switch(True)
                 if act == "import":
@@ -1110,6 +1121,8 @@ def main(argv=None):
     STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, board=board)
     STATE["gym"].ready = asked.state.get("built_when", 0)
     from . import reading
+    from . import rerank
+    STATE["gym"].picker = rerank.label(getattr(STATE.get("chat"), "picker", None))
     STATE["gym"].reading = reading.label(getattr(STATE.get("chat"), "reading", None))          # what the chat really does, not what the file says
     STATE["gym"].start()                                      # resumes by itself after a restart if it was on
     from .gate import Gate

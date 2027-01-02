@@ -56,7 +56,7 @@ class Gym(threading.Thread):
         except (OSError, ValueError):
             pass
         self.train = read(SETS / "train.jsonl"); self.hold = read(SETS / "holdout.jsonl"); self.talk = read(SETS / "dialogue.jsonl"); self.science = read(SETS / "science.jsonl")
-        self.error = ""; self.board = board; self.library = ""; self.reading = ""; self.ready = 0            # ready: when the asked-for articles last became searchable
+        self.error = ""; self.board = board; self.library = ""; self.reading = ""; self.picker = ""; self.ready = 0            # ready: when the asked-for articles last became searchable
 
     # ---- files
     def save(self):
@@ -111,7 +111,7 @@ class Gym(threading.Thread):
 
     def lib(self):
         """what is under examination besides the code: the library that is mounted and how widely is read"""
-        return " + ".join(x for x in (self.library, self.reading) if x)
+        return " + ".join(x for x in (self.library, self.reading, self.picker) if x)
 
     def measure(self, live=False, science=False):
         """live=True: the same exam while whole Wikipedia articles may be read (a separate line in the scores)."""
@@ -290,7 +290,7 @@ class Gym(threading.Thread):
         by = {}
         for r in rows:
             by.setdefault(r["topic"], Counter())[r["grade"]] += 1
-        return {"on": self.state["on"], "phase": self.state["phase"], "export": self.state.get("export"), "pools": self.state.get("pools"), "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
+        return {"on": self.state["on"], "phase": self.state["phase"], "export": self.state.get("export"), "pools": self.state.get("pools"), "picker": self.state.get("picker"), "label": self.lib(), "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
                 "asked": len(rows), "grades": dict(c), "share": {k: round(v / n, 3) for k, v in c.items()}, "topics": {t: dict(k) for t, k in by.items()},
                 "sec_per_question": round(sum(r.get("sec", 0) for r in rows) / n, 2), "pairs": len(read(self.dir / "pairs.jsonl")), "extra": len(read(self.dir / "extra.jsonl")),
                 "scores": [{k: v for k, v in r.items() if k != "marks"} for r in read(self.dir / "scores.jsonl")[-12:]], "examples": ex, "error": self.error}

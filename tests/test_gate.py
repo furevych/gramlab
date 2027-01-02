@@ -30,6 +30,17 @@ def main():
     from gramlab.system import project as P
     with b._c() as c: c.execute("insert into tasks(kind, subject, detail, by_tool, weight, created) values('read','Mars',?,'examiner',1,?)", (json.dumps([{"question": "how many moons", "answer": ["2"]}]), time.time() - 9999))
     pr = P.Project(d, "asked-for"); pr.state.update(mode="list", board=True); pr.fetch = lambda u: (_ for _ in ()).throw(AssertionError("must not fetch")); pr.build = lambda: None; pr.step_list(); s = b.status(); ok("asked again without a download", s["tasks"].get("ask again") == {"open": 1} and s["last"][0]["result"] == "stored: Mars", s["last"][0])
+    # the picker from Kaggle: fetched, the former one kept, and back again
+    import zipfile
+    from gramlab.system import rerank
+    w = Path(tempfile.mkdtemp()); now = rerank.folder(w); now.mkdir(parents=True); (now / "metrics.json").write_text('{"mrr_gain": 1}'); (now / "model.int8.onnx").write_text("old")
+    def cli(*a):
+        with zipfile.ZipFile(Path(a[-1]) / rerank.FILE, "w") as z: z.writestr("metrics.json", json.dumps({"clearly_better": True, "teacher": "t", "questions": 30000})); z.writestr("tokenizer.json", "{}"); z.writestr("model.int8.onnx", "new")
+        return 0, "ok"
+    m = rerank.fetch(w, run=cli); ok("the new picker is in place, the former one is kept", (now / "model.int8.onnx").read_text() == "new" and (w / "models" / "reranker-old" / "model.int8.onnx").read_text() == "old"); ok("the exam knows it", rerank.label(type("P", (), {"metrics": m})()) == "taught picker 30k")
+    rerank.back(w); ok("and back", (now / "model.int8.onnx").read_text() == "old" and "teacher" not in (now / "metrics.json").read_text())
+    try: rerank.fetch(w, run=lambda *a: (1, "403")); ok("a refusal is told", False)
+    except ValueError as e: ok("a refusal is told", "403" in str(e) and (now / "model.int8.onnx").read_text() == "old")
     print("ALL OK" if not bad else f"{bad} BAD"); return bad
 
 

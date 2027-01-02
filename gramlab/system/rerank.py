@@ -75,6 +75,34 @@ class Picker:
         return out.tolist()
 
 
+KERNEL, FILE = "tarasfur/gramlab-picker-2", "reranker-L6.zip"
+
+
+def label(p):
+    """for the exam: '' for the picker of 2026-12-26, a name for one taught by a large model"""
+    m = getattr(p, "metrics", None) or {}; return f"taught picker {m['questions'] // 1000}k" if m.get("teacher") else ""
+
+
+def fetch(d, run=None, kernel=KERNEL, file=FILE):
+    """Bring the picker from Kaggle with this computer's own sign-in; the one in use is kept in models/reranker-old. -> its metrics"""
+    import shutil
+    from .gate import Gate
+    tmp = Path(d) / "incoming" / "picker"; shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True); code, out = (run or Gate._cli)("kernels", "output", kernel, "-p", str(tmp))
+    z = next(iter(tmp.rglob(file)), None)
+    if code or z is None: raise ValueError(f"the picker could not be fetched: {out.strip()[-200:]}")
+    now, old = folder(d), folder(d).with_name("reranker-old")
+    if now.exists() and not old.exists(): shutil.copytree(now, old)
+    m = install(d, z); shutil.rmtree(tmp, ignore_errors=True); return m
+
+
+def back(d):
+    """the former picker again"""
+    import shutil
+    now, old = folder(d), folder(d).with_name("reranker-old")
+    if not old.exists(): raise ValueError("there is no former picker")
+    for f in old.iterdir(): shutil.copy2(f, now / f.name)
+
+
 def load(d):
     """The picker, or None. A newer reranker.zip in Downloads replaces the installed one."""
     try:
