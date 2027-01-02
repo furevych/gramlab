@@ -43,6 +43,27 @@ def read(p):
     return out
 
 
+class Tail:
+    """Follows a growing file: every line is read once, not the whole file at every look (with 100,000 results the status took 5 to 30 seconds and held up the chat)."""
+    def __init__(self, path, keep=None): self.path, self.keep, self.at, self.n, self.rows, self.lock = Path(path), keep, 0, 0, [], threading.Lock()
+
+    def look(self):
+        with self.lock:
+            size = self.path.stat().st_size if self.path.exists() else 0
+            if size < self.at: self.at, self.n, self.rows = 0, 0, []                    # a new, shorter file
+            if size > self.at:
+                with open(self.path, "rb") as f:
+                    f.seek(self.at)
+                    for l in f:
+                        if not l.endswith(b"\n"): break                                # still being written
+                        self.at += len(l); self.n += 1
+                        if self.keep:
+                            try: r = self.keep(json.loads(l))
+                            except ValueError: continue
+                            if r is not None: self.rows.append(r)
+            return self
+
+
 class Gym(threading.Thread):
     HOLDOUT_EVERY = 2500          # questions between two measurements of the same version
 
@@ -280,7 +301,10 @@ class Gym(threading.Thread):
         return ok
 
     def status(self, examples=6):
-        rows = [r for r in read(self.dir / "results.jsonl") if r.get("rev") == self.rev]
+        if not hasattr(self, "_tails"):
+            slim = ("question", "answer", "title", "good_title", "note", "text", "grade", "topic", "sec")
+            self._tails = {"results": Tail(self.dir / "results.jsonl", lambda r: {k: r[k] for k in slim if k in r} if r.get("rev") == self.rev else None), "pairs": Tail(self.dir / "pairs.jsonl"), "extra": Tail(self.dir / "extra.jsonl")}
+        rows = list(self._tails["results"].look().rows)
         c = Counter(r["grade"] for r in rows); n = max(1, len(rows)); ex = {}
         for r in reversed(rows):
             e = ex.setdefault(r["grade"], [])
@@ -292,5 +316,5 @@ class Gym(threading.Thread):
             by.setdefault(r["topic"], Counter())[r["grade"]] += 1
         return {"on": self.state["on"], "phase": self.state["phase"], "export": self.state.get("export"), "pools": self.state.get("pools"), "picker": self.state.get("picker"), "label": self.lib(), "measured": self.state.get("measured", 0), "holdout_size": len(self.hold), "rev": self.rev, "cursor": self.state["cursor"], "total": len(self.train), "passes": self.state["passes"],
                 "asked": len(rows), "grades": dict(c), "share": {k: round(v / n, 3) for k, v in c.items()}, "topics": {t: dict(k) for t, k in by.items()},
-                "sec_per_question": round(sum(r.get("sec", 0) for r in rows) / n, 2), "pairs": len(read(self.dir / "pairs.jsonl")), "extra": len(read(self.dir / "extra.jsonl")),
+                "sec_per_question": round(sum(r.get("sec", 0) for r in rows) / n, 2), "pairs": self._tails["pairs"].look().n, "extra": self._tails["extra"].look().n,
                 "scores": [{k: v for k, v in r.items() if k != "marks"} for r in read(self.dir / "scores.jsonl")[-12:]], "examples": ex, "error": self.error}

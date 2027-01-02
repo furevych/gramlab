@@ -158,9 +158,11 @@ class Handler(BaseHTTPRequestHandler):
                 chat, _ = ensure_loaded(body.get("writer_model") if body.get("writer") else None)
                 t = time.time(); STATE["last_user"] = t
                 before = dict(getattr(chat, "turn", None) or {})
-                with STATE["ask_lock"]:
-                    a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
-                STATE["last_user"] = time.time()
+                STATE["asking"] = STATE.get("asking", 0) + 1          # the exam waits as long as somebody waits for an answer, and two minutes more
+                try:
+                    with STATE["ask_lock"]:
+                        a = chat.ask(body["question"], **{k: v for k, v in body.get("opts", {}).items()})
+                finally: STATE["asking"] -= 1; STATE["last_user"] = time.time()
                 if STATE.get("board"):
                     from . import workboard
                     workboard.from_chat(STATE["board"], body["question"], a, bool((body.get("opts") or {}).get("live")))
@@ -1118,7 +1120,7 @@ def main(argv=None):
         threading.Thread(target=_fill, daemon=True).start()
     from .gym import Gym
     from .scan import _rev
-    STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: time.time() - STATE.get("last_user", 0) > 20, board=board)
+    STATE["gym"] = Gym(data_dir(), lambda: STATE.get("chat"), STATE["ask_lock"], rev=_rev(), user_idle=lambda: not STATE.get("asking") and time.time() - STATE.get("last_user", 0) > 120, board=board)
     STATE["gym"].ready = asked.state.get("built_when", 0)
     from . import reading
     from . import rerank

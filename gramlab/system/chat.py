@@ -1099,6 +1099,13 @@ class Chat:
         from . import pick
         why = str(why or "")
         stated = "passage stating" in why or "the sentence with" in why or "office article" in why or "procedure — '" in why or why.startswith("learned")
+        if "passage stating" in why and getattr(self, "picker", None) is not None and self.opts.get("picker", True) and p is not None:
+            # the rule found A passage with the word; if its sentence does not say what was asked ("Japan is an island country" for its capital), or the article is another one
+            # ("The Telephone Cases" for the telephone), the trained picker and reader choose
+            from .dialogue import missing_words
+            try: said = self._plain(u, p, *self.evidence(u, p))
+            except Exception: said = p.get("text", "")
+            stated = "no article titled" not in why and not missing_words(q, f"{p.get('title', '')} {said}")
         own_def = u.type in ("identity", "definition") and u.subject and "no article titled" not in why and "no fit" not in why and not (getattr(self, "picker", None) is not None and ("sense by context" in why or "most prominent" in why))
         if u.type in ("instances", "pathway", "distance", "exact") or stated or own_def or "events" in str((u.extra or {}).get("attribute")):
             return None
