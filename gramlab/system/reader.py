@@ -55,18 +55,17 @@ class Reader:
                 out[i] = (float(M[x, y]) - null, enc[i].offsets[ok[x]][0], enc[i].offsets[ok[y]][1])
         return out
 
-    def answer(self, question, passages, picker_scores):
-        """-> {score, sure, words, sentence, index} of the best passage, or None when every passage says 'no answer'."""
-        best = None
-        for i, ((sc, a, b), p) in enumerate(zip(self.read(question, [(t, x) for t, x in passages]), picker_scores)):
-            tot = sc + self.weight * p
-            if best is None or tot > best[0]:
-                best = (tot, sc, i, a, b)
-        if best is None or best[1] < -4:
+    def answer(self, question, passages, picker_scores, chooser=None, **marks):
+        """-> {score, sure, words, sentence, index} of the best passage, or None when every passage says 'no answer'. chooser: choose.py weighs the passages against each other"""
+        R = self.read(question, [(t, x) for t, x in passages])
+        if not R: return None
+        S = list(chooser.scores(question, passages, R, picker_scores, self.weight, **marks)) if chooser else [r[0] + self.weight * p for r, p in zip(R, picker_scores)]
+        i = max(range(len(S)), key=lambda k: S[k]); best = (float(S[i]), R[i][0], i, R[i][1], R[i][2])
+        if best[1] < -4:
             return None
         tot, sc, i, a, b = best; t, x = passages[i]; full = f"{t}. {x}"; words = full[a:b].strip(" ,.;:"); head = len(t) + 2
         starts = [head] + [m.end() for m in re.finditer(r"(?<=[.!?])\s+(?=[A-Z0-9\"“(])", full) if m.end() > head]; lo = max([s for s in starts if s <= max(a, head)] or [head]); hi = min([s for s in starts if s > lo and s >= b] or [len(full)])
-        return {"score": tot, "sure": tot >= self.sure, "words": words, "sentence": full[lo:hi].strip(), "index": i}
+        return {"score": tot, "sure": tot >= (getattr(self, "sure_chosen", chooser.SURE) if chooser else self.sure), "words": words, "sentence": full[lo:hi].strip(), "index": i}
 
 
 def load(d):

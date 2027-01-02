@@ -15,3 +15,16 @@ how well the passage answers it. It never writes text: it only chooses among pas
 ## Taught by a large model (2027-01-01)
 `notebooks/gramlab-picker-2.ipynb`: bge-reranker-v2-m3 orders 720,000 passages for 30,000 questions, MiniLM-L6 learns that order. Same size and speed. Fetched with the laptop's own Kaggle sign-in (`rerank.fetch`); the former one stays in
 `models/reranker-old` and comes back with POST /api/gym {"action":"picker","which":"old"}. Its scores need the limit 18 (`reading.json`). Exam: RESULTS.md, 2027-01-02.
+
+## The answer is weighed (2 January 2027)
+
+Of the ten passages that are read, not simply the highest score wins: `choose.py` adds whether other passages and other articles say the same words, whether the answer only
+repeats the question, and where the passage comes from. Learned on the 1,000 practice questions, each fifth part tried with weights from the other four (five times):
+
+| | right |
+|---|---|
+| highest score | 25.6% |
+| weighed | 27.6% (+2.0, 95% range +0.6 to +3.5; 40 won, 20 lost) |
+| small trees on the same signs | 26.4% |
+
+With 100 confident mistakes there are 75 confident right answers instead of 65. No extra passages are read, so it costs no time. Setting `choose: 1`, limit 2.85; the exam decides.

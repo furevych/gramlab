@@ -1171,7 +1171,7 @@ class Chat:
                 break
         if lib is not None:
             for sc, j in lib.search(q, k=wide["library"]):
-                add(lib.passage(j))
+                add(dict(lib.passage(j), _library=1))
         if p is not None and p.get("text"):
             add(p)
         # the article named in the question may hold the answer further down: its few closest passages come along
@@ -1206,14 +1206,15 @@ class Chat:
                 arts = [dict(x, title=section_base(str(x.get("title", "")))) for x in self.article_passages(t, limit=400)]
                 if live is not None and len(arts) < 8 and not PRIVATE(q):              # only the beginning is stored: read the rest
                     arts = live.read(t) or arts
-                for A in (arts, from_library(lib, t) if lib is not None else []):
+                for A in (arts, [dict(x, _library=1) for x in from_library(lib, t)] if lib is not None else []):
                     for _, _, x in (pick.best(q, A, self._idf[1], top=near) if len(A) > near else [(0, "", y) for y in A]):
-                        add(x)
+                        add(dict(x, _article=1))
             if len(pool) > n0:
                 s = list(s) + self.picker.scores(q, [(x["title"], x["text"]) for x in pool[n0:]])
         rd = getattr(self, "span_reader", None) if self.opts.get("spans", True) else None
         if rd is not None:                                                         # the trained reader marks the answer itself
-            top = sorted(range(len(pool)), key=lambda i: -s[i])[:wide.get("read") or 20]; got = rd.answer(q, [(pool[i]["title"], pool[i]["text"]) for i in top], [s[i] for i in top])
+            top = sorted(range(len(pool)), key=lambda i: -s[i])[:wide.get("read") or 20]; weigh = __import__("gramlab.system.choose", fromlist=["scores"]) if wide.get("choose") else None
+            got = rd.answer(q, [(pool[i]["title"], pool[i]["text"]) for i in top], [s[i] for i in top], **({"chooser": weigh, "library": [pool[i].get("_library") for i in top], "article": [pool[i].get("_article") for i in top]} if weigh else {}))
             if got and got["words"] and len(got["sentence"].split()) >= 3:
                 src, sent, words = pool[top[got["index"]]], got["sentence"], got["words"]; short = words.lower() not in src["title"].lower() or len(sent.split()) > 12
                 ans = Answer(f"{words[0].upper() + words[1:]}\n\n{sent}" if short and len(words) < .7 * len(sent) else sent, "passage", u.type, src["title"], f"answer reader: marked in the best of {len(pool)} passages (score {got['score']:.1f})" + (", read online in Wikipedia" if src.get("online") else ""))
