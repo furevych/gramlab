@@ -11,3 +11,7 @@ how well the passage answers it. It never writes text: it only chooses among pas
 - A sentence is stated without a warning from score 4 (`Chat.SURE`) and only if it holds the kind of thing asked for.
 - Install: put `reranker.zip` into Downloads or the data folder and restart. It is accepted only if it beat the original.
 - Base model Apache-2.0, trained by its authors on MS MARCO, which has its own terms: check them before commercial use.
+
+## Taught by a large model (2027-01-01)
+`notebooks/gramlab-picker-2.ipynb`: bge-reranker-v2-m3 orders 720,000 passages for 30,000 questions, MiniLM-L6 learns that order. Same size and speed. Fetched with the laptop's own Kaggle sign-in (`rerank.fetch`); the former one stays in
+`models/reranker-old` and comes back with POST /api/gym {"action":"picker","which":"old"}. Its scores need the limit 18 (`reading.json`). Exam: RESULTS.md, 2027-01-02.

@@ -93,7 +93,15 @@ class Words:
 
 # ------------------------------------------------------------------ columns to numbers; everything that uses the answer is learned inside a fold
 class Prepare:
-    def __init__(self, cols, kind): self.cols, self.kind = [c for c in cols if c["type"] not in ("constant", "id")], kind
+    def __init__(self, cols, kind, extra=True): self.cols, self.kind, self.extra, self.maker = [c for c in cols if c["type"] not in ("constant", "id")], kind, extra, None
+
+    def _raw(self, T, n):
+        """the number columns and the category columns as they are, for the maker of new columns"""
+        N = [c for c in self.cols if c["type"] == "number"]; G = [c for c in self.cols if c["type"] == "category"]; X = [self._plain(T.get(c["name"]) or [""] * n, c)[:, 0] for c in N]; C = np.empty((n, len(G)), object)
+        for j, c in enumerate(G): C[:, j] = T.get(c["name"]) or [""] * n
+        X = np.column_stack(X) if X else np.zeros((n, 0))
+        if not hasattr(self, "coded"): self.coded = [j for j in range(X.shape[1]) if 2 <= len(u := np.unique(X[:, j][np.isfinite(X[:, j])])) <= 25 and (u == np.round(u)).all()]          # whole numbers with few values may be codes of a category
+        C = np.column_stack([C, X[:, self.coded].astype(object)]) if self.coded else C; return X, C, [c["name"] for c in N], [c["name"] for c in G] + [N[j]["name"] for j in self.coded]
 
     def _answer(self, y): return (y[:, None] == np.arange(self.K)).astype(float) if self.kind == "classes" else np.asarray(y, float)[:, None]
 
@@ -116,6 +124,9 @@ class Prepare:
                 for k in range(5): i = part == k; own[i] = self._text_model(X[~i], y[~i])(X[i])
                 h["model"] = self._text_model(X, y); M.append(np.column_stack([own, [len(x) for x in v]])); self._name([f"{name} (what the words say{'' if self.K == 1 else ' ' + str(k)})" for k in range(self.K)] + [f"{name} (length)"], name)
             else: M.append(self._plain(v, c)); self._name([name] if t == "number" else [f"{name} ({x})" for x in ("day count", "year", "month", "weekday", "hour")], name)
+        if self.extra and M:
+            from .columns import Maker
+            self.maker = Maker(self.kind, seed=seed); M.append(self.maker.fit(*self._raw(T, n)[:2], y, *self._raw(T, n)[2:])); self._name(self.maker.names, "new columns")
         return np.column_stack(M) if M else np.zeros((n, 0))
 
     def _name(self, N, src): self.names += N; self.source += [src] * len(N)
@@ -152,6 +163,7 @@ class Prepare:
             if c["type"] == "category": M.append(self._cat(v, self.how[c["name"]]))
             elif c["type"] == "text": h = self.how[c["name"]]; M.append(np.column_stack([h["model"](self._words(v, h)), [len(x) for x in v]]))
             else: M.append(self._plain(v, c))
+        if self.maker is not None: M.append(self.maker.transform(*self._raw(T, n)[:2]))
         return np.column_stack(M) if M else np.zeros((n, 0))
 
 
@@ -170,11 +182,59 @@ def m_forest(X, y, kind, seed, secs):
     return (R if kind == "number" else C)(n_estimators=300 if len(y) < 20000 else 120, min_samples_leaf=2 if len(y) < 5000 else 5, max_features=.5 if kind == "number" else "sqrt", n_jobs=-1, random_state=seed).fit(np.nan_to_num(X, nan=-1e6), y)
 
 
+def _inner(X, y, kind, seed):
+    from sklearn.model_selection import train_test_split
+    few = kind != "number" and np.bincount(y.astype(int)).min() < 2; return train_test_split(X, y, test_size=.15, random_state=seed, stratify=None if kind == "number" or few else y)
+
+
+def m_lgb(**o):
+    """LightGBM: the number of trees is found on rows kept aside, then it is trained on all rows"""
+    def f(X, y, kind, seed, secs):
+        import lightgbm as L
+        q = {**dict(n_estimators=2000, learning_rate=.05, num_leaves=31, min_child_samples=20, subsample=.8, subsample_freq=1, colsample_bytree=.8, reg_lambda=1., random_state=seed, n_jobs=-1, verbose=-1), **o}; M = L.LGBMRegressor if kind == "number" else L.LGBMClassifier; a, b, c, d = _inner(X, y, kind, seed)
+        if len(y) < 400: q["min_child_samples"] = min(q["min_child_samples"], 8)
+        m = M(**q).fit(a, c, eval_set=[(b, d)], callbacks=[L.early_stopping(50, verbose=False)]); k = max(10, int((m.best_iteration_ or 100) * 1.1)); return M(**{**q, "n_estimators": k}).fit(X, y)
+    return f
+
+
+def m_xgb(X, y, kind, seed, secs):
+    import xgboost as G
+    M = G.XGBRegressor if kind == "number" else G.XGBClassifier; q = dict(learning_rate=.05, max_depth=6, subsample=.8, colsample_bytree=.7, min_child_weight=2, reg_lambda=2., tree_method="hist", random_state=seed, n_jobs=-1, verbosity=0); a, b, c, d = _inner(X, y, kind, seed)
+    m = M(n_estimators=2000, early_stopping_rounds=50, **q).fit(a, c, eval_set=[(b, d)], verbose=False); return M(n_estimators=max(10, int((m.best_iteration + 1) * 1.1)), **q).fit(X, y)
+
+
+def m_cat(X, y, kind, seed, secs):
+    import catboost as B
+    q = dict(learning_rate=.06, depth=6, l2_leaf_reg=3, random_seed=seed, verbose=False, allow_writing_files=False, thread_count=-1); M = B.CatBoostRegressor if kind == "number" else B.CatBoostClassifier; a, b, c, d = _inner(X, y, kind, seed)
+    m = M(iterations=1500, early_stopping_rounds=50, **q).fit(a, c, eval_set=(b, d)); return M(iterations=max(10, int((m.best_iteration_ + 1) * 1.1)), **q).fit(X, y)
+
+
+PARTNERS = {"lightgbm": {"lgb": ("LightGBM", m_lgb()), "lgb-small": ("LightGBM, small trees", m_lgb(num_leaves=6, learning_rate=.04, colsample_bytree=.5, min_child_samples=30)), "lgb+": ("LightGBM, new columns", m_lgb()), "lgb-random": ("LightGBM, random splits", m_lgb(extra_trees=True, num_leaves=48, colsample_bytree=.6, reg_lambda=5.))},
+            "catboost": {"cat": ("CatBoost", m_cat), "cat+": ("CatBoost, new columns", m_cat)}, "xgboost": {"xgb": ("XGBoost", m_xgb)}}
+
+
+def partners(install=False):
+    """the strong methods that are on this computer join the list; install: fetch the missing ones first (LightGBM MIT, XGBoost and CatBoost Apache-2.0)"""
+    import importlib.util, subprocess, sys
+    miss = [k for k in PARTNERS if importlib.util.find_spec(k) is None]
+    if miss and install: subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", *miss], capture_output=True, timeout=1800); importlib.invalidate_caches()
+    for k, M in PARTNERS.items():
+        if importlib.util.find_spec(k) is not None: METHODS.update({a: b for a, b in M.items() if a not in METHODS})
+    return [k for k in PARTNERS if importlib.util.find_spec(k) is None]
+
+
 METHODS = {"linear": ("Linear", m_linear), "boosting": ("Gradient boosting", m_boost), "forest": ("Random trees", m_forest), "nodes": ("Nodes (own method)", m_nodes)}
+
+OWN = tuple(METHODS); ORDER = ("cat", "nodes", "lgb", "cat+", "lgb-small", "lgb+", "linear", "forest", "lgb-random", "boosting", "xgb")          # when time is short the last ones are left out
+
+class Member:
+    """a trained method and how many columns it reads: only the members with '+' see the columns the program made itself (columns.py)"""
+    def __init__(self, model, n): self.model, self.n = model, n
 
 
 def ask(m, X, kind, name=""):
     """one column for a number or yes-no, one per class otherwise"""
+    if isinstance(m, Member): X, m = X[:, :m.n], m.model
     X = np.nan_to_num(X, nan=-1e6) if name == "forest" else X
     if isinstance(m, Nodes): return m.predict(X)
     if kind == "number": return m.predict(X)
@@ -231,7 +291,7 @@ def traps(cols, X, names, source, y, kind, T, test, Xt, say):
     from sklearn.model_selection import cross_val_predict
     for j, nm in enumerate(names):
         v = np.nan_to_num(X[i, j], nan=-1e6)[:, None]
-        if len(np.unique(v)) < 2 or "usual answer" in nm or "words say" in nm: continue
+        if len(np.unique(v)) < 2 or "usual answer" in nm or "words say" in nm or source[j] == "new columns": continue
         t = (DecisionTreeRegressor if kind == "number" else DecisionTreeClassifier)(max_depth=6, min_samples_leaf=max(3, len(i) // 200))
         try: p = cross_val_predict(t, v, y[i], cv=3, method="predict" if kind != "yes-no" else "predict_proba")
         except ValueError: continue
@@ -260,14 +320,14 @@ def explain(ms, w, prep, X, y, kind, unit):
     for s in dict.fromkeys(prep.source):
         J = [j for j, q in enumerate(prep.source) if q == s]; Q = X.copy(); Q[:, J] = X[rng.permutation(len(X))][:, J]; imp.append((float(loss(kind, y, f(Q)).mean() - base), s))
     imp.sort(reverse=True); tot = sum(max(0, a) for a, _ in imp) or 1; top = [{"column": s, "share": round(max(0, a) / tot, 3)} for a, s in imp[:12]]
-    nd = ms.get("nodes"); found = {}; out = []
+    nd = ms.get("nodes"); nd = nd.model if isinstance(nd, Member) else nd; found = {}; out = []
     if nd is not None and kind != "classes":
         for _, tree in nd.trees:
             for path, S, c, g in tree:
                 for j in S:
                     a = path[-1][0]
                     if prep.source[a] != prep.source[j] and not any(k in prep.names[q] for q in (a, j) for k in ("(how common)", "(usual answer", "(what the words")): found[(a, j)] = found.get((a, j), 0) + g * abs(float(c[1 + S.index(j), 0]))
-        F = lambda Q: nd.raw(Q)[:, 0] * (nd.ys if kind == "number" else 1)
+        F = lambda Q: nd.raw(Q[:, :ms["nodes"].n])[:, 0] * (nd.ys if kind == "number" else 1)
         for (a, j), _ in sorted(found.items(), key=lambda z: -z[1])[:14]:
             v, u = X[:, j], X[:, a]; ok = np.isfinite(u); vals = np.unique(v[np.isfinite(v)])
             if ok.sum() < 60 or len(vals) < 2: continue
@@ -282,9 +342,9 @@ def explain(ms, w, prep, X, y, kind, unit):
 
 
 # ------------------------------------------------------------------ all together
-def learn(train, target, test=None, leave=(), kind=None, group=None, order=None, minutes=20, folds=5, say=lambda m: None, seed=0, methods=tuple(METHODS)):
+def learn(train, target, test=None, leave=(), kind=None, group=None, order=None, minutes=20, folds=5, say=lambda m: None, seed=0, methods=None, extra=True):
     """train, test: {column: [text]}. Returns (result, predictions, model)."""
-    t0 = time.time(); T = {k: list(v) for k, v in train.items()}
+    methods = list(methods or sorted(METHODS, key=lambda m: ORDER.index(m) if m in ORDER else 99)); t0 = time.time(); T = {k: list(v) for k, v in train.items()}
     if target not in T: raise ValueError(f"there is no column '{target}'")
     known = [i for i, x in enumerate(T[target]) if x.lower() not in EMPTY]; dropped = len(T[target]) - len(known)
     if test is None and dropped > 0:                                        # rows without an answer are the ones to predict
@@ -305,15 +365,22 @@ def learn(train, target, test=None, leave=(), kind=None, group=None, order=None,
     if group: cols = [c if c["name"] != group else {**c, "type": "id"} for c in cols]
     if not [c for c in cols if c["type"] not in ("constant", "id")]: raise ValueError("no usable columns are left")
     k = folds if n < 30000 else 3; S = folds_for(y, kind, T, k, group, order); sub = lambda D, i: {a: [b[j] for j in i] for a, b in D.items()}
-    P = {m: np.full((n, len(names)) if kind == "classes" else n, np.nan) for m in methods}; Q = {m: 0 for m in methods}; base = np.zeros_like(P[methods[0]]); models, took = [], {m: 0 for m in methods}; warn, tops, left = [], [], minutes * 60
+    P = {m: np.full((n, len(names)) if kind == "classes" else n, np.nan) for m in methods}; Q = {m: 0 for m in methods}; base = np.zeros_like(P[methods[0]]); models, took = [], {m: 0 for m in methods}; warn, tops, left = [], [], minutes * 60; skipped = []
     for f, (a, b) in enumerate(S):
-        say(f"part {f + 1} of {len(S)}: reading the columns"); prep = Prepare(cols, kind); Ta = sub(T, a)
+        say(f"part {f + 1} of {len(S)}: reading the columns"); prep = Prepare(cols, kind, extra); Ta = sub(T, a)
         if kind == "classes" and len(np.unique(y[a])) < len(names): raise ValueError("a class is too rare to appear in every part; join rare classes or leave them out")
         Xa = prep.fit(Ta, y[a], seed + f); Xb = prep.transform(sub(T, b)); Xt = prep.transform(test) if test is not None else None
         if f == 0: say("looking for traps"); warn = traps(cols, Xa, prep.names, prep.source, y[a], kind, Ta, test, Xt, say)
         base[b] = y[a].mean() if kind != "classes" else np.bincount(y[a], minlength=len(names)) / len(a); ms = {}
-        for m in methods:
-            say(f"part {f + 1} of {len(S)}: {METHODS[m][0]}"); t = time.time(); room = max(5, (left - (time.time() - t0)) / (len(S) - f) * .6); ms[m] = METHODS[m][1](Xa, y[a], kind, seed + f, room); P[m][b] = ask(ms[m], Xb, kind, m); took[m] += time.time() - t
+        for m in list(methods):
+            if f == 0 and len(methods) > 3 and m not in methods[:3] and time.time() - t0 > left / len(S): methods.remove(m); skipped.append(METHODS[m][0]); continue          # the first part shows what fits into the time
+            say(f"part {f + 1} of {len(S)}: {METHODS[m][0]}"); t = time.time(); room = max(5, (left - (time.time() - t0)) / (len(S) - f) * .6)
+            n_ = Xa.shape[1] if m.endswith("+") else Xa.shape[1] - (len(prep.maker.names) if prep.maker else 0)
+            if m.endswith("+") and f == 0 and n_ == Xa.shape[1] - (len(prep.maker.names) if prep.maker else 0): methods.remove(m); continue          # no new column was worth it
+            try: ms[m] = Member(METHODS[m][1](Xa[:, :n_], y[a], kind, seed + f, room), n_); P[m][b] = ask(ms[m], Xb, kind, m); took[m] += time.time() - t
+            except Exception as e:
+                if m in OWN: raise
+                methods.remove(m); skipped.append(f"{METHODS[m][0]} ({type(e).__name__})"); ms.pop(m, None); continue
             if Xt is not None: Q[m] = Q[m] + ask(ms[m], Xt, kind, m) / len(S)
         models.append((prep, ms, b, Xb))
     done = np.concatenate([b for *_, b, _ in models]) if order else np.arange(n); say("mixing the methods"); yy = y[done]; PP = {m: P[m][done] for m in methods}; w = blend(PP, yy, kind)
@@ -329,7 +396,7 @@ def learn(train, target, test=None, leave=(), kind=None, group=None, order=None,
     rows = [line("Nothing learned", base[done], 0, None)] + [line(METHODS[m][0], PP[m], took[m], round(w[m], 2)) for m in methods] + [line("Mix of all", mix, sum(took.values()), None)]
     say("explaining"); prep, ms, b, Xb = models[0]; tops, depends = explain(ms, w, prep, Xb, y[b], kind, "")
     res = {"target": target, "kind": kind, "kind_words": SAY[kind], "names": names, "rows": n, "to_predict": len(next(iter(test.values()))) if test else 0, "columns": cols, "not_in_test": lost, "folds": len(S), "tested_on": "later rows only" if order else f"whole groups of '{group}' kept apart" if group else "rows kept apart",
-           "warnings": warn, "methods": rows, "mix": {METHODS[m][0]: round(w[m], 2) for m in methods if w[m] > 0}, "important": tops, "depends": depends, "minutes": round((time.time() - t0) / 60, 1)}
+           "warnings": warn, "methods": rows, "left_out": skipped, "mix": {METHODS[m][0]: round(w[m], 2) for m in methods if w[m] > 0}, "important": tops, "depends": depends, "minutes": round((time.time() - t0) / 60, 1)}
     if kind == "number":                                                    # a range for every prediction: from the misses on rows not seen, wider where predictions are larger if the misses grow
         e = np.abs(yy - mix); o = np.argsort(mix); bins = np.array_split(o, min(10, max(1, len(o) // 60))); size = [np.quantile(e[i], min(1, .8 * (1 + 1 / len(i)))) for i in bins]; at = [mix[i].mean() for i in bins]; size = np.maximum.accumulate(size).tolist() if np.corrcoef(range(len(size)), size)[0, 1] > .8 and len(size) > 3 else [float(np.quantile(e, .8))] * len(size); res["range"] = {"at": [float(x) for x in at], "size": [float(x) for x in size]}
     elif kind == "yes-no": q = np.argsort(mix); res["honest"] = [{"said": round(float(mix[i].mean()), 3), "happened": round(float(yy[i].mean()), 3), "rows": len(i)} for i in np.array_split(q, min(10, max(2, len(q) // 40)))]

@@ -1,5 +1,5 @@
 # Predict tab: a table in, checked predictions out
-`gramlab/system/tabular.py` (reading, traps, methods, mix, explanation), `nodes.py` (own method), `predroom.py` (files, runs). CPU only: numpy, scipy, scikit-learn.
+`gramlab/system/tabular.py` (reading, traps, methods, mix, explanation), `nodes.py` (own method), `predroom.py` (files, runs). CPU only: numpy, scipy, scikit-learn; LightGBM, CatBoost, XGBoost when installed.
 On Kaggle: `notebooks/gramlab-predict.ipynb` (attach a competition, Save & Run All, take `submission.csv`).
 
 ## Use
@@ -34,6 +34,12 @@ Nearest relatives: gradient boosting with linear leaves, soft trees, varying-coe
 
 Nodes had less error than LightGBM on 21 of 27, the mix on 25. Error: squared error for numbers, log loss for classes; geometric mean. The linear method was repaired for
 several classes after this run, so its line is too low. Limits: small tables, no tuning of the rivals; winners of real competitions add their own columns and knowledge of the subject.
+
+## Since 2027-01-02: new columns and strong partners
+`columns.py` makes ratios, differences, products, a number against the usual of its group, pairs of categories, and keeps only those that explain what a quick model still gets wrong. CatBoost and LightGBM
+get them in extra members of the mix. LightGBM (three settings), CatBoost and XGBoost join when they are installed; the app fetches them at the first run. When time is short the last methods are left out, and told.
+On 31 fresh tables (up to 3,000 rows) the new mix had less error than the old one on 25, than a LightGBM tuned for each table on 25, than CatBoost on 25; the median gain is 2-3%. Nodes alone is about level with plain LightGBM there
+(14 better, 17 worse): its use is in the mix. Details: RESULTS.md.
 
 ## Honesty rules in the code
 Scores only on rows not seen; the mix for each part is chosen on the other parts; codes made from the answer come from other rows; "nothing learned" is always in the table; the claim

@@ -1896,3 +1896,28 @@ The repeated runs use the same questions: they show that the app is steady, not 
 Teacher bge-reranker-v2-m3 scored 719,990 passages for 30,000 questions (NQ-open and practice; exam and test questions kept out); MiniLM-L6 learned its order, 3 epochs. L12 ran out of GPU memory (the teacher still sat there): no result.
 1,000 practice questions, 105 passages, 10 read, today's reader: installed 24.0%, teacher 26.1%, taught L6 26.1%, its 8-bit version 25.6% (37 won, 21 lost; 95% range of the gain +0.1% to +3.1%). Size 23 MB and speed as before (2.1 s for 105 passages on Kaggle's processor).
 It is sure too often at the old limit (14.5: 23.6% sure but wrong against 12.1%): the limit must be set anew before the exam.
+
+## The taught picker and the faster setting are KEPT, 2027-01-02 (rev 714954d)
+"wide 50-8x3-50 read 10 sure 18 + taught picker 30k"; the limit 18 was set on 600 practice questions (same share of sure mistakes as before). Exam of 400:
+
+| | usual reading (Dec 31) | wide (Jan 1) | wide, faster, taught picker |
+|---|---|---|---|
+| offline right | 140 | 152 | 161 (43 won, 22 lost against Dec 31) |
+| offline sure but wrong | 10.5% | 9.8% | 10.5% |
+| online right | 147 | 151 | 168 (35 won, 14 lost) |
+| online sure but wrong | 12.2% | 12.5% | 10.0% |
+| seconds a question | about 2 | 4.4 - 7 | 3.1 offline, 3.8 online |
+
+## Predict: new columns, strong partners, 2027-01-02
+32 tables never used before were fixed in advance (fresh.json); 31 finished (mfeat_fourier was stopped). Up to 3,000 rows, 3 parts, same rows for all. Error = squared error or log loss.
+
+| New mix against | less error on | more on | median error | tables with an error over 0.01 (27), geometric mean |
+|---|---|---|---|---|
+| the old mix (4 methods) | 25 | 4 | 0.98 | 0.96 |
+| LightGBM tuned (15 settings per table) | 25 | 5 | 0.97 | 0.92 |
+| CatBoost | 25 | 6 | 0.98 | 0.88 |
+
+10,000 rows (4 tables): better than the old mix on 4; against tuned LightGBM 1 better, 3 level. The old mix against the tuned LightGBM: better on 18, worse on 12. Nodes alone against plain LightGBM: 14 better, 17 worse
+(so the earlier 21 of 27 against an untuned LightGBM was partly the choice of tables; Nodes is worth its place in the mix, not a winner by itself).
+New columns: given to every method they did slight harm on 14 old tables (1.02); given to two extra members they do none, and on a table with hidden group effects gradient boosting's error fell from 0.138 to 0.081.
+Tuning per table is replaced by members with different settings: the mix picks, without touching the test rows.

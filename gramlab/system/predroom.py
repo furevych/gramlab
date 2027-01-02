@@ -59,6 +59,10 @@ def start(d, o):
     if target not in T: JOB.clear(); raise ValueError(f"there is no column '{target}'")
     def work():
         try:
+            JOB.update(message="getting the strong partners (LightGBM, CatBoost, XGBoost; only the first time)")
+            try: miss = tb.partners(install=True)
+            except Exception: miss = list(tb.PARTNERS)          # without internet gramlab's own four methods do the work
+            if miss: JOB.update(message=f"not available here: {', '.join(miss)}")
             res, pred, model = tb.learn(T, target, test, leave=tuple(o.get("leave") or ()), group=o.get("group") or None, order=o.get("order") or None, minutes=float(o.get("minutes") or 15), say=lambda m: JOB.update(message=m))
             f = root(d) / "runs" / name; f.mkdir(exist_ok=True); res.update(when=time.strftime("%Y-%m-%d %H:%M"), train=train, test=o.get("test") or None, leave=list(o.get("leave") or ()))
             if pred is not None:

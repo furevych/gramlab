@@ -48,6 +48,14 @@ def main():
     res = {"kind": "yes-no", "names": ["0", "1"], "target": "t"}; q = {"chance of 1": np.array([.2, .7]), "t": ["0", "1"]}; ok("a chance or a class, as the sample shows", tb.submission(res, ["5", "6"], q, {"id": ["6", "5"], "t": ["0.5", "0.5"]})["t"] == ["0.7", "0.2"] and tb.submission(res, ["5", "6"], q, {"id": ["6", "5"], "t": ["0", "0"]})["t"] == ["1", "0"])
     try: tb.read_table(b"a,b\n1,2\n1,2,3\n1\n3\n"); ok("broken file", False)
     except ValueError as x: ok("broken file", True, x)
+    # new columns: found when they matter, learned on the training rows only, and the strong partners where they are installed
+    from gramlab.system.columns import Maker
+    g = np.random.default_rng(3); n = 900; a, b = g.lognormal(0, 1, n), g.lognormal(0, 1, n); G, H = g.integers(0, 7, n), g.integers(0, 6, n); base = g.normal(0, 3, 7)[G]; c = base + g.normal(0, 1, n); eff = g.normal(0, 1.5, (7, 6)); y = 1.5 * (c - base) + eff[G, H] + np.log(a / b) + g.normal(0, .5, n)
+    X = np.column_stack([a, b, c]); C = np.column_stack([[f"g{i}" for i in G], [f"h{i}" for i in H]]).astype(object); m = Maker("number"); Z = m.fit(X, C, y, ["a", "b", "c"], ["G", "H"]); ok("the hidden column is found", any("against the usual for G" in x for x in m.names) and any("G with H" in x for x in m.names), m.names)
+    ok("new rows get the same columns, an unknown group too", m.transform(X[:5], np.array([["new", "h1"]] * 5, object)).shape == (5, Z.shape[1])); ok("nothing is made from noise", Maker("number").fit(g.normal(size=(900, 5)), np.empty((900, 0), object), g.normal(size=900), list("abcde"), []).shape[1] <= 1)
+    miss = tb.partners(); T = {"a": [f"{v:.6g}" for v in a], "b": [f"{v:.6g}" for v in b], "c": [f"{v:.6g}" for v in c], "G": list(C[:, 0]), "H": list(C[:, 1]), "y": [f"{v:.6g}" for v in y]}; te = {k: v[:20] for k, v in T.items() if k != "y"}; res, pred, model = tb.learn(T, "y", te, folds=3); q = tb.apply(pickle.loads(pickle.dumps(model)), te)
+    ok("a saved model predicts the same", np.allclose(pred["y"], q["y"]), (len(miss), [x["method"] for x in res["methods"]])); ok("the mix is the best or near it", res["methods"][-1]["loss"] <= 1.05 * min(x["loss"] for x in res["methods"][1:-1]))
+    r2, _, _ = tb.learn(T, "y", folds=3, minutes=.001); ok("short of time the last methods are left out, and told", bool(r2["left_out"]) or len(tb.METHODS) <= 4, r2["left_out"])
     print("ALL OK" if not bad else f"{bad} BAD"); return bad
 
 
